@@ -47,7 +47,7 @@ async fn quote(
                 billing_day_anchor: None,
                 activation_condition: SubscriptionActivationCondition::OnStart,
                 valid_until: None,
-                expires_at,
+                expires_at: expires_at.map(meteroid_domain::quotes::QuoteExpiry::At),
                 internal_notes: None,
                 cover_image: None,
                 overview: None,

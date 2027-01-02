@@ -1,10 +1,7 @@
-import { timestampDate } from '@bufbuild/protobuf/wkt'
 import Decimal from 'decimal.js'
 
 import { currencyPrecision } from '@/lib/data/currency-precision'
 import { downloadCsv } from '@/lib/utils/csv'
-
-import type { Timestamp } from '@bufbuild/protobuf/wkt'
 
 export const LEDGER_PAGE_SIZE = 10
 
@@ -44,7 +41,7 @@ const textCell = (value: string | undefined) =>
   value && /^[=+\-@\t\r]/.test(value) ? `'${value}` : (value ?? '')
 
 export type LedgerCsvRow = {
-  date?: Timestamp
+  date?: string
   movement: string
   description: string
   reference?: string
@@ -75,7 +72,7 @@ export const downloadLedgerCsv = (
       'Credit note',
     ],
     rows.map(row => [
-      row.date ? timestampDate(row.date).toISOString() : '',
+      row.date ? new Date(row.date).toISOString() : '',
       row.movement,
       textCell(row.description),
       textCell(row.reference),

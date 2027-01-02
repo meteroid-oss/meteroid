@@ -3,9 +3,10 @@ use crate::errors::IntoDbResult;
 use crate::extend::filtering::{ListFilter, render_list_filter};
 use crate::extend::order::{OrderByParam, OrderDirection};
 use crate::extend::pagination::{Paginate, PaginatedVec, PaginationRequest};
+use crate::lock::CustomerLock;
 use crate::quotes::{
-    QuoteComponentRow, QuoteComponentRowNew, QuoteRow, QuoteRowNew, QuoteRowReplace,
-    QuoteRowUpdate, QuoteSignatureRow, QuoteSignatureRowNew, QuoteWithCustomerRow,
+    QuoteComponentRow, QuoteComponentRowNew, QuoteExpiryRow, QuoteLockRow, QuoteRow, QuoteRowNew,
+    QuoteRowReplace, QuoteRowUpdate, QuoteSignatureRow, QuoteSignatureRowNew, QuoteWithCustomerRow,
 };
 use crate::{DbResult, PgConn};
 use common_domain::ids::{CustomerId, ProductId, QuoteId, StoredDocumentId, TenantId};
@@ -316,6 +317,121 @@ impl QuoteRow {
             .execute(conn)
             .await
             .attach("Error while converting quote to subscription")
+            .into_db_result()
+    }
+
+    /// The customer a quote belongs to, read unlocked: lock it, then the quote.
+    pub async fn customer_of(
+        conn: &mut PgConn,
+        param_tenant_id: TenantId,
+        param_quote_id: QuoteId,
+    ) -> DbResult<CustomerId> {
+        use crate::schema::quote::dsl::{customer_id, id, quote, tenant_id};
+        use diesel_models_core::run::RunQueryDsl;
+
+        let query = quote
+            .select(customer_id)
+            .filter(tenant_id.eq(param_tenant_id))
+            .filter(id.eq(param_quote_id));
+
+        let query = crate::debug_sql(query);
+
+        query
+            .first(conn)
+            .await
+            .attach("Error while finding a quote's customer")
+            .into_db_result()
+    }
+
+    /// Locks the quote's customer, then the quote (`crate::lock`).
+    pub async fn lock_with_customer(
+        conn: &mut PgConn,
+        param_tenant_id: TenantId,
+        param_quote_id: QuoteId,
+    ) -> DbResult<QuoteLockRow> {
+        let customer = Self::customer_of(conn, param_tenant_id, param_quote_id).await?;
+        let lock = crate::customers::CustomerRow::lock(conn, param_tenant_id, customer).await?;
+        let quote = Self::lock_by_id(conn, &lock, param_quote_id).await?;
+        Ok(QuoteLockRow { lock, quote })
+    }
+
+    /// Locks a quote of the locked customer.
+    pub async fn lock_by_id(
+        conn: &mut PgConn,
+        lock: &CustomerLock,
+        param_quote_id: QuoteId,
+    ) -> DbResult<QuoteRow> {
+        use crate::schema::quote::dsl::{id, quote, tenant_id};
+        use diesel_models_core::run::RunQueryDsl;
+
+        let query = quote
+            .filter(tenant_id.eq(lock.tenant_id()))
+            .filter(id.eq(param_quote_id))
+            .for_update();
+
+        let query = crate::debug_sql(query);
+
+        let row: QuoteRow = query
+            .first(conn)
+            .await
+            .attach("Error while locking quote by id")
+            .into_db_result()?;
+        lock.covers(conn, row.tenant_id, row.customer_id)?;
+        Ok(row)
+    }
+
+    /// A customer's drafts and sent quotes that expire at or after `from`.
+    pub async fn open_expiries_from(
+        conn: &mut PgConn,
+        param_tenant_id: TenantId,
+        param_customer_id: CustomerId,
+        from: chrono::NaiveDateTime,
+    ) -> DbResult<Vec<QuoteExpiryRow>> {
+        use crate::schema::quote::dsl::{
+            customer_id, expires_at, id, quote, quote_number, status, tenant_id,
+        };
+        use diesel::NullableExpressionMethods;
+        use diesel_models_core::run::RunQueryDsl;
+
+        let query = quote
+            .filter(tenant_id.eq(param_tenant_id))
+            .filter(customer_id.eq(param_customer_id))
+            .filter(status.eq_any([QuoteStatusEnum::Draft, QuoteStatusEnum::Pending]))
+            .filter(expires_at.ge(from))
+            .select((id, quote_number, status, expires_at.assume_not_null()));
+
+        let query = crate::debug_sql(query);
+
+        query
+            .load(conn)
+            .await
+            .attach("Error while listing a customer's open quote expiries")
+            .into_db_result()
+    }
+
+    /// Moves a draft of the locked customer to expire at `at`. A quote sent since stays as sent.
+    pub async fn move_draft_expiry(
+        conn: &mut PgConn,
+        lock: &CustomerLock,
+        param_quote_id: QuoteId,
+        at: chrono::NaiveDateTime,
+    ) -> DbResult<usize> {
+        use crate::schema::quote::dsl::{customer_id, expires_at, id, quote, status, tenant_id};
+        use diesel_models_core::run::RunQueryDsl;
+
+        let query = diesel::update(quote)
+            .filter(tenant_id.eq(lock.tenant_id()))
+            .filter(customer_id.eq(lock.customer_id()))
+            .filter(id.eq(param_quote_id))
+            .filter(status.eq(QuoteStatusEnum::Draft))
+            .set(expires_at.eq(Some(at)));
+
+        let query = crate::debug_sql(query);
+
+        query
+            .execute(conn)
+            .await
+            .attach("Error while moving a draft quote's expiry")
             .into_db_result()
     }
 

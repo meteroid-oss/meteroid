@@ -30,6 +30,7 @@ use crate::data::ids::*;
 use crate::data::plans::{PlanSeed, SeedComp};
 use crate::harness::{TestEnv, subscription, test_env_with_seed_and_usage};
 use crate::meteroid_it::container::SeedLevel;
+use common_domain::timezone::UtcDay;
 
 fn jan(day: u32) -> NaiveDate {
     NaiveDate::from_ymd_opt(2024, 1, day).unwrap()
@@ -41,8 +42,8 @@ fn feb(day: u32) -> NaiveDate {
 
 fn january_window() -> (chrono::NaiveDateTime, chrono::NaiveDateTime) {
     (
-        jan(1).and_time(NaiveTime::MIN),
-        feb(1).and_time(NaiveTime::MIN),
+        jan(1).utc_and_time(NaiveTime::MIN),
+        feb(1).utc_and_time(NaiveTime::MIN),
     )
 }
 
@@ -72,13 +73,13 @@ fn set_january(usage: &MutableMockUsageClient, units: Decimal) {
 
 async fn env_reading(usage: &MutableMockUsageClient) -> TestEnv {
     let env = test_env_with_seed_and_usage(SeedLevel::PLANS, Arc::new(usage.clone())).await;
-    env.set_now(jan(1).and_hms_opt(1, 0, 0).unwrap().and_utc());
+    env.set_now(jan(1).utc_and_hms_opt(1, 0, 0).unwrap().and_utc());
     env
 }
 
 /// After the close of January: its end plus the entity's 12 hours of grace.
 fn after_the_close() -> chrono::DateTime<Utc> {
-    feb(1).and_hms_opt(13, 0, 0).unwrap().and_utc()
+    feb(1).utc_and_hms_opt(13, 0, 0).unwrap().and_utc()
 }
 
 async fn february_invoice(
@@ -133,8 +134,8 @@ async fn fee_plan(env: &TestEnv) -> PlanVersionId {
 /// `units` SMS in January for every customer: the mock reads usage per metric and window.
 async fn env_with_january_usage(units: Decimal) -> TestEnv {
     let (start, end) = (
-        jan(1).and_time(NaiveTime::MIN),
-        feb(1).and_time(NaiveTime::MIN),
+        jan(1).utc_and_time(NaiveTime::MIN),
+        feb(1).utc_and_time(NaiveTime::MIN),
     );
     let data = HashMap::from([(
         MockUsageDataParams {
@@ -152,7 +153,7 @@ async fn env_with_january_usage(units: Decimal) -> TestEnv {
     )]);
     let env =
         test_env_with_seed_and_usage(SeedLevel::PLANS, Arc::new(MockUsageClient { data })).await;
-    env.set_now(jan(1).and_hms_opt(1, 0, 0).unwrap().and_utc());
+    env.set_now(jan(1).utc_and_hms_opt(1, 0, 0).unwrap().and_utc());
     env
 }
 
@@ -589,7 +590,7 @@ async fn a_leavers_final_invoice_records_the_live_basis_it_was_priced_at() {
     let leaver = subscribe(&env, CUST_SPOTIFY_ID, plan).await;
     let stayer = subscribe(&env, CUST_UBER_ID, plan).await;
     let agreement_id = agreement(&env, &[leaver, stayer]).await;
-    env.set_now(jan(10).and_hms_opt(14, 0, 0).unwrap().and_utc());
+    env.set_now(jan(10).utc_and_hms_opt(14, 0, 0).unwrap().and_utc());
 
     env.services()
         .cancel_subscription(

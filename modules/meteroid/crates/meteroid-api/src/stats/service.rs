@@ -48,7 +48,8 @@ fn chart_range(
     end: Option<chrono::NaiveDate>,
     default_months: u32,
 ) -> Result<(chrono::NaiveDate, chrono::NaiveDate), Status> {
-    let end = end.unwrap_or_else(|| common_clock::now().naive_utc().date());
+    let end =
+        end.unwrap_or_else(|| common_domain::timezone::Timezone::UTC.day_of(common_clock::now()));
     let start = start.unwrap_or_else(|| {
         end.checked_sub_months(Months::new(default_months))
             .unwrap_or(end)
@@ -98,7 +99,7 @@ impl StatsService for StatsServiceComponents {
             .map_err(|e| Status::internal(format!("Failed to resolve reporting currency: {e}")))?;
         let code = reporting.code;
 
-        let today = common_clock::now().naive_utc().date();
+        let today = common_domain::timezone::Timezone::UTC.day_of(common_clock::now());
         // The trend needs YTD plus two trailing comparison windows in one series.
         let trend_from = meteroid_domain::utils::datetime::start_of_year(today)
             .min(today - chrono::Days::new(2 * REVENUE_TREND_DAYS as u64));

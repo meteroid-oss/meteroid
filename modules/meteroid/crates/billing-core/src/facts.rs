@@ -1,10 +1,11 @@
 //! A subscription as dated facts: rows valid over `[from, to)` or at an instant, written when
 //! decided and never changed by the lifecycle. What it bills is `evaluate`'s, from these alone.
 
-use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use common_domain::ids::{
     AppliedCouponId, PlanVersionId, ProductId, SlotTransactionId, SubscriptionId,
 };
+use common_domain::timezone_history::TimezoneHistory;
 use uuid::Uuid;
 
 use crate::charge::Fee;
@@ -14,6 +15,8 @@ use crate::charge::Fee;
 #[derive(Clone, Debug, PartialEq)]
 pub struct Facts<F> {
     pub subscription: SubscriptionId,
+    /// The customer's calendar: where each billing day starts and ends (ADR-0029).
+    pub timezone_history: TimezoneHistory,
     pub billing_day_anchor: u32,
     pub start: Start,
     pub trial: Option<Trial>,
@@ -182,16 +185,26 @@ pub enum EndingKind {
     Complete,
 }
 
-/// The subscription ends at `at`: fees on its date, usage at the instant (R-016).
+/// The subscription ends at `at`: fees on its date, usage at the instant (R-016). Its date is
+/// the customer's billing day holding `at`, fixed when it is built.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Ending {
     pub at: DateTime<Utc>,
     pub kind: EndingKind,
+    on: NaiveDate,
 }
 
 impl Ending {
+    pub fn new(timezone_history: &TimezoneHistory, at: DateTime<Utc>, kind: EndingKind) -> Self {
+        Self {
+            at,
+            kind,
+            on: timezone_history.day_of(at),
+        }
+    }
+
     pub fn on(&self) -> NaiveDate {
-        self.at.date_naive()
+        self.on
     }
 }
 
@@ -399,10 +412,6 @@ impl DatedFact for Ending {
     }
 }
 
-pub(crate) fn midnight(date: NaiveDate) -> DateTime<Utc> {
-    date.and_time(NaiveTime::MIN).and_utc()
-}
-
 impl<F> Facts<F> {
     /// Every fact, as the cutting pass reads it.
     pub fn dated(&self) -> impl Iterator<Item = &dyn DatedFact> {
@@ -435,7 +444,8 @@ impl<F> Facts<F> {
     /// Whether the start was settled by `now`.
     pub fn settled_by(&self, now: DateTime<Utc>) -> bool {
         let awaits_payment = self.free_trial().is_some_and(|trial| {
-            trial.after == AfterTrial::AwaitsPayment && now >= midnight(trial.until)
+            trial.after == AfterTrial::AwaitsPayment
+                && now >= self.timezone_history.start_of(trial.until)
         });
         !awaits_payment && self.start.settled.is_some_and(|at| at <= now)
     }
@@ -443,7 +453,8 @@ impl<F> Facts<F> {
     /// A free trial past its end awaiting a decision: nothing bills.
     pub fn awaits_decision(&self, now: DateTime<Utc>) -> bool {
         self.free_trial().is_some_and(|trial| {
-            trial.after == AfterTrial::AwaitsDecision && now >= midnight(trial.until)
+            trial.after == AfterTrial::AwaitsDecision
+                && now >= self.timezone_history.start_of(trial.until)
         })
     }
 
@@ -457,9 +468,12 @@ impl<F> Facts<F> {
     /// The ending in force: the ending fact or the fixed term's end, the earlier one; a
     /// cancellation dated on the term's end leaves it completed.
     pub fn effective_ending(&self) -> Option<Ending> {
-        let term = self.end_date.map(|date| Ending {
-            at: midnight(date),
-            kind: EndingKind::Complete,
+        let term = self.end_date.map(|date| {
+            Ending::new(
+                &self.timezone_history,
+                self.timezone_history.start_of(date),
+                EndingKind::Complete,
+            )
         });
         match (self.ending, term) {
             (Some(ending), Some(term)) => Some(if term.at <= ending.at { term } else { ending }),

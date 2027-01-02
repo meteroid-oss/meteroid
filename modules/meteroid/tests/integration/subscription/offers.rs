@@ -44,9 +44,10 @@ use crate::harness::{
     InvoicesAssertExt, SubscriptionAssertExt, SubscriptionBuilder, TestEnv, subscription, test_env,
 };
 use crate::helpers::phases::{at, day};
+use common_domain::timezone::{UtcDay, UtcDayOf};
 
 fn midnight(day: NaiveDate) -> DateTime<Utc> {
-    day.and_hms_opt(0, 0, 0).expect("midnight").and_utc()
+    day.utc_and_hms_opt(0, 0, 0).expect("midnight").and_utc()
 }
 
 fn discount(percent: Decimal, months: u32) -> OfferGrantNew {
@@ -457,10 +458,10 @@ async fn a_v1_credit_coupon_funds_the_grant_it_funded_before(#[future] test_env:
     assert_eq!(funded.source_id, coupons[0].id.as_uuid());
     assert_eq!(funded.reason, "Promo code WELCOME25");
     assert_eq!(funded.reference.as_deref(), Some("WELCOME25"));
-    assert_eq!(funded.effective_at.date_naive(), day(1, 1));
+    assert_eq!(funded.effective_at.utc_day(), day(1, 1));
     assert_eq!(
-        funded.expires_at.map(|end| end - funded.effective_at),
-        Some(chrono::Duration::days(30))
+        funded.expires_at,
+        Some(thirty_days_of_credit(funded.effective_at))
     );
     let application = only_application(&env, sub_id).await;
     assert_eq!(
@@ -523,10 +524,10 @@ async fn each_grant_kind_is_written_in_its_engine(#[future] test_env: TestEnv) {
     assert_eq!(funded.len(), 1, "{funded:?}");
     assert_eq!(funded[0].amount_minor, 2_500);
     assert_eq!(funded[0].source_id, credit_applied.as_uuid());
-    assert_eq!(funded[0].effective_at.date_naive(), day(1, 1));
+    assert_eq!(funded[0].effective_at.utc_day(), day(1, 1));
     assert_eq!(
-        funded[0].expires_at.map(|end| end - funded[0].effective_at),
-        Some(chrono::Duration::days(30))
+        funded[0].expires_at,
+        Some(thirty_days_of_credit(funded[0].effective_at))
     );
 
     let rows = entitlements(&env, sub_id).await;
@@ -621,10 +622,10 @@ async fn a_checkout_completed_later_gives_the_rest_once(#[future] test_env: Test
     let funded = promo_grants(&env, CUST_UBER_ID).await;
     assert_eq!(funded.len(), 1, "{funded:?}");
     assert_eq!(funded[0].source_id, coupons[0].id.as_uuid());
-    assert_eq!(funded[0].effective_at.date_naive(), day(1, 3));
+    assert_eq!(funded[0].effective_at.utc_day(), day(1, 3));
     assert_eq!(
-        funded[0].expires_at.map(|end| end - funded[0].effective_at),
-        Some(chrono::Duration::days(30))
+        funded[0].expires_at,
+        Some(thirty_days_of_credit(funded[0].effective_at))
     );
     let rows = entitlements(&env, sub_id).await;
     assert_eq!(rows.len(), 1, "{rows:?}");
@@ -1116,7 +1117,10 @@ async fn grants_bound_to_the_trial_follow_it_when_it_moves(#[future] test_env: T
     let updated = credit_grant_updates(&env, funded[0].id).await;
     assert_eq!(updated.len(), 1, "one credit_grant.updated: {updated:?}");
     assert_eq!(
-        (updated[0].effective_at, updated[0].expires_at),
+        (
+            updated[0].effective_at.to_utc(),
+            updated[0].expires_at.map(|at| at.to_utc())
+        ),
         (midnight(day(1, 22)), Some(midnight(day(2, 21))))
     );
     assert_eq!(updated[0].customer_id, CUST_UBER_ID);
@@ -1151,7 +1155,7 @@ async fn grants_bound_to_the_trial_follow_it_when_it_moves(#[future] test_env: T
     let credit_expires = funded[0].expires_at.expect("an expiry");
     assert_eq!(
         credit_expires.timestamp(),
-        (at(1, 5, 12) + chrono::Duration::days(30)).timestamp()
+        thirty_days_of_credit(at(1, 5, 12)).timestamp()
     );
     assert_eq!(
         window_ends(&env, ended).await,
@@ -1161,7 +1165,10 @@ async fn grants_bound_to_the_trial_follow_it_when_it_moves(#[future] test_env: T
     let updated = credit_grant_updates(&env, funded[0].id).await;
     assert_eq!(updated.len(), 1, "one credit_grant.updated: {updated:?}");
     assert_eq!(
-        (updated[0].effective_at, updated[0].expires_at),
+        (
+            updated[0].effective_at.to_utc(),
+            updated[0].expires_at.map(|at| at.to_utc())
+        ),
         (funded[0].effective_at, funded[0].expires_at)
     );
 }
@@ -1221,7 +1228,7 @@ async fn a_grant_whose_window_is_over_is_noticed_once(#[future] test_env: TestEn
         ended,
         vec![(
             "ENTITLEMENT".to_string(),
-            day(1, 31).and_hms_opt(0, 0, 0).unwrap()
+            day(1, 31).utc_and_hms_opt(0, 0, 0).unwrap()
         )]
     );
     env.set_now(at(2, 1, 2));
@@ -1712,10 +1719,10 @@ async fn a_discount_coupon_writes_the_rows_it_wrote_before_on_every_path(
     assert_eq!(funded.len(), 1, "{funded:?}");
     assert_eq!(funded[0].amount_minor, 2_500);
     assert_eq!(funded[0].source_id, credit_applied_id.as_uuid());
-    assert_eq!(funded[0].effective_at.date_naive(), day(1, 1));
+    assert_eq!(funded[0].effective_at.utc_day(), day(1, 1));
     assert_eq!(
-        funded[0].expires_at.map(|end| end - funded[0].effective_at),
-        Some(chrono::Duration::days(30))
+        funded[0].expires_at,
+        Some(thirty_days_of_credit(funded[0].effective_at))
     );
     assert_eq!(funded[0].scope.subscription_id, None);
 
@@ -1767,4 +1774,21 @@ async fn a_discount_coupon_writes_the_rows_it_wrote_before_on_every_path(
             .any(|a| a.coupon_id == Some(forever) && a.source == "COUPON"),
         "the checkout's code is an application naming it"
     );
+}
+
+/// When credit granted at `effective` for 30 days lapses for a UTC customer: 30 days later,
+/// rounded up to the next midnight.
+fn thirty_days_of_credit(
+    effective: chrono::DateTime<chrono::Utc>,
+) -> chrono::DateTime<chrono::Utc> {
+    let term_end = effective + chrono::Duration::days(30);
+    let midnight = term_end
+        .utc_day()
+        .utc_and_time(chrono::NaiveTime::MIN)
+        .and_utc();
+    if midnight == term_end {
+        midnight
+    } else {
+        midnight + chrono::Duration::days(1)
+    }
 }

@@ -272,7 +272,7 @@ impl SandboxReplayInterface for ServicesEdge {
             tenant_id,
             target,
             component_params,
-            at.date_naive(),
+            crate::services::subscriptions::plan_change::PlanChangeDay::Holding(at),
             Some(at),
         ))
         .await

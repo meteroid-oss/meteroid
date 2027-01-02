@@ -10,6 +10,7 @@ use rust_decimal::Decimal;
 use crate::data::ids::*;
 use crate::data::plans::{PlanSeed, SeedComp};
 use crate::harness::{TestEnv, derived_cycle_index, subscription, test_env};
+use common_domain::timezone::UtcDay;
 
 const RATE_CENTS: i64 = 2_000;
 
@@ -40,7 +41,7 @@ async fn monthly_plan(env: &TestEnv) -> PlanVersionId {
 async fn a_subscription_starting_on_the_31st_renews_at_each_month_end() {
     let env = test_env().await;
     let version = monthly_plan(&env).await;
-    env.set_now(day(2027, 1, 20).and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(day(2027, 1, 20).utc_and_hms_opt(9, 0, 0).unwrap().and_utc());
 
     let id = subscription()
         .plan_version(version)

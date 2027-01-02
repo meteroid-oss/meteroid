@@ -27,6 +27,7 @@ use rust_decimal::Decimal;
 use crate::data::ids::*;
 use crate::data::plans::{PlanSeed, SeedComp};
 use crate::harness::{SubscriptionAssertExt, TestEnv, subscription, test_env};
+use common_domain::timezone::UtcDay;
 
 fn day(m: u32, d: u32) -> NaiveDate {
     NaiveDate::from_ymd_opt(2024, m, d).unwrap()
@@ -198,7 +199,7 @@ async fn a_seat_increase_in_the_cut_period_bills_the_days_up_to_the_term_end(
             COMP_STARTER_SEATS_ID,
             2,
             SlotUpgradeBillingMode::Optimistic,
-            Some(day(2, 8).and_time(NaiveTime::MIN)),
+            Some(day(2, 8).utc_and_time(NaiveTime::MIN)),
         )
         .await
         .expect("add 2 seats");

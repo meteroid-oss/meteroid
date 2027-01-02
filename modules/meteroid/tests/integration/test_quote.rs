@@ -14,6 +14,7 @@ use tonic::Code;
 use crate::meteroid_it;
 use crate::meteroid_it::clients::AllClients;
 use crate::meteroid_it::container::{MeteroidSetup, SeedLevel};
+use common_domain::timezone::UtcDayOf;
 use meteroid_grpc::meteroid::api::quotes::v1::{QuoteStatus, RecipientDetails};
 use meteroid_grpc::meteroid::api::shared::v1::BillingPeriod;
 
@@ -51,7 +52,7 @@ pub(crate) fn test_quote_payload(
     slot_count: u32,
     custom_properties: Option<String>,
 ) -> api::quotes::v1::CreateQuote {
-    let now = chrono::Utc::now().date_naive();
+    let now = chrono::Utc::now().utc_day();
 
     // Use IDs from the seeded data, converted to proto format (base62)
     let plan_version_id = ids::PLAN_VERSION_NOTION_ID.as_proto();
@@ -895,7 +896,7 @@ async fn test_quote_with_inline_entitlements() {
         .feature
         .unwrap();
 
-    let now = chrono::Utc::now().date_naive();
+    let now = chrono::Utc::now().utc_day();
     let plan_version_id = ids::PLAN_VERSION_NOTION_ID.as_proto();
     let customer_id = ids::CUST_SPOTIFY_ID.as_proto();
     let component_id = ids::COMP_NOTION_SEATS_ID.as_proto();
@@ -1045,7 +1046,7 @@ async fn test_quote_conversion_carries_entitlements() {
         .feature
         .unwrap();
 
-    let now = chrono::Utc::now().date_naive();
+    let now = chrono::Utc::now().utc_day();
     let plan_version_id = ids::PLAN_VERSION_NOTION_ID.as_proto();
     let customer_id = ids::CUST_SPOTIFY_ID.as_proto();
     let component_id = ids::COMP_NOTION_SEATS_ID.as_proto();
@@ -1418,7 +1419,7 @@ pub(crate) fn quote_granting(feature_id: &str) -> api::quotes::v1::CreateQuoteRe
             trial_plan_id: None,
             trial_end_action: 0,
             schedule: None,
-            start_date: Some(chrono::Utc::now().date_naive().to_string()),
+            start_date: Some(chrono::Utc::now().utc_day().to_string()),
             billing_start_date: None,
             end_date: None,
             billing_day_anchor: Some(1),

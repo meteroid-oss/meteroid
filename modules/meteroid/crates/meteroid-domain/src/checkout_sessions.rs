@@ -3,6 +3,7 @@ use common_domain::ids::{
     BaseId, CheckoutSessionId, CouponId, CreditUnitPriceId, CustomerId, PlanVersionId, ResourceId,
     SubscriptionId, TenantId, WalletId,
 };
+use common_domain::timezone_history::TimezoneHistory;
 use diesel_models::checkout_sessions::{CheckoutSessionRow, CheckoutSessionRowNew};
 use diesel_models::enums::{CheckoutSessionStatusEnum, CheckoutTypeEnum};
 use o2o::o2o;
@@ -397,7 +398,11 @@ pub struct CreateCheckoutSession {
 }
 
 impl CreateCheckoutSession {
-    pub fn try_into_row(self) -> Result<CheckoutSessionRowNew, crate::errors::StoreError> {
+    /// `calendar` is the customer's: without a start date, the subscription starts on its today.
+    pub fn try_into_row(
+        self,
+        timezone_history: &TimezoneHistory,
+    ) -> Result<CheckoutSessionRowNew, crate::errors::StoreError> {
         // Checked: a term past what a date holds is refused, never a panic.
         let expires_at = self
             .expires_in_hours
@@ -433,7 +438,7 @@ impl CreateCheckoutSession {
         let trial_duration_days = trial_days(
             &self.trial,
             self.billing_start_date
-                .unwrap_or_else(|| common_clock::now().date_naive()),
+                .unwrap_or_else(|| timezone_history.day_of(common_clock::now())),
         );
         let trial_request = StoredTrial::of(&self.trial)
             .map(serde_json::to_value)

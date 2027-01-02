@@ -244,8 +244,10 @@ pub mod subscriptions {
         }
     }
 
+    /// Without a start date, the subscription starts on its customer's today.
     pub(crate) fn create_proto_to_domain(
         param: proto2::CreateSubscription,
+        timezone_history: &common_domain::timezone_history::TimezoneHistory,
     ) -> Result<domain::CreateSubscription, Status> {
         let (offer, trial) = offer_and_trial_from_proto(param.offer, param.trial)?;
         let subscription_new = domain::SubscriptionNew {
@@ -261,7 +263,7 @@ pub mod subscriptions {
             net_terms: param.net_terms,
             invoice_memo: param.invoice_memo,
             start_date: NaiveDate::from_proto_opt(param.start_date)?
-                .unwrap_or_else(|| common_clock::now().date_naive()),
+                .unwrap_or_else(|| timezone_history.day_of(common_clock::now())),
             end_date: NaiveDate::from_proto_opt(param.end_date)?,
             offer,
             trial,
@@ -493,6 +495,7 @@ pub mod subscriptions {
         checkout_url: Option<String>,
     ) -> Result<proto2::SubscriptionDetails, Status> {
         let sub = details.subscription;
+        let timezone_history = sub.timezone_history.clone();
         let status = map_subscription_status(sub.status) as i32;
         let minimum_period = crate::domain_mapping::billing_period::to_proto(sub.period) as i32;
         Ok(proto2::SubscriptionDetails {
@@ -576,7 +579,9 @@ pub mod subscriptions {
                 .applied_coupons
                 .into_iter()
                 .filter(|applied| !applied.coupon.is_grant_definition())
-                .map(super::coupons::applied_coupon_detailed_to_grpc)
+                .map(|applied| {
+                    super::coupons::applied_coupon_detailed_to_grpc(applied, &timezone_history)
+                })
                 .collect(),
             trial_config: details.trial_config.map(trial_config_to_proto),
             pending_events: details
@@ -1790,10 +1795,11 @@ pub mod coupons {
 
     pub fn applied_coupon_detailed_to_grpc(
         applied_coupon: domain::AppliedCouponDetailed,
+        timezone_history: &common_domain::timezone_history::TimezoneHistory,
     ) -> coupon_api::AppliedCouponDetailed {
         // Shown as API v2 shows it: ended once its months are over, or once its subscription left
         // its plans with nothing of it to discount there (billing still reads `is_active`).
-        let today = common_clock::now().date_naive();
+        let today = timezone_history.day_of(common_clock::now());
         let ended = applied_coupon
             .discount_ends_on()
             .is_some_and(|end| end <= today);
@@ -1899,6 +1905,7 @@ pub mod upcoming {
     ) -> (String, String) {
         let entity = &details.invoicing_entity;
         let (issued_on, due_on) = recurring_issue_and_due(
+            &details.subscription.timezone_history,
             invoice_date,
             details.subscription.net_terms,
             entity.grace_period_hours,
@@ -1911,10 +1918,12 @@ pub mod upcoming {
         content: ComputedInvoiceContent,
         details: &SubscriptionDetails,
     ) -> UpcomingInvoice {
-        let invoice_date = details
-            .subscription
-            .current_period_end
-            .unwrap_or_else(|| common_clock::now().date_naive());
+        let invoice_date = details.subscription.current_period_end.unwrap_or_else(|| {
+            details
+                .subscription
+                .timezone_history
+                .day_of(common_clock::now())
+        });
         let period = (details.subscription.current_period_start, invoice_date);
         computed_content_to_dated_proto(content, details, invoice_date, period)
     }

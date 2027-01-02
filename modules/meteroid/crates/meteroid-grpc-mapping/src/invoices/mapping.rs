@@ -1,6 +1,7 @@
 pub mod invoices {
     use crate::connectors::mapping::connectors::connection_metadata_to_server;
     use crate::customers::mapping::customer::ServerAddressWrapper;
+    use chrono::{DateTime, Utc};
     use common_domain::ids::BaseId;
     use error_stack::Report;
     use meteroid_app::conversions::{AsProtoOpt, ProtoConv};
@@ -8,6 +9,7 @@ pub mod invoices {
     use meteroid_domain as domain;
     use meteroid_domain::errors::StoreError;
     use meteroid_domain::invoice_lines as domain_invoice_lines;
+    use meteroid_domain::payment_terms::PaymentTerms;
     use meteroid_grpc::meteroid::api::invoices::v1::invoice_annex_cell::DateRangeValue as AnnexDateRangeValue;
     use meteroid_grpc::meteroid::api::invoices::v1::invoice_annex_cell::DateValue as AnnexDateValue;
     use meteroid_grpc::meteroid::api::invoices::v1::invoice_annex_cell::Value as AnnexCellValue;
@@ -658,8 +660,10 @@ pub mod invoices {
         }
     }
 
-    pub fn domain_to_server(value: domain::InvoiceWithCustomer) -> Invoice {
+    /// The invoice as lists read it, its days past due counted to the customer's `today`.
+    pub fn domain_to_server(value: domain::InvoiceWithCustomer, now: DateTime<Utc>) -> Invoice {
         let due_at = value.invoice.payment_terms.due_at();
+        let today = value.customer.timezone_history.day_of(now);
         let minimum_shortfall = domain_invoice_lines::minimum_shortfall(&value.invoice.line_items);
         Invoice {
             id: value.invoice.id.to_string(),
@@ -671,6 +675,7 @@ pub mod invoices {
             subscription_id: value.invoice.subscription_id.map(|x| x.to_string()),
             currency: value.invoice.currency,
             due_at: Some(due_at).as_proto(),
+            days_past_due: PaymentTerms::days_past_due(due_at, today),
             total: value.invoice.total,
             payment_status: payment_status_domain_to_server(value.invoice.payment_status).into(),
             einvoicing_status: einvoicing_status_to_server(value.invoice.einvoicing_status).into(),

@@ -21,6 +21,7 @@ use meteroid_store::repositories::price_components::PriceComponentInterface;
 
 use crate::data::ids::*;
 use crate::harness::{InvoicesAssertExt, SubscriptionAssertExt, TestEnv, subscription, test_env};
+use common_domain::timezone::{UtcDay, UtcDayOf};
 
 fn once_credit(credit_amount: Decimal) -> Pricing {
     Pricing::Credit {
@@ -299,8 +300,8 @@ async fn a_promo_code_adds_credit_once_and_never_discounts(#[future] test_env: T
     assert_eq!(grant.classification, GrantClassification::Promotional);
     assert_eq!(grant.reference.as_deref(), Some("WELCOME25"));
     assert_eq!(
-        grant.expires_at.map(|at| at - grant.effective_at),
-        Some(chrono::Duration::days(30))
+        grant.expires_at,
+        Some(thirty_days_of_credit(grant.effective_at))
     );
 
     let again = env
@@ -657,7 +658,7 @@ async fn a_future_subscription_gets_its_promo_credit_when_it_starts(#[future] te
     let coupon_id = env
         .create_coupon(credit_coupon("WELCOME25", "EUR", None))
         .await;
-    let start = chrono::Utc::now().date_naive() + chrono::Duration::days(5);
+    let start = chrono::Utc::now().utc_day() + chrono::Duration::days(5);
     let sub_id = subscription()
         .plan_version(PLAN_VERSION_STARTER_ID)
         .start_date(start)
@@ -1143,7 +1144,7 @@ async fn every_start_path_funds_promo_credit_once(
     let coupon_id = env
         .create_coupon(credit_coupon("WELCOME25", "EUR", None))
         .await;
-    let today = chrono::Utc::now().date_naive();
+    let today = chrono::Utc::now().utc_day();
     let builder = match path {
         StartPath::CreatedStarted => subscription()
             .plan_version(PLAN_VERSION_STARTER_ID)
@@ -1394,4 +1395,21 @@ async fn a_once_credit_on_an_add_on_without_its_fee_snapshot_is_found_billed(
             .await
             .expect("the query")
     );
+}
+
+/// When credit granted at `effective` for 30 days lapses for a UTC customer: 30 days later,
+/// rounded up to the next midnight.
+fn thirty_days_of_credit(
+    effective: chrono::DateTime<chrono::Utc>,
+) -> chrono::DateTime<chrono::Utc> {
+    let term_end = effective + chrono::Duration::days(30);
+    let midnight = term_end
+        .utc_day()
+        .utc_and_time(chrono::NaiveTime::MIN)
+        .and_utc();
+    if midnight == term_end {
+        midnight
+    } else {
+        midnight + chrono::Duration::days(1)
+    }
 }

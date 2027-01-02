@@ -76,6 +76,9 @@ pub struct WebhookOutCustomerEventData {
     pub phone: Option<String>,
     /// Absent until the customer's first subscription, invoice or wallet credit.
     pub currency: Option<String>,
+    /// The IANA timezone the customer's billing days start in, at local midnight.
+    #[from(~.to_string())]
+    pub timezone: String,
     /// User-defined custom property values, keyed by definition key.
     #[schema(value_type = serde_json::Value)]
     pub custom_properties: serde_json::Value,
@@ -97,7 +100,7 @@ pub struct WebhookOutInvoiceEventData {
     pub currency: String,
     pub total: i64,
     pub tax_amount: i64,
-    #[from(~.into())]
+    #[from(ApiDateTime::utc(~))]
     pub created_at: ApiDateTime,
     /// Set on `invoice.consolidated`: the parent invoice this one was merged into.
     #[serde(serialize_with = "string_serde_opt::serialize")]
@@ -183,14 +186,14 @@ pub struct WebhookOutSubscriptionEventData {
     pub billing_start_date: Option<NaiveDate>,
     pub plan_name: String,
     pub version: u32,
-    #[from(~.into())]
+    #[from(ApiDateTime::utc(~))]
     pub created_at: ApiDateTime,
     pub net_terms: u32,
     pub invoice_memo: Option<String>,
     #[ghost({None})]
     #[schema(deprecated)]
     pub invoice_threshold: Option<rust_decimal::Decimal>,
-    #[from(~.map(Into::into))]
+    #[from(~.map(ApiDateTime::utc))]
     pub activated_at: Option<ApiDateTime>,
     pub mrr_cents: u64,
     #[from(~.into())]
@@ -242,7 +245,7 @@ pub struct WebhookOutMetricEventData {
     /// For a metric of money only.
     #[from(crate::metrics::measure::api_measure(@.measure).1)]
     pub amounts_in: Option<crate::metrics::measure::AmountsIn>,
-    #[from(~.into())]
+    #[from(ApiDateTime::utc(~))]
     pub created_at: ApiDateTime,
     #[serde(serialize_with = "string_serde::serialize")]
     pub product_family_id: ProductFamilyId,
@@ -330,7 +333,7 @@ pub struct WebhookOutCreditNoteEventData {
     /// User-defined custom property values, keyed by definition key.
     #[schema(value_type = serde_json::Value)]
     pub custom_properties: serde_json::Value,
-    #[from(~.into())]
+    #[from(ApiDateTime::utc(~))]
     pub created_at: ApiDateTime,
 }
 
@@ -382,7 +385,7 @@ impl From<PaymentTransactionEvent> for WebhookOutRefundEventData {
             payment_type: map_payment_type_to_rest(event.payment_type),
             error: event.error_type,
             decline_kind: event.decline_kind.map(map_decline_kind_to_rest),
-            processed_at: event.processed_at.map(Into::into),
+            processed_at: event.processed_at.map(ApiDateTime::utc),
             amount_refunded: event.amount_refunded,
             amount_reversed: event.amount_reversed,
             amount_disputed: event.amount_disputed,
@@ -436,7 +439,7 @@ impl From<PlanEvent> for WebhookOutPlanEventData {
             status: e.status.into(),
             currency: e.currency,
             version: e.version,
-            created_at: e.created_at.into(),
+            created_at: ApiDateTime::utc(e.created_at),
         }
     }
 }
@@ -456,7 +459,7 @@ pub struct WebhookOutProductEventData {
     pub fee_type: Option<ProductFeeTypeEnum>,
     #[serde(serialize_with = "string_serde::serialize")]
     pub product_family_id: ProductFamilyId,
-    #[from(~.into())]
+    #[from(ApiDateTime::utc(~))]
     pub created_at: ApiDateTime,
 }
 
@@ -490,13 +493,13 @@ impl WebhookOutCouponEventData {
             code: e.code,
             description: e.description,
             discount,
-            expires_at: e.expires_at.map(Into::into),
+            expires_at: e.expires_at.map(ApiDateTime::utc),
             redemption_limit: e.redemption_limit,
             recurring_value: e.recurring_value,
             duration_months: e.duration_months,
             reusable: e.reusable,
             disabled: e.disabled,
-            created_at: e.created_at.into(),
+            created_at: ApiDateTime::utc(e.created_at),
         })
     }
 }
@@ -530,7 +533,7 @@ impl From<AddOnEvent> for WebhookOutAddOnEventData {
             fee_type: e.fee_type.map(Into::into),
             self_serviceable: e.self_serviceable,
             max_instances_per_subscription: e.max_instances_per_subscription,
-            created_at: e.created_at.into(),
+            created_at: ApiDateTime::utc(e.created_at),
         }
     }
 }
@@ -830,7 +833,7 @@ impl From<CreditGrantExpiredEvent> for WebhookOutCreditGrantExpiredEventData {
             currency,
             credit_unit,
             credit_unit_precision: event.credit_unit_precision,
-            expired_at: event.expired_at.into(),
+            expired_at: ApiDateTime::utc(event.expired_at),
         }
     }
 }
@@ -880,8 +883,8 @@ impl From<CreditGrantUpdatedEvent> for WebhookOutCreditGrantUpdatedEventData {
             currency,
             credit_unit,
             credit_unit_precision: event.credit_unit_precision,
-            effective_at: event.effective_at.into(),
-            expires_at: event.expires_at.map(Into::into),
+            effective_at: ApiDateTime::utc(event.effective_at),
+            expires_at: event.expires_at.map(ApiDateTime::utc),
         }
     }
 }
@@ -1132,7 +1135,7 @@ impl From<WalletAutoTopUpEvent> for WebhookOutAutoTopUpEventData {
             currency: event.currency,
             amount: event.amount_minor,
             consecutive_failures: event.consecutive_failures,
-            suspended_at: event.suspended_at.map(Into::into),
+            suspended_at: event.suspended_at.map(ApiDateTime::utc),
             error: event.error,
         }
     }
@@ -1174,12 +1177,12 @@ impl From<WalletAutoTopUpConsentChangedEvent> for WebhookOutAutoTopUpConsentChan
             previous_configuration_revision: event.previous_configuration_revision,
             configuration_revision: event.configuration_revision,
             actor: WebhookOutActor::parse(&event.actor),
-            changed_at: event.changed_at.into(),
+            changed_at: ApiDateTime::utc(event.changed_at),
             consent_attested_by: event
                 .consent_attested_by
                 .as_deref()
                 .map(WebhookOutActor::parse),
-            consent_attested_at: event.consent_attested_at.map(Into::into),
+            consent_attested_at: event.consent_attested_at.map(ApiDateTime::utc),
         }
     }
 }
@@ -1214,8 +1217,8 @@ impl From<WalletAutoTopUpCapReachedEvent> for WebhookOutAutoTopUpCapReachedEvent
             period: event.period.as_str().to_owned(),
             cap: event.cap_minor,
             attempted_amount: event.attempted_amount_minor,
-            period_start: event.period_start.into(),
-            period_end: event.period_end.into(),
+            period_start: ApiDateTime::utc(event.period_start),
+            period_end: ApiDateTime::utc(event.period_end),
         }
     }
 }
@@ -1333,10 +1336,10 @@ impl From<EntitlementAlertEvent> for WebhookOutEntitlementAlertEventData {
             used: event.used,
             limit: event.limit,
             period: WebhookOutAlertPeriod {
-                start: event.window_start.into(),
-                end: event.window_end.map(Into::into),
+                start: ApiDateTime::utc(event.window_start),
+                end: event.window_end.map(ApiDateTime::utc),
             },
-            as_of: event.as_of.into(),
+            as_of: ApiDateTime::utc(event.as_of),
             exact: false,
         }
     }
@@ -1407,7 +1410,7 @@ impl From<SpendLimitAlertEvent> for WebhookOutSpendLimitAlertEventData {
                 SpendLimitSetBy::Customer => WebhookOutSpendLimitSetBy::Customer,
             },
             resets_at: event.resets_at,
-            as_of: event.as_of.into(),
+            as_of: ApiDateTime::utc(event.as_of),
             exact: false,
         }
     }
@@ -1445,10 +1448,10 @@ impl From<TooManyGroupsEvent> for WebhookOutTooManyGroupsEventData {
             group_by: event.group_by,
             max_groups: event.max_groups,
             period: WebhookOutAlertPeriod {
-                start: event.window_start.into(),
-                end: event.window_end.map(Into::into),
+                start: ApiDateTime::utc(event.window_start),
+                end: event.window_end.map(ApiDateTime::utc),
             },
-            as_of: event.as_of.into(),
+            as_of: ApiDateTime::utc(event.as_of),
         }
     }
 }
@@ -1514,7 +1517,7 @@ impl From<AlertTriggeredEvent> for WebhookOutAlertTriggeredEventData {
             window_date: event.window_date,
             value: event.value,
             customer_ids: event.customer_ids,
-            triggered_at: event.triggered_at.into(),
+            triggered_at: ApiDateTime::utc(event.triggered_at),
         }
     }
 }
@@ -1532,7 +1535,7 @@ impl From<SqlScheduledRunEvent> for WebhookOutSqlScheduledRunEventData {
             truncated: event.truncated,
             period_start: event.period_start,
             period_end: event.period_end,
-            ran_at: event.ran_at.into(),
+            ran_at: ApiDateTime::utc(event.ran_at),
             result_url: event.result_url,
         }
     }
@@ -1594,7 +1597,7 @@ impl From<CustomerMilestoneReachedEvent> for WebhookOutCustomerActivationEventDa
             code: Some(e.code),
             name: Some(e.name),
             kind: Some(e.kind),
-            occurred_at: Some(e.occurred_at.into()),
+            occurred_at: Some(ApiDateTime::utc(e.occurred_at)),
             ..Self::empty(e.customer_id)
         }
     }
@@ -1604,7 +1607,7 @@ impl From<CustomerActivatedEvent> for WebhookOutCustomerActivationEventData {
     fn from(e: CustomerActivatedEvent) -> Self {
         Self {
             step: Some(e.step),
-            activated_at: Some(e.activated_at.into()),
+            activated_at: Some(ApiDateTime::utc(e.activated_at)),
             definition_version: Some(e.definition_version),
             ..Self::empty(e.customer_id)
         }
@@ -1616,7 +1619,7 @@ impl From<CustomerActivationStalledEvent> for WebhookOutCustomerActivationEventD
         Self {
             reason: Some(e.reason),
             next_step: e.next_step,
-            stalled_since: Some(e.stalled_since.into()),
+            stalled_since: Some(ApiDateTime::utc(e.stalled_since)),
             mrr_cents: Some(e.mrr_cents),
             currency: Some(e.currency),
             ..Self::empty(e.customer_id)
@@ -1699,8 +1702,8 @@ impl From<meteroid_domain::workflow_events::WorkflowRunEvent> for WebhookOutWork
             error_code: event.error_code,
             error_message: event.error_message,
             failed_step: event.failed_step,
-            started_at: event.started_at.into(),
-            finished_at: event.finished_at.map(Into::into),
+            started_at: ApiDateTime::utc(event.started_at),
+            finished_at: event.finished_at.map(ApiDateTime::utc),
         }
     }
 }
@@ -1759,8 +1762,8 @@ impl From<meteroid_domain::customer_signal_events::CustomerSignalEvent>
             impact_cents: event.impact_cents,
             impact_currency: event.impact_currency,
             window_date: event.window_date,
-            fired_at: event.fired_at.into(),
-            occurred_at: event.occurred_at.into(),
+            fired_at: ApiDateTime::utc(event.fired_at),
+            occurred_at: ApiDateTime::utc(event.occurred_at),
             evidence: event.evidence,
         }
     }
@@ -1787,7 +1790,7 @@ impl From<RetentionSessionEvent> for WebhookOutRetentionSessionEventData {
             }),
             offer_title: event.offer_title,
             effective_date: event.effective_date,
-            completed_at: event.completed_at.into(),
+            completed_at: ApiDateTime::utc(event.completed_at),
         }
     }
 }
@@ -1826,7 +1829,7 @@ impl From<RetentionContactRequestedEvent> for WebhookOutRetentionContactRequestE
             offer_title: event.offer_title,
             mrr_cents: event.mrr_cents,
             currency: event.currency,
-            requested_at: event.requested_at.into(),
+            requested_at: ApiDateTime::utc(event.requested_at),
         }
     }
 }
@@ -1961,7 +1964,7 @@ impl From<FeatureRequestEvent> for WebhookOutFeatureRequestEventData {
                 })
                 .collect(),
             resolution_note: event.resolution_note,
-            occurred_at: event.occurred_at.into(),
+            occurred_at: ApiDateTime::utc(event.occurred_at),
         }
     }
 }
@@ -2048,7 +2051,7 @@ impl From<InvoiceFinalizeFailedEvent> for WebhookOutInvoiceFinalizeFailedEventDa
                 InvoiceFinalizeFailureReason::Other => Out::Other,
             },
             error: event.error,
-            failed_at: event.failed_at.into(),
+            failed_at: ApiDateTime::utc(event.failed_at),
         }
     }
 }
@@ -2184,7 +2187,7 @@ impl From<OverrideEndingEvent> for WebhookOutOverrideEndingEventData {
             resource_id: event.resource_id,
             value: event.value,
             effect: event.effect,
-            valid_until: event.valid_until.into(),
+            valid_until: ApiDateTime::utc(event.valid_until),
             reason: event.reason,
         }
     }
@@ -2278,7 +2281,7 @@ impl From<TrialEndedEvent> for WebhookOutTrialEndedEventData {
             customer_id: event.customer_id,
             trial_end: event.trial_end,
             outcome: event.outcome.into(),
-            ended_at: event.ended_at.into(),
+            ended_at: ApiDateTime::utc(event.ended_at),
             trial_offer_id: event.trial_offer_id.map(|id| id.to_string()),
         }
     }
@@ -2349,7 +2352,7 @@ impl From<OfferAppliedEvent> for WebhookOutOfferAppliedEventData {
             coupon_id: event.coupon_id,
             source: WebhookOutOfferSource::named(&event.source),
             grant_ids: event.grant_ids,
-            applied_at: event.applied_at.into(),
+            applied_at: ApiDateTime::utc(event.applied_at),
         }
     }
 }
@@ -2437,7 +2440,7 @@ impl From<OfferGrantEndedEvent> for WebhookOutOfferGrantEndedEventData {
             grant_id: event.grant_id,
             kind: WebhookOutGrantKind::named(&event.kind),
             reason: event.reason.into(),
-            ended_at: event.ended_at.into(),
+            ended_at: ApiDateTime::utc(event.ended_at),
         }
     }
 }
@@ -2541,7 +2544,7 @@ impl From<PriceChangeEvent> for WebhookOutPriceChangeEventData {
             first_step_amount: event.after_first_step,
             period_months: event.period_months,
             lines: event.lines.into_iter().map(Into::into).collect(),
-            occurred_at: event.occurred_at.into(),
+            occurred_at: ApiDateTime::utc(event.occurred_at),
         }
     }
 }

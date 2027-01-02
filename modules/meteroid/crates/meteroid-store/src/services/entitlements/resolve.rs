@@ -14,6 +14,7 @@ use common_domain::ids::{
     ManagedQuantityId, PlanId, PlanVersionId, ProductId, ResourceId, ResourceTypeId,
     SubscriptionId, TenantId,
 };
+use common_domain::timezone_history::TimezoneHistory;
 use diesel_models::credit_units::CreditUnitRow;
 use diesel_models::customer_credit::CustomerCreditAccountRow;
 use diesel_models::customers::CustomerRow;
@@ -101,6 +102,7 @@ pub(crate) struct CustomerRows {
     pub per_unit: HashMap<FeatureId, ManagedQuantityId>,
     /// What a window with no activation to anchor on falls back to.
     pub customer_created_at: DateTime<Utc>,
+    pub timezone_history: TimezoneHistory,
 }
 
 /// The managed quantity each seat add-on among `add_on_ids` counts (R-138). Its seats held
@@ -194,12 +196,11 @@ impl CustomerRows {
         reading: Option<SubscriptionId>,
         now: DateTime<Utc>,
     ) -> StoreResult<Self> {
-        let today = now.date_naive();
-        let customer_created_at =
-            CustomerRow::find_by_id_or_alias(conn, tenant_id, AliasOr::Id(customer_id))
-                .await?
-                .created_at
-                .and_utc();
+        let customer =
+            CustomerRow::find_by_id_or_alias(conn, tenant_id, AliasOr::Id(customer_id)).await?;
+        let timezone_history = customer.timezone_history()?;
+        let customer_created_at = customer.created_at.and_utc();
+        let today = timezone_history.day_of(now);
         let mut subs =
             SubscriptionRow::find_active_by_customer(conn, customer_id, tenant_id).await?;
         // The readout of a subscription not started yet reads it as it will start.
@@ -349,7 +350,7 @@ impl CustomerRows {
             SubscriptionEndingRow::earliest_of(conn, tenant_id, &sub_ids)
                 .await?
                 .into_iter()
-                .map(|(id, at)| (id, at.date()))
+                .map(|(id, at)| (id, timezone_history.day_of(at.and_utc())))
                 .collect();
         // v1 left out a subscription's rows on a feature of a product it holds none of.
         let product_of_feature: HashMap<FeatureId, ProductId> = features
@@ -399,7 +400,8 @@ impl CustomerRows {
                 let ends_on = [
                     endings.get(&row.id).copied(),
                     row.end_date,
-                    row.terminated_at.map(|at| at.date()),
+                    row.terminated_at
+                        .map(|at| timezone_history.day_of(at.and_utc())),
                 ]
                 .into_iter()
                 .flatten()
@@ -433,6 +435,7 @@ impl CustomerRows {
             subscriptions,
             per_unit,
             customer_created_at,
+            timezone_history,
         })
     }
 }
@@ -770,7 +773,7 @@ fn window_of(
             period_end: s.current_period_end,
         }
         .current_at(
-            now.date_naive(),
+            data.timezone_history.day_of(now),
             ends_on,
             s.billing_start_date.unwrap_or(s.start_date),
             &s.period.clone().into(),
@@ -778,7 +781,9 @@ fn window_of(
         )
     });
     let activation = match subscription {
-        Some(s) => s.activated_at.or_else(|| s.start_date.and_hms_opt(0, 0, 0)),
+        Some(s) => s
+            .activated_at
+            .or_else(|| Some(data.timezone_history.start_of(s.start_date).naive_utc())),
         None => data
             .subscriptions
             .iter()
@@ -786,7 +791,13 @@ fn window_of(
             .min()
             .or_else(|| Some(row_anchor.unwrap_or(data.customer_created_at).naive_utc())),
     };
-    let bounds = compute_usage_period(&reset_period, cycle, activation, now.naive_utc());
+    let bounds = compute_usage_period(
+        &data.timezone_history,
+        &reset_period,
+        cycle,
+        activation,
+        now.naive_utc(),
+    );
     LevelWindow {
         reset_period,
         start: bounds.start.and_utc(),

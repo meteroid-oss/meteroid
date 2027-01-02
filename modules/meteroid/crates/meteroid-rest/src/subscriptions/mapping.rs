@@ -14,6 +14,7 @@ use meteroid_app::errors::RestApiError;
 use meteroid_domain as domain;
 use meteroid_domain::enums::ScheduledEventTypeEnum;
 use meteroid_domain::{CreateSubscription, SubscriptionNew, SubscriptionPatch};
+use meteroid_rest_common::datetime::ApiDateTime;
 
 pub fn domain_to_rest(s: domain::Subscription) -> Result<Subscription, RestApiError> {
     Ok(Subscription {
@@ -40,8 +41,8 @@ pub fn domain_to_rest(s: domain::Subscription) -> Result<Subscription, RestApiEr
         invoice_memo: s.invoice_memo,
         mrr_cents: s.mrr_cents,
         period: s.period.into(),
-        created_at: s.created_at.into(),
-        activated_at: s.activated_at.map(Into::into),
+        created_at: ApiDateTime::utc(s.created_at),
+        activated_at: s.activated_at.map(ApiDateTime::utc),
         purchase_order: s.purchase_order,
         tax_inclusive: s.tax_inclusive,
         auto_advance_invoices: s.auto_advance_invoices,
@@ -102,8 +103,8 @@ pub fn domain_to_rest_details(
         invoice_memo: s.subscription.invoice_memo,
         mrr_cents: s.subscription.mrr_cents,
         period: s.subscription.period.into(),
-        created_at: s.subscription.created_at.into(),
-        activated_at: s.subscription.activated_at.map(Into::into),
+        created_at: ApiDateTime::utc(s.subscription.created_at),
+        activated_at: s.subscription.activated_at.map(ApiDateTime::utc),
         purchase_order: s.subscription.purchase_order,
         tax_inclusive: s.subscription.tax_inclusive,
         auto_advance_invoices: s.subscription.auto_advance_invoices,
@@ -186,8 +187,8 @@ fn domain_applied_coupon_to_rest(
         is_active: ac.applied_coupon.is_active,
         applied_amount: ac.applied_coupon.applied_amount,
         applied_count: ac.applied_coupon.applied_count,
-        last_applied_at: ac.applied_coupon.last_applied_at.map(Into::into),
-        created_at: ac.applied_coupon.created_at.into(),
+        last_applied_at: ac.applied_coupon.last_applied_at.map(ApiDateTime::utc),
+        created_at: ApiDateTime::utc(ac.applied_coupon.created_at),
     };
 
     Ok(AppliedCouponDetailed {
@@ -207,7 +208,7 @@ fn domain_coupon_to_rest(c: domain::coupons::Coupon) -> Result<Coupon, RestApiEr
         code: c.code,
         description: c.description,
         discount,
-        expires_at: c.expires_at.map(Into::into),
+        expires_at: c.expires_at.map(ApiDateTime::utc),
         redemption_limit: c.redemption_limit,
         recurring_value: c.recurring_value,
         duration_months: c.duration_months,

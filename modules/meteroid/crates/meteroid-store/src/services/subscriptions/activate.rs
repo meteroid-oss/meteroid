@@ -91,7 +91,12 @@ impl Services {
                             let new_period_start = subscription
                                 .subscription
                                 .current_period_end
-                                .unwrap_or_else(|| common_clock::now().naive_utc().date());
+                                .unwrap_or_else(|| {
+                                    subscription
+                                        .subscription
+                                        .timezone_history
+                                        .day_of(common_clock::now())
+                                });
                             let new_period_end = new_period_start
                                 .checked_add_days(Days::new(u64::from(trial_duration)))
                                 .unwrap_or_else(|| new_period_start + Duration::days(7));

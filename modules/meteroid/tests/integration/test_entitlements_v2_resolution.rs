@@ -13,6 +13,7 @@ use common_domain::ids::{
     AliasOr, BaseId, CustomerId, EntitlementEntityId, PlanId, PlanVersionId, ResourceId,
     SubscriptionId,
 };
+use common_domain::timezone::{UtcDay, UtcDayOf};
 use diesel_models::plans::PlanRow;
 use diesel_models::run::RunQueryDsl;
 use meteroid_domain::StoreResult;
@@ -735,7 +736,7 @@ async fn without_a_subscription_a_billing_cycle_limit_resets_each_calendar_month
             interval: 1,
         }
     );
-    assert_eq!(window.start.date_naive().format("%d").to_string(), "01");
+    assert_eq!(window.start.utc_day().format("%d").to_string(), "01");
 }
 
 /// A fixed or never-ending window with no subscription to anchor on starts at the row's lineage,
@@ -992,7 +993,7 @@ async fn without_an_activation_a_window_starts_at_the_business_dates() {
         window_start(planned).await,
         (
             Some(imported),
-            day(5).and_hms_opt(0, 0, 0).unwrap().and_utc()
+            day(5).utc_and_hms_opt(0, 0, 0).unwrap().and_utc()
         )
     );
 }
@@ -1607,7 +1608,7 @@ async fn an_add_on_of_the_next_period_grants_nothing_before_the_renewal() {
         id: uuid::Uuid,
     }
     let env = Env::new().await;
-    let today = Utc::now().date_naive();
+    let today = Utc::now().utc_day();
     let beta = env
         .feature(
             "beta",
@@ -1689,7 +1690,7 @@ async fn components_are_read_on_the_resolutions_day() {
         )
         .await
         .unwrap();
-    let today = Utc::now().date_naive();
+    let today = Utc::now().utc_day();
     let subscription = env
         .subscribe(
             CUST_UBER_ID,

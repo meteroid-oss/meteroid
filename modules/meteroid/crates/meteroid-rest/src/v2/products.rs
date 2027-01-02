@@ -148,7 +148,7 @@ pub fn to_api(
         icon: product.icon,
         color: product.color,
         archived: product.archived_at.is_some(),
-        created_at: product.created_at.into(),
+        created_at: ApiDateTime::utc(product.created_at),
     }
 }
 

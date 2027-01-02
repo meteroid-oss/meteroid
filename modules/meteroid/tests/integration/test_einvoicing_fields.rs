@@ -25,6 +25,7 @@ fn buyer_reference_patch(id: CustomerId, value: &str) -> CustomerPatch {
 
 fn empty_patch(id: CustomerId) -> CustomerPatch {
     CustomerPatch {
+        scheduled_timezone_change: None,
         id,
         name: None,
         alias: None,

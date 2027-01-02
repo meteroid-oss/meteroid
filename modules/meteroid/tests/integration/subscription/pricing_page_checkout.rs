@@ -191,6 +191,7 @@ fn purchase_input(
         coupon_code: coupon_code.map(str::to_owned),
         levels: vec![],
         attribution: Default::default(),
+        timezone: None,
     }
 }
 

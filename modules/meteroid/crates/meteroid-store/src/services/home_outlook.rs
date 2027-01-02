@@ -4,8 +4,10 @@
 //! currency at today's rates.
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use chrono::{Days, NaiveDate, NaiveDateTime, NaiveTime};
+use chrono::{Days, NaiveDate};
 use common_domain::ids::{BaseId, CustomerId, ManagedQuantityId, SubscriptionId, TenantId};
+use common_domain::timezone::Timezone;
+use common_domain::timezone_history::TimezoneHistory;
 use common_utils::decimals::ToSubunit;
 use diesel_models::query::home_outlook as query;
 use diesel_models::query::home_outlook::OutlookSubscriptionRow;
@@ -54,10 +56,6 @@ fn db<T>(result: diesel_models::DbResult<T>) -> StoreResult<T> {
     result.map_err(Into::<Report<StoreError>>::into)
 }
 
-fn midnight(day: NaiveDate) -> NaiveDateTime {
-    day.and_time(NaiveTime::MIN)
-}
-
 fn days(from: NaiveDate, to: NaiveDate) -> impl Iterator<Item = NaiveDate> {
     from.iter_days().take_while(move |day| *day <= to)
 }
@@ -71,7 +69,8 @@ impl ServicesEdge {
         rows: &HomeRows<OutlookRow>,
         period_sources: bool,
     ) -> StoreResult<HomeOutlook> {
-        let today = common_clock::now().date_naive();
+        let now = common_clock::now();
+        let today = Timezone::UTC.day_of(now);
         let to = today + Days::new(OUTLOOK_DAYS - 1);
         let mut outlook = HomeOutlook {
             currency: String::new(),
@@ -97,14 +96,17 @@ impl ServicesEdge {
         let mut reporting = Reporting::new(reporting_fx(&self.store, tenant_id, today).await?);
         outlook.currency = reporting.fx.target().to_string();
         let upcoming = if rows.any(&[OutlookRow::Renewals, OutlookRow::Ending]) {
-            list_upcoming(
+            let mut upcoming = list_upcoming(
                 &self.store,
                 tenant_id,
                 (OUTLOOK_DAYS - 1) as u32,
-                today,
+                now,
                 period_sources,
             )
-            .await?
+            .await?;
+            // Each renewal is resolved on its customer's day; the outlook ends on its own last day.
+            upcoming.retain(|renewal| renewal.date <= to);
+            upcoming
         } else {
             Vec::new()
         };
@@ -166,11 +168,13 @@ impl ServicesEdge {
         loaded: &Loaded,
         reporting: &mut Reporting,
     ) -> StoreResult<OutlookPlanChanges> {
+        // A day of any zone lies within the UTC day before and after it; each change is then kept
+        // on its customer's day.
         let rows = db(query::list_plan_changes(
             conn,
             tenant_id,
-            midnight(today),
-            midnight(to + Days::new(1)),
+            Timezone::UTC.start_of(today - Days::new(1)).naive_utc(),
+            Timezone::UTC.start_of(to + Days::new(2)).naive_utc(),
         )
         .await)?;
         let mut latest: BTreeMap<SubscriptionId, ScheduledEvent> = BTreeMap::new();
@@ -182,6 +186,14 @@ impl ServicesEdge {
                     continue;
                 }
             };
+            let on_its_day = loaded
+                .subscriptions
+                .get(&event.subscription_id)
+                .map(|live| live.calendar.day_of(event.scheduled_time.and_utc()))
+                .is_some_and(|day| (today..=to).contains(&day));
+            if !on_its_day {
+                continue;
+            }
             let later = latest
                 .get(&event.subscription_id)
                 .is_none_or(|kept| kept.scheduled_time < event.scheduled_time);
@@ -224,7 +236,7 @@ impl ServicesEdge {
         event: &ScheduledEvent,
     ) -> StoreResult<i64> {
         let subscription_id = live.row.id;
-        let on = event.scheduled_time.date();
+        let on = live.calendar.day_of(event.scheduled_time.and_utc());
         let before_day = today.min(on.pred_opt().unwrap_or(on));
 
         let mut before = self
@@ -245,7 +257,12 @@ impl ServicesEdge {
         let seats_after = match &event.event_data {
             ScheduledEventData::ApplyPlanChange {
                 component_mappings, ..
-            } => seats_after_change(component_mappings, &held_seat_quantities(&before), on),
+            } => seats_after_change(
+                &before.subscription.timezone_history,
+                component_mappings,
+                &held_seat_quantities(&before),
+                on,
+            ),
             _ => HashMap::new(),
         };
         let mrr_after = self
@@ -291,10 +308,16 @@ struct Live {
     /// Its cancellation or end date, the earlier.
     end: Option<NaiveDate>,
     windows: Vec<SubscriptionPlanWindowRow>,
+    /// Its customer's calendar, which its periods, end and seat counts follow.
+    calendar: TimezoneHistory,
 }
 
 impl Live {
-    fn new(row: OutlookSubscriptionRow, windows: Vec<SubscriptionPlanWindowRow>) -> Self {
+    fn new(
+        row: OutlookSubscriptionRow,
+        windows: Vec<SubscriptionPlanWindowRow>,
+    ) -> StoreResult<Self> {
+        let calendar = db(row.timezone_history())?;
         let precision = Currencies::resolve_currency_precision(&row.currency).unwrap_or(2);
         let free_trial_until = row.trial_until.filter(|_| row.trial_free == Some(true));
         let billing_start =
@@ -322,15 +345,16 @@ impl Live {
         let end = [row.cancel_at, row.complete_at]
             .into_iter()
             .flatten()
-            .map(|at| at.date())
+            .map(|at| calendar.day_of(at.and_utc()))
             .min();
-        Live {
+        Ok(Live {
             row,
             precision,
             timeline,
             end,
             windows,
-        }
+            calendar,
+        })
     }
 
     /// The plan window in force on `on`.
@@ -435,9 +459,9 @@ impl Loaded {
             .into_iter()
             .map(|row| {
                 let windows = windows.remove(&row.id).unwrap_or_default();
-                (row.id, Live::new(row, windows))
+                Ok((row.id, Live::new(row, windows)?))
             })
-            .collect();
+            .collect::<StoreResult<_>>()?;
 
         let component_rows = db(query::list_components(conn, tenant_id).await)?;
         let add_on_rows = db(query::list_add_ons(conn, tenant_id).await)?;
@@ -485,9 +509,8 @@ impl Loaded {
 
         let mut seats: HashMap<(SubscriptionId, ManagedQuantityId), Vec<SeatChange>> =
             HashMap::new();
-        for row in
-            db(query::list_seat_transactions(conn, tenant_id, midnight(to + Days::new(1))).await)?
-        {
+        let horizon = Timezone::UTC.start_of(to + Days::new(1)).naive_utc();
+        for row in db(query::list_seat_transactions(conn, tenant_id, horizon).await)? {
             seats
                 .entry((row.subscription_id, row.managed_quantity_id))
                 .or_default()
@@ -573,7 +596,7 @@ impl Loaded {
         let mut charged = fee.fee.clone();
         if let Some(quantity) = charged.seat_quantity()
             && let Some(changes) = self.seats.get(&(live.row.id, quantity))
-            && let Some(count) = seats_at(changes, midnight(day))
+            && let Some(count) = seats_at(changes, live.calendar.start_of(day).naive_utc())
         {
             let count = u32::try_from(count.max(0)).unwrap_or(u32::MAX);
             at_live_count(&mut charged, &HashMap::from([(quantity, count)]));
@@ -999,8 +1022,8 @@ async fn commitments(
     let grants = db(query::list_lapsing_grants(
         conn,
         tenant_id,
-        midnight(today).and_utc(),
-        midnight(to + Days::new(1)).and_utc(),
+        Timezone::UTC.start_of(today),
+        Timezone::UTC.start_of(to + Days::new(1)),
     )
     .await)?;
     let mut out = OutlookCommitments::default();

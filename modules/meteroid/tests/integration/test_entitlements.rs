@@ -13,6 +13,7 @@ use meteroid_grpc::meteroid::api::entitlements::v1::{
 use meteroid_grpc::meteroid::api::subscriptions::v1 as sub_api;
 
 use crate::data::ids;
+use common_domain::timezone::UtcDayOf;
 
 #[tokio::test]
 async fn test_features_crud() {
@@ -493,7 +494,7 @@ async fn test_get_effective_entitlements() {
     );
 
     // create a subscription for Spotify on the Notion plan
-    let now = chrono::Utc::now().date_naive();
+    let now = chrono::Utc::now().utc_day();
     clients
         .subscriptions
         .clone()
@@ -780,7 +781,7 @@ async fn test_kill_switch_suppresses_feature_resolution() {
         "testslug",
     );
 
-    let now = chrono::Utc::now().date_naive();
+    let now = chrono::Utc::now().utc_day();
     clients
         .subscriptions
         .clone()
@@ -913,7 +914,7 @@ async fn test_feature_archive_and_restore_lifecycle() {
         "testslug",
     );
 
-    let now = chrono::Utc::now().date_naive();
+    let now = chrono::Utc::now().utc_day();
     clients
         .subscriptions
         .clone()
@@ -1031,7 +1032,7 @@ async fn test_feature_archive_and_restore_lifecycle() {
     };
     let subscribe_with_grant = |feature_id: String| {
         let mut client = clients.subscriptions.clone();
-        let now = chrono::Utc::now().date_naive();
+        let now = chrono::Utc::now().utc_day();
         async move {
             client
                 .create_subscription(tonic::Request::new(sub_api::CreateSubscriptionRequest {
@@ -1250,7 +1251,7 @@ async fn test_subscription_override_beats_plan_grant() {
         "testslug",
     );
 
-    let now = chrono::Utc::now().date_naive();
+    let now = chrono::Utc::now().utc_day();
     let sub = clients
         .subscriptions
         .clone()
@@ -1384,7 +1385,7 @@ async fn test_feature_baseline_entitlement_lowest_priority() {
         "testslug",
     );
 
-    let now = chrono::Utc::now().date_naive();
+    let now = chrono::Utc::now().utc_day();
     clients
         .subscriptions
         .clone()
@@ -1678,7 +1679,7 @@ async fn test_inline_subscription_entitlement_creation() {
         .feature
         .unwrap();
 
-    let now = chrono::Utc::now().date_naive();
+    let now = chrono::Utc::now().utc_day();
     use meteroid_app::conversions::ProtoConv;
 
     // Create a subscription with one inline boolean entitlement spec.
@@ -1775,7 +1776,7 @@ async fn test_disabled_entitlement_resolved_and_overrideable() {
     );
 
     // Create a subscription for Spotify on the Notion plan.
-    let now = chrono::Utc::now().date_naive();
+    let now = chrono::Utc::now().utc_day();
     let sub = clients
         .subscriptions
         .clone()
@@ -2102,7 +2103,7 @@ async fn test_resolved_entitlements_for_subscription_includes_chain() {
         .unwrap();
 
     // Step 3: Create a subscription for Spotify on the Notion plan.
-    let now = chrono::Utc::now().date_naive();
+    let now = chrono::Utc::now().utc_day();
     let sub = clients
         .subscriptions
         .clone()
@@ -2491,7 +2492,7 @@ async fn test_batch_create_entitlements_skips_existing() {
     }
 
     // Step 2: Create a subscription.
-    let now = chrono::Utc::now().date_naive();
+    let now = chrono::Utc::now().utc_day();
     let sub = clients
         .subscriptions
         .clone()
@@ -2631,7 +2632,7 @@ async fn test_product_grouping_in_effective_entitlements() {
     // Create a subscription for Spotify on the Starter plan — this plan has components from
     // BOTH PRODUCT_PLATFORM_FEE_ID (rate) AND PRODUCT_SEATS_ID (slot), so features tied to
     // either product will be in scope for resolution.
-    let now = chrono::Utc::now().date_naive();
+    let now = chrono::Utc::now().utc_day();
     clients
         .subscriptions
         .clone()
@@ -2967,7 +2968,7 @@ async fn test_plan_version_overrides_addon_entitlement() {
     .unwrap();
 
     // Subscription pulling that plan + the add-on.
-    let now = chrono::Utc::now().date_naive();
+    let now = chrono::Utc::now().utc_day();
     clients
         .subscriptions
         .clone()
@@ -3137,7 +3138,7 @@ async fn test_same_priority_addons_take_permissive_max() {
         .await
         .unwrap();
 
-    let now = chrono::Utc::now().date_naive();
+    let now = chrono::Utc::now().utc_day();
     clients
         .subscriptions
         .clone()
@@ -3477,7 +3478,7 @@ async fn test_customer_force_overrides_subscription() {
         .unwrap();
 
     // A subscription for that customer.
-    let now = chrono::Utc::now().date_naive();
+    let now = chrono::Utc::now().utc_day();
     let sub = clients
         .subscriptions
         .clone()
@@ -3943,7 +3944,7 @@ async fn test_feature_status_contract_for_new_entities() {
                     subscription: Some(sub_api::CreateSubscription {
                         option: None,
                         plan_version_id: ids::PLAN_VERSION_NOTION_ID.as_proto(),
-                        start_date: Some(chrono::Utc::now().date_naive().as_proto()),
+                        start_date: Some(chrono::Utc::now().utc_day().as_proto()),
                         billing_day_anchor: Some(1),
                         customer_id: ids::CUST_SPOTIFY_ID.as_proto(),
                         charge_automatically: Some(false),

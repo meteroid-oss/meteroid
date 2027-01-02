@@ -61,9 +61,10 @@ async fn update_currency_rates(
         .await
         .change_context(errors::WorkerError::CurrencyRatesUpdateError)?;
 
-    let date = chrono::DateTime::from_timestamp(rates.timestamp as i64, 0)
-        .ok_or(errors::WorkerError::CurrencyRatesUpdateError)?
-        .date_naive();
+    let date = common_domain::timezone::Timezone::UTC.day_of(
+        chrono::DateTime::from_timestamp(rates.timestamp as i64, 0)
+            .ok_or(errors::WorkerError::CurrencyRatesUpdateError)?,
+    );
 
     // Insert or update the rates. The analytics projector picks them up into
     // ClickHouse `dim_fx_rate`; there is no Postgres rollup left to recompute.

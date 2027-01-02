@@ -1,5 +1,7 @@
 use chrono::NaiveDate;
 use common_domain::country::CountryCode;
+use common_domain::timezone::UtcDay;
+use common_domain::timezone_history::TimezoneHistory;
 use meteroid_invoicing::credit_note_model::{
     self as cn, CreditNote, CreditNoteMetadata, CreditType,
 };
@@ -1263,12 +1265,13 @@ fn annex_months_read_year_first_in_chinese_and_japanese() {
 
     let ts = NaiveDate::from_ymd_opt(2026, 1, 15)
         .unwrap()
-        .and_hms_opt(0, 0, 0)
+        .utc_and_hms_opt(0, 0, 0)
         .unwrap();
     for lang in ["zh-CN", "ja-JP"] {
         let mut invoice = create_minimal_invoice();
         invoice.lang = lang.to_string();
         invoice.annexes = vec![Annex {
+            timezone_history: TimezoneHistory::UTC.clone(),
             title: "Annex".to_string(),
             description: None,
             table: AnnexTable {
@@ -2042,6 +2045,7 @@ fn sample_event_annex() -> meteroid_invoicing::model::Annex {
     };
 
     Annex {
+        timezone_history: TimezoneHistory::UTC.clone(),
         title: "Detail of billed events".to_string(),
         description: Some(
             "Individual events backing the aggregated usage line, grouped by client.".to_string(),
@@ -2708,6 +2712,7 @@ fn every_number_is_written_in_the_documents_number_format() {
     invoice.organization.accounting_currency = *usd;
     invoice.organization.exchange_rate = Some(Decimal::from_str("1.0825").unwrap());
     invoice.annexes = vec![Annex {
+        timezone_history: TimezoneHistory::UTC.clone(),
         title: "Annex".to_string(),
         description: None,
         table: AnnexTable {

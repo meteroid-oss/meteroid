@@ -638,7 +638,7 @@ impl Services {
         sale: &UnitSale,
         credits_minor: i64,
     ) -> StoreResult<TopUpWalletQuote> {
-        let date = common_clock::now().date_naive();
+        let date = customer.timezone_history.day_of(common_clock::now());
         let line = sale.line(
             CreditPurchaseLineName::Purchase.stored_name(),
             credits_minor,

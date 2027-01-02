@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { formatShortDay } from '@/features/subscriptions/utils/dates'
+import { mapDatev2 } from '@/lib/mapping'
 
-import { formatDateOnly, parseAndFormatDate } from './date'
+import { formatDateOnly, parseAndFormatDate, parseCalendarDay } from './date'
 
 describe('date fields', () => {
   const tz = process.env.TZ
@@ -27,5 +28,16 @@ describe('date fields', () => {
     } finally {
       process.env.TZ = 'America/Los_Angeles'
     }
+  })
+
+  it('round-trip a date field through a picker value to the same day', () => {
+    for (const zone of ['America/Los_Angeles', 'Asia/Tokyo', 'UTC']) {
+      process.env.TZ = zone
+      expect(mapDatev2(parseCalendarDay('2027-06-02'))).toBe('2027-06-02')
+      // A due day stored as UTC midnight is that day.
+      expect(mapDatev2(parseCalendarDay('2027-06-02T00:00:00+00:00'))).toBe('2027-06-02')
+      expect(mapDatev2(parseCalendarDay('2027-06-02T00:00:00'))).toBe('2027-06-02')
+    }
+    process.env.TZ = 'America/Los_Angeles'
   })
 })

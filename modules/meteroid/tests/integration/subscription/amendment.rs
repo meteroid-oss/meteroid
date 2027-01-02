@@ -14,6 +14,7 @@ use crate::harness::{
     InvoicesAssertExt, SubscriptionAssertExt, TestEnv, subscription, test_env, test_env_with_usage,
 };
 use common_domain::ids::{SubscriptionId, SubscriptionPriceComponentId};
+use common_domain::timezone::{UtcDay, UtcDayOf};
 use diesel_models::enums::SubscriptionStatusEnum;
 use diesel_models::subscription_add_ons::SubscriptionAddOnRow;
 use meteroid_domain::enums::FeeTypeEnum;
@@ -272,7 +273,7 @@ async fn test_preview_amendment_invoices_and_mrr(#[future] test_env: TestEnv) {
     let env = test_env.await;
     // Immediate preview prorates against "now", so the current period must contain
     // today: start the subscription 10 days ago.
-    let start_date = chrono::Utc::now().naive_utc().date() - chrono::Duration::days(10);
+    let start_date = chrono::Utc::now().naive_utc().utc_day() - chrono::Duration::days(10);
 
     let sub_id = subscription()
         .plan_version(PLAN_VERSION_STARTER_ID)
@@ -339,7 +340,7 @@ async fn test_preview_amendment_credit_note(#[future] test_env: TestEnv) {
     let env = test_env.await;
     // The current period must contain today (the preview prorates against "now")
     // and its invoice must be finalized for a credit note to be issuable.
-    let start_date = chrono::Utc::now().naive_utc().date() - chrono::Duration::days(10);
+    let start_date = chrono::Utc::now().naive_utc().utc_day() - chrono::Duration::days(10);
 
     let sub_id = subscription()
         .plan_version(PLAN_VERSION_STARTER_ID)
@@ -482,7 +483,7 @@ async fn a_change_dated_later_shows_in_the_details_from_its_date(#[future] test_
 
     let env = test_env.await;
     let day = |d: u32| NaiveDate::from_ymd_opt(2024, 1, d).unwrap();
-    env.set_now(day(1).and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(day(1).utc_and_hms_opt(9, 0, 0).unwrap().and_utc());
     let sub_id = subscription()
         .plan_version(PLAN_VERSION_STARTER_ID)
         .start_date(day(1))
@@ -490,7 +491,7 @@ async fn a_change_dated_later_shows_in_the_details_from_its_date(#[future] test_
         .no_trial()
         .create(env.services())
         .await;
-    env.set_now(day(10).and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(day(10).utc_and_hms_opt(9, 0, 0).unwrap().and_utc());
     env.services()
         .apply_amendment_immediate_at(
             common_domain::actor::Actor::System,
@@ -519,7 +520,7 @@ async fn a_change_dated_later_shows_in_the_details_from_its_date(#[future] test_
     };
     assert_eq!(listed().await, ["Platform Fee", "Seats"]);
 
-    env.set_now(day(16).and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(day(16).utc_and_hms_opt(9, 0, 0).unwrap().and_utc());
     assert_eq!(listed().await, ["Platform Fee", "Seats", "Support"]);
     let invoices = env.get_invoices(sub_id).await;
     invoices
@@ -647,7 +648,7 @@ async fn test_schedule_and_cancel_amendment(#[future] test_env: TestEnv) {
         event.scheduled_time,
         sub.current_period_end
             .unwrap()
-            .and_hms_opt(0, 0, 0)
+            .utc_and_hms_opt(0, 0, 0)
             .unwrap()
     );
 
@@ -1019,7 +1020,7 @@ async fn test_mid_period_cancel_prorates_fixed_arrears(#[future] test_env: TestE
     let jan16 = NaiveDate::from_ymd_opt(2024, 1, 16).unwrap();
 
     // The cancellation is requested on the day it ends from.
-    env.set_now(jan16.and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(jan16.utc_and_hms_opt(9, 0, 0).unwrap().and_utc());
 
     let sub_id = subscription()
         .plan_version(PLAN_VERSION_STARTER_ID)
@@ -1097,7 +1098,7 @@ async fn test_add_then_cancel_mid_period_composes_arrears_proration(#[future] te
     let jan20 = NaiveDate::from_ymd_opt(2024, 1, 20).unwrap();
 
     // The cancellation is requested on the day it ends from.
-    env.set_now(jan20.and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(jan20.utc_and_hms_opt(9, 0, 0).unwrap().and_utc());
 
     let sub_id = subscription()
         .plan_version(PLAN_VERSION_STARTER_ID)
@@ -1247,7 +1248,7 @@ async fn test_end_of_period_onetime_component_billed_once(#[future] test_env: Te
 async fn test_preview_next_invoice_includes_arrears_and_onetime(#[future] test_env: TestEnv) {
     let env = test_env.await;
     // Immediate preview prorates against "now", so the current period must contain today.
-    let start_date = chrono::Utc::now().naive_utc().date() - chrono::Duration::days(10);
+    let start_date = chrono::Utc::now().naive_utc().utc_day() - chrono::Duration::days(10);
 
     let sub_id = subscription()
         .plan_version(PLAN_VERSION_STARTER_ID)
@@ -1456,8 +1457,8 @@ async fn test_remove_arrears_addon_final_segment_billed() {
     let usage_client = build_usage_mock(vec![(
         MockUsageDataParams {
             metric_id: METRIC_BANDWIDTH,
-            period_start: jan1.and_time(NaiveTime::MIN),
-            period_end: jan15.and_time(NaiveTime::MIN),
+            period_start: jan1.utc_and_time(NaiveTime::MIN),
+            period_end: jan15.utc_and_time(NaiveTime::MIN),
         },
         Decimal::new(100, 0),
     )]);
@@ -1643,8 +1644,8 @@ async fn test_remove_arrears_addon_late_usage_still_billed() {
     usage.set_usage(
         MockUsageDataParams {
             metric_id: METRIC_BANDWIDTH,
-            period_start: jan1.and_time(NaiveTime::MIN),
-            period_end: jan15.and_time(NaiveTime::MIN),
+            period_start: jan1.utc_and_time(NaiveTime::MIN),
+            period_end: jan15.utc_and_time(NaiveTime::MIN),
         },
         UsageData {
             data: vec![GroupedUsageData {
@@ -1652,8 +1653,8 @@ async fn test_remove_arrears_addon_late_usage_still_billed() {
                 dimensions: HashMap::new(),
             }],
             period: UsagePeriod {
-                start: jan1.and_time(NaiveTime::MIN),
-                end: jan15.and_time(NaiveTime::MIN),
+                start: jan1.utc_and_time(NaiveTime::MIN),
+                end: jan15.utc_and_time(NaiveTime::MIN),
             },
         },
     );
@@ -1991,7 +1992,7 @@ async fn starter_with_five_seats(env: &TestEnv) -> (SubscriptionId, Subscription
             COMP_STARTER_SEATS_ID,
             4,
             SlotUpgradeBillingMode::Optimistic,
-            NaiveDate::from_ymd_opt(2024, 1, 2).map(|d| d.and_time(NaiveTime::MIN)),
+            NaiveDate::from_ymd_opt(2024, 1, 2).map(|d| d.utc_and_time(NaiveTime::MIN)),
         )
         .await
         .expect("add 4 seats");
@@ -2011,7 +2012,7 @@ async fn active_seats(env: &TestEnv, sub_id: SubscriptionId, at: NaiveDate) -> u
             TENANT_ID,
             sub_id,
             QUANTITY_SEATS_ID,
-            Some(at.and_time(NaiveTime::MIN)),
+            Some(at.utc_and_time(NaiveTime::MIN)),
         )
         .await
         .expect("get active seats")
@@ -2137,8 +2138,8 @@ async fn test_amendment_edit_usage_component_temporal_split() {
         (
             MockUsageDataParams {
                 metric_id: METRIC_BANDWIDTH,
-                period_start: jan1.and_time(NaiveTime::MIN),
-                period_end: feb1.and_time(NaiveTime::MIN),
+                period_start: jan1.utc_and_time(NaiveTime::MIN),
+                period_end: feb1.utc_and_time(NaiveTime::MIN),
             },
             Decimal::new(1000, 0),
         ),
@@ -2146,8 +2147,8 @@ async fn test_amendment_edit_usage_component_temporal_split() {
         (
             MockUsageDataParams {
                 metric_id: METRIC_BANDWIDTH,
-                period_start: feb1.and_time(NaiveTime::MIN),
-                period_end: feb15.and_time(NaiveTime::MIN),
+                period_start: feb1.utc_and_time(NaiveTime::MIN),
+                period_end: feb15.utc_and_time(NaiveTime::MIN),
             },
             Decimal::new(50, 0),
         ),
@@ -2155,8 +2156,8 @@ async fn test_amendment_edit_usage_component_temporal_split() {
         (
             MockUsageDataParams {
                 metric_id: METRIC_BANDWIDTH,
-                period_start: feb15.and_time(NaiveTime::MIN),
-                period_end: mar1.and_time(NaiveTime::MIN),
+                period_start: feb15.utc_and_time(NaiveTime::MIN),
+                period_end: mar1.utc_and_time(NaiveTime::MIN),
             },
             Decimal::new(200, 0),
         ),
@@ -2811,7 +2812,7 @@ async fn test_amendment_removal_nets_the_coupon_and_returns_promotional_credit(
         Grant::invoice(1_000),
     )
     .await;
-    let today = chrono::Utc::now().naive_utc().date();
+    let today = chrono::Utc::now().naive_utc().utc_day();
     let start_date = today - chrono::Duration::days(10);
 
     let sub_id = subscription()
@@ -3249,7 +3250,7 @@ async fn a_plan_change_on_the_day_a_one_time_fee_bills_gives_nothing_of_it_back(
     #[future] test_env: TestEnv,
 ) {
     let env = test_env.await;
-    env.set_now(january(1).and_hms_opt(1, 0, 0).unwrap().and_utc());
+    env.set_now(january(1).utc_and_hms_opt(1, 0, 0).unwrap().and_utc());
     let sub_id = subscription()
         .plan_version(PLAN_VERSION_PAID_FREE_TRIAL_ID)
         .start_date(january(1))
@@ -3305,7 +3306,7 @@ async fn a_one_time_fee_added_in_a_free_trial_cancelled_at_its_end_bills(
     #[future] test_env: TestEnv,
 ) {
     let env = test_env.await;
-    env.set_now(january(1).and_hms_opt(1, 0, 0).unwrap().and_utc());
+    env.set_now(january(1).utc_and_hms_opt(1, 0, 0).unwrap().and_utc());
     let sub_id = subscription()
         .plan_version(PLAN_VERSION_PAID_FREE_TRIAL_ID)
         .start_date(january(1))
@@ -3360,7 +3361,7 @@ async fn a_one_time_fee_added_in_a_free_trial_a_change_ends_bills_on_its_opening
     #[future] test_env: TestEnv,
 ) {
     let env = test_env.await;
-    env.set_now(january(1).and_hms_opt(1, 0, 0).unwrap().and_utc());
+    env.set_now(january(1).utc_and_hms_opt(1, 0, 0).unwrap().and_utc());
     let sub_id = subscription()
         .plan_version(PLAN_VERSION_PAID_FREE_TRIAL_ID)
         .start_date(january(1))
@@ -3431,7 +3432,7 @@ async fn an_amendment_scheduled_in_a_free_trial_realigns_the_period_at_its_end(
         .seed(&mut env.conn().await)
         .await
         .expect("the plan");
-    env.set_now(january(1).and_hms_opt(1, 0, 0).unwrap().and_utc());
+    env.set_now(january(1).utc_and_hms_opt(1, 0, 0).unwrap().and_utc());
     let sub_id = subscription()
         .plan_version(version_id)
         .start_date(january(1))
@@ -3870,7 +3871,7 @@ async fn a_cancellation_decided_on_its_renewal_day_bills_what_it_cuts_on_a_final
     #[future] test_env: TestEnv,
 ) {
     let env = test_env.await;
-    env.set_now(january(1).and_hms_opt(1, 0, 0).unwrap().and_utc());
+    env.set_now(january(1).utc_and_hms_opt(1, 0, 0).unwrap().and_utc());
     let sub_id = starter_from_january(&env).await;
     let mut support = extra_arrears_component("Annual Support", 36_600);
     if let PriceEntry::New(price) = &mut support.price_entry {
@@ -3919,7 +3920,7 @@ async fn a_cancellation_decided_on_its_renewal_day_bills_what_it_cuts_on_a_final
         "Feb 1's renewal written in the morning: {before:?}"
     );
 
-    env.set_now(feb1.and_hms_opt(15, 0, 0).unwrap().and_utc());
+    env.set_now(feb1.utc_and_hms_opt(15, 0, 0).unwrap().and_utc());
     env.services()
         .cancel_subscription(
             common_domain::actor::Actor::System,
@@ -3992,7 +3993,7 @@ async fn an_immediate_amendment_previewed_at_a_free_trial_s_end_realigns_the_per
         .seed(&mut env.conn().await)
         .await
         .expect("the plan");
-    env.set_now(january(1).and_hms_opt(1, 0, 0).unwrap().and_utc());
+    env.set_now(january(1).utc_and_hms_opt(1, 0, 0).unwrap().and_utc());
     let sub_id = subscription()
         .plan_version(version_id)
         .start_date(january(1))
@@ -4002,7 +4003,7 @@ async fn an_immediate_amendment_previewed_at_a_free_trial_s_end_realigns_the_per
         .create(env.services())
         .await;
     env.run_until(january(14)).await;
-    env.set_now(january(15).and_hms_opt(10, 0, 0).unwrap().and_utc());
+    env.set_now(january(15).utc_and_hms_opt(10, 0, 0).unwrap().and_utc());
     assert_eq!(
         env.get_subscription(sub_id).await.status,
         SubscriptionStatusEnum::TrialActive,

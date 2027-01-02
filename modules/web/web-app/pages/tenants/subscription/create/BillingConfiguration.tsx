@@ -23,7 +23,9 @@ import { CollapsibleItem } from '@/features/quotes/editor/CollapsibleItem'
 import { BILLING_DAYS, billingDayLabel } from '@/features/quotes/editor/quoteLabels'
 import { PaymentMethodRows } from '@/features/subscriptions/PaymentMethodRows'
 import { useQuery } from '@/lib/connectrpc'
+import { mapDatev2 } from '@/lib/mapping'
 import { defaultNetTerms } from '@/lib/mapping/priceToSubscriptionFee'
+import { customerToday } from '@/lib/utils/customerDay'
 import {
   CreateSubscriptionState,
   billsNothing,
@@ -203,7 +205,9 @@ export const BillingConfiguration = ({
   }, [isLoadingProviders, bothOnline, state.cardEnabled, state.directDebitEnabled])
 
   // Past invoices are skipped only for a start in the past, activated on it (a migration).
-  const pastStart = state.startDate < new Date(new Date().setHours(0, 0, 0, 0))
+  const customer = customerQuery.data?.customer
+  const customerTodayDay = customer ? customerToday(customer.timezone) : undefined
+  const pastStart = !!customerTodayDay && mapDatev2(state.startDate) < customerTodayDay
   const onStart = state.activationCondition === ActivationCondition.ON_START
   useEffect(() => {
     if (state.skipPastInvoices && (!pastStart || !onStart)) set({ skipPastInvoices: false })

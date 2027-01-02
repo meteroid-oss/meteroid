@@ -183,6 +183,7 @@ async fn create_customer(env: &TestEnv, name: &str) {
         .insert_customer(
             Actor::System,
             CustomerNew {
+                timezone: None,
                 name: name.to_string(),
                 customer_type: CustomerType::Company,
                 first_name: None,

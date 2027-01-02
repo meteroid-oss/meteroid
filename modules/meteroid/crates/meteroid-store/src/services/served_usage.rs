@@ -12,6 +12,7 @@ use crate::services::clients::usage::{
 use crate::store::PgConn;
 use chrono::{DateTime, NaiveDateTime, Utc};
 use common_domain::ids::{BillableMetricId, CustomerId, TenantId};
+use common_domain::timezone_history::TimezoneHistory;
 use error_stack::Report;
 use meteroid_domain::StoreResult;
 use meteroid_domain::errors::StoreError;
@@ -293,6 +294,7 @@ impl UsageClient for ServedUsage {
         _customer_id: &CustomerId,
         _metric: &BillableMetric,
         _period: UsagePeriod,
+        _timezone_history: &TimezoneHistory,
     ) -> StoreResult<WindowedUsageData> {
         Err(unserved())
     }
@@ -412,9 +414,10 @@ impl UsageClient for RecordingUsage {
         customer_id: &CustomerId,
         metric: &BillableMetric,
         period: UsagePeriod,
+        timezone_history: &TimezoneHistory,
     ) -> StoreResult<WindowedUsageData> {
         self.inner
-            .fetch_windowed_usage(tenant_id, customer_id, metric, period)
+            .fetch_windowed_usage(tenant_id, customer_id, metric, period, timezone_history)
             .await
     }
 

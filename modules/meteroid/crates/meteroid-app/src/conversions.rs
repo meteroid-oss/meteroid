@@ -103,3 +103,12 @@ impl ProtoConv<String> for uuid::Uuid {
             .map_err(|e| tonic::Status::invalid_argument(format!("Invalid uuid: {e}")))
     }
 }
+
+/// `at` as RFC 3339 in the customer's timezone at that instant, for the moments that mark a
+/// customer's day: their date part is that day, so a reader needs no zone to show it.
+pub fn customer_timestamp(
+    at: chrono::DateTime<chrono::Utc>,
+    timezone_history: &common_domain::timezone_history::TimezoneHistory,
+) -> String {
+    timezone_history.local(at).to_rfc3339()
+}

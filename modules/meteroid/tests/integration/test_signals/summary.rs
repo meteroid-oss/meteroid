@@ -1,4 +1,5 @@
 use super::*;
+use common_domain::timezone::UtcDayOf;
 
 #[tokio::test]
 async fn customer_summary_and_subscription_usage() {
@@ -207,7 +208,7 @@ async fn customer_mrr_is_summed_per_currency_then_converted(#[future] test_env: 
         active_subscription(&env, CUST_UBER_ID, date(2024, 1, 1), "USD", 5_001, quarter).await;
     }
 
-    let fx = reporting_fx(env.store(), TENANT_ID, now().date())
+    let fx = reporting_fx(env.store(), TENANT_ID, now().utc_day())
         .await
         .unwrap();
     let uber = summary(&env, CUST_UBER_ID, ALL_PARTS).await;

@@ -251,9 +251,22 @@ pub async fn create_invoice(
         "lines",
     )?;
     let tenant_id = auth.tenant_id;
+    let customer = ids::customer(&state, tenant_id, &body.customer)
+        .await
+        .map_err(|problem| {
+            if problem.status == 404 {
+                Problem::field(
+                    "/customer",
+                    "not_found",
+                    format!("customer {} not found", body.customer.trim()),
+                )
+            } else {
+                problem
+            }
+        })?;
     let invoice_date = body
         .invoice_date
-        .unwrap_or_else(|| common_clock::now().date_naive());
+        .unwrap_or_else(|| customer.timezone_history.day_of(common_clock::now()));
     if body
         .due_date
         .is_some_and(|due_date| due_date < invoice_date)
@@ -292,19 +305,6 @@ pub async fn create_invoice(
             sub_lines: Vec::new(),
         });
     }
-    let customer = ids::customer(&state, tenant_id, &body.customer)
-        .await
-        .map_err(|problem| {
-            if problem.status == 404 {
-                Problem::field(
-                    "/customer",
-                    "not_found",
-                    format!("customer {} not found", body.customer.trim()),
-                )
-            } else {
-                problem
-            }
-        })?;
     let currency = match body.currency.as_deref().map(str::trim) {
         Some(currency) => {
             let currency = currency.to_ascii_uppercase();

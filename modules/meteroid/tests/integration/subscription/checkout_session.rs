@@ -13,6 +13,7 @@ use rstest::rstest;
 
 use crate::data::ids::*;
 use crate::harness::{InvoicesAssertExt, SubscriptionAssertExt, TestEnv, test_env};
+use common_domain::timezone::UtcDay;
 use diesel_models::enums::PaymentStatusEnum;
 use meteroid_domain::CreateCheckoutSession;
 use meteroid_domain::checkout_sessions::{CheckoutCompletionResult, CheckoutType};
@@ -46,7 +47,7 @@ async fn test_checkout_session_paid_trial_invoice_dates(#[future] test_env: Test
     env.seed_payments().await;
 
     let start_date = NaiveDate::from_ymd_opt(2024, 1, 15).unwrap();
-    env.set_now(start_date.and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(start_date.utc_and_hms_opt(9, 0, 0).unwrap().and_utc());
 
     // Create checkout session for paid trial plan
     let session = env
@@ -228,7 +229,7 @@ async fn test_checkout_session_free_trial_invoice_dates(#[future] test_env: Test
     env.seed_payments().await;
 
     let start_date = NaiveDate::from_ymd_opt(2024, 2, 1).unwrap();
-    env.set_now(start_date.and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(start_date.utc_and_hms_opt(9, 0, 0).unwrap().and_utc());
 
     // Create checkout session for free trial plan
     let session = env
@@ -417,7 +418,7 @@ async fn test_checkout_session_free_trial_no_anchor(#[future] test_env: TestEnv)
     env.seed_payments().await;
 
     let start_date = NaiveDate::from_ymd_opt(2024, 2, 1).unwrap();
-    env.set_now(start_date.and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(start_date.utc_and_hms_opt(9, 0, 0).unwrap().and_utc());
 
     // Create checkout session for free trial plan WITHOUT billing anchor
     let session = env
@@ -592,7 +593,7 @@ async fn test_checkout_session_no_trial_invoice_dates(#[future] test_env: TestEn
     env.seed_payments().await;
 
     let start_date = NaiveDate::from_ymd_opt(2024, 3, 1).unwrap();
-    env.set_now(start_date.and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(start_date.utc_and_hms_opt(9, 0, 0).unwrap().and_utc());
 
     // Create checkout session without trial
     let session = env
@@ -763,14 +764,14 @@ async fn a_checkout_paid_after_its_start_starts_on_the_day_it_is_paid(#[future] 
         resource_id: None,
     };
 
-    env.set_now(opened.and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(opened.utc_and_hms_opt(9, 0, 0).unwrap().and_utc());
     let session = env
         .store()
         .create_checkout_session(session_from(opened))
         .await
         .expect("a checkout starting today");
 
-    env.set_now(paid.and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(paid.utc_and_hms_opt(9, 0, 0).unwrap().and_utc());
     let refused = env
         .store()
         .create_checkout_session(session_from(opened))
@@ -834,7 +835,7 @@ async fn test_checkout_session_100_percent_coupon(#[future] test_env: TestEnv) {
     env.seed_payments().await;
 
     let start_date = NaiveDate::from_ymd_opt(2024, 1, 15).unwrap();
-    env.set_now(start_date.and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(start_date.utc_and_hms_opt(9, 0, 0).unwrap().and_utc());
 
     // Create a 100% discount coupon
     let coupon_id = env.create_percentage_coupon("SESSION100", 100).await;
@@ -960,7 +961,7 @@ async fn test_checkout_declined_charge_persists_failed_transaction(#[future] tes
     env.set_mock_payment_failure(true).await; // charge is declined
 
     let start_date = NaiveDate::from_ymd_opt(2024, 1, 15).unwrap();
-    env.set_now(start_date.and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(start_date.utc_and_hms_opt(9, 0, 0).unwrap().and_utc());
 
     let session = env
         .store()
@@ -1032,7 +1033,7 @@ async fn a_checkout_preview_s_fees_live_from_its_billing_start(#[future] test_en
     let env = test_env.await;
     env.seed_payments().await;
     let start_date = NaiveDate::from_ymd_opt(2024, 3, 1).unwrap();
-    env.set_now(start_date.and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(start_date.utc_and_hms_opt(9, 0, 0).unwrap().and_utc());
     let session = env
         .store()
         .create_checkout_session(CreateCheckoutSession {
@@ -1130,7 +1131,7 @@ async fn a_mixed_cadence_checkout_charges_the_first_invoice_creation_bills(
         .unwrap();
 
     let start_date = NaiveDate::from_ymd_opt(2024, 3, 1).unwrap();
-    env.set_now(start_date.and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(start_date.utc_and_hms_opt(9, 0, 0).unwrap().and_utc());
     let session = env
         .store()
         .create_checkout_session(CreateCheckoutSession {

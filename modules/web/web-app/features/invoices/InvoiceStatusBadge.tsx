@@ -34,8 +34,8 @@ export const InvoiceStatusBadge = ({ status, consolidatedInto }: Props) =>
 
 /** Owed invoices read Payment failed, Overdue · N days or Open · due; others as their payment
  * or own status. */
-export const InvoiceStateBadge = ({ invoice, now }: { invoice: Invoice; now: Date }) => {
-  const state = invoiceRowState(invoice, now)
+export const InvoiceStateBadge = ({ invoice }: { invoice: Invoice }) => {
+  const state = invoiceRowState(invoice)
   if (state.kind === 'overdue') {
     return <Badge variant="warning">{overdueLabel(state.days)}</Badge>
   }
@@ -59,8 +59,8 @@ export const InvoiceStateBadge = ({ invoice, now }: { invoice: Invoice; now: Dat
 }
 
 /** The payment status, except that an overdue invoice reads Overdue · N days. */
-export const InvoicePaymentBadge = ({ invoice, now }: { invoice: Invoice; now: Date }) => {
-  const state = invoiceRowState(invoice, now)
+export const InvoicePaymentBadge = ({ invoice }: { invoice: Invoice }) => {
+  const state = invoiceRowState(invoice)
   return state.kind === 'overdue' ? (
     <Badge variant="warning">{overdueLabel(state.days)}</Badge>
   ) : (

@@ -11,8 +11,9 @@ use crate::services::invoice_lines::component::PinnedPrices;
 use crate::services::invoice_lines::credit_units::CreditUnitCover;
 use crate::services::invoice_lines::invoice_lines::BilledSpan;
 use crate::services::utils::format_document_number;
-use chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, Utc};
+use chrono::{DateTime, NaiveDate, NaiveDateTime, TimeDelta, Utc};
 use common_domain::ids::{AppliedCouponId, BaseId, InvoiceId, SubscriptionId, TenantId};
+use common_domain::timezone_history::TimezoneHistory;
 use common_utils::decimals::ToUnit;
 use diesel_models::applied_coupons::{AppliedCouponDetailedRow, AppliedCouponRow};
 use diesel_models::customer_credit::CustomerCreditAccountRow;
@@ -94,6 +95,7 @@ struct Issue {
 impl Issue {
     /// `stored_date` is the draft's invoice date; `manual` invoices keep theirs.
     fn resolve(
+        timezone_history: &TimezoneHistory,
         issue: IssueAt,
         stored_date: NaiveDate,
         manual: bool,
@@ -107,15 +109,13 @@ impl Issue {
                 ))
                 .attach_opaque(NotAFinalizeFailure));
             }
-            IssueAt::At(at) => (at, (!manual).then(|| at.date_naive())),
+            IssueAt::At(at) => (at, (!manual).then(|| timezone_history.day_of(at))),
             IssueAt::Now if backdated => (
-                stored_date
-                    .and_time(NaiveTime::from_hms_opt(12, 0, 0).unwrap_or(NaiveTime::MIN))
-                    .and_utc(),
+                timezone_history.start_of(stored_date) + TimeDelta::hours(12),
                 None,
             ),
             IssueAt::Now if manual => (now, None),
-            IssueAt::Now => (now, Some(now.date_naive())),
+            IssueAt::Now => (now, Some(timezone_history.day_of(now))),
         };
         Ok(Self {
             finalized_at: at.naive_utc(),
@@ -649,6 +649,7 @@ impl Services {
                 false
             };
             let issue = Issue::resolve(
+                lock.timezone_history(),
                 issue,
                 invoice.invoice_date,
                 invoice.manual,
@@ -749,7 +750,7 @@ impl Services {
             let will_close = refreshed_lines_empty
                 && invoice.invoice_type.bills_subscription_usage()
                 && may_close_empty_recurring
-                && !super::carry_forward::takes_stranded_debts_tx(conn, &invoice).await?;
+                && !super::carry_forward::takes_stranded_debts_tx(conn, &invoice, lock.timezone_history()).await?;
             let mut past_cap = Vec::new();
             if !will_close {
                 // A tax or usage failure inside names itself: the deepest reason wins.
@@ -1172,6 +1173,7 @@ impl Services {
         let currency = credit::normalized_currency(currency);
         let (anchor, span) = crate::services::invoice_lines::invoice_lines::billed_at(
             conn,
+            &details.subscription.timezone_history,
             tenant_id,
             billed.subscription_id,
             billed.span,
@@ -1314,6 +1316,7 @@ impl Services {
             tx,
             &*self.store.hooks.credit,
             &final_invoice.invoice,
+            lock.timezone_history(),
             issue.credit_time(),
         )
         .await?;
@@ -1569,7 +1572,15 @@ mod tests {
 
     #[test]
     fn a_live_finalization_issues_today_and_draws_now() {
-        let issue = Issue::resolve(IssueAt::Now, day(1), false, false, fixed_now()).unwrap();
+        let issue = Issue::resolve(
+            &common_domain::timezone_history::TimezoneHistory::UTC,
+            IssueAt::Now,
+            day(1),
+            false,
+            false,
+            fixed_now(),
+        )
+        .unwrap();
         assert_eq!(issue.issued_on, Some(day(8)));
         assert_eq!(issue.finalized_at, fixed_now().naive_utc());
         assert_eq!(issue.credit_at, fixed_now());
@@ -1577,35 +1588,88 @@ mod tests {
 
     #[test]
     fn stored_dates_survive_and_a_backdated_invoice_draws_at_its_date() {
-        let manual = Issue::resolve(IssueAt::Now, day(1), true, false, fixed_now()).unwrap();
+        let manual = Issue::resolve(
+            &common_domain::timezone_history::TimezoneHistory::UTC,
+            IssueAt::Now,
+            day(1),
+            true,
+            false,
+            fixed_now(),
+        )
+        .unwrap();
         assert_eq!(manual.issued_on, None);
         assert_eq!(manual.credit_at, fixed_now());
 
-        let backdated = Issue::resolve(IssueAt::Now, day(1), false, true, fixed_now()).unwrap();
+        let backdated = Issue::resolve(
+            &common_domain::timezone_history::TimezoneHistory::UTC,
+            IssueAt::Now,
+            day(1),
+            false,
+            true,
+            fixed_now(),
+        )
+        .unwrap();
         let noon = Utc.with_ymd_and_hms(2026, 10, 1, 12, 0, 0).unwrap();
         assert_eq!(backdated.issued_on, None);
         assert_eq!(backdated.finalized_at, noon.naive_utc());
         assert_eq!(backdated.credit_at, noon);
 
         // Dated today, before noon: the credit is never read ahead of the clock.
-        let today = Issue::resolve(IssueAt::Now, day(8), false, true, fixed_now()).unwrap();
+        let today = Issue::resolve(
+            &common_domain::timezone_history::TimezoneHistory::UTC,
+            IssueAt::Now,
+            day(8),
+            false,
+            true,
+            fixed_now(),
+        )
+        .unwrap();
         assert_eq!(today.credit_at, fixed_now());
     }
 
     #[test]
     fn an_explicit_moment_dates_the_invoice_and_its_credit() {
         let at = Utc.with_ymd_and_hms(2026, 9, 3, 18, 30, 0).unwrap();
-        let issue = Issue::resolve(IssueAt::At(at), day(1), false, true, fixed_now()).unwrap();
-        assert_eq!(issue.issued_on, Some(at.date_naive()));
+        let issue = Issue::resolve(
+            &common_domain::timezone_history::TimezoneHistory::UTC,
+            IssueAt::At(at),
+            day(1),
+            false,
+            true,
+            fixed_now(),
+        )
+        .unwrap();
+        assert_eq!(
+            issue.issued_on,
+            Some(common_domain::timezone::Timezone::UTC.day_of(at))
+        );
         assert_eq!(issue.finalized_at, at.naive_utc());
         assert_eq!(issue.credit_at, at);
 
-        let manual = Issue::resolve(IssueAt::At(at), day(1), true, false, fixed_now()).unwrap();
+        let manual = Issue::resolve(
+            &common_domain::timezone_history::TimezoneHistory::UTC,
+            IssueAt::At(at),
+            day(1),
+            true,
+            false,
+            fixed_now(),
+        )
+        .unwrap();
         assert_eq!(manual.issued_on, None);
         assert_eq!(manual.credit_at, at);
 
         let future = fixed_now() + chrono::Duration::seconds(1);
-        assert!(Issue::resolve(IssueAt::At(future), day(1), false, false, fixed_now()).is_err());
+        assert!(
+            Issue::resolve(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
+                IssueAt::At(future),
+                day(1),
+                false,
+                false,
+                fixed_now()
+            )
+            .is_err()
+        );
     }
 
     fn usage_line(taxable: i64, unit: Option<(&str, i64, i64)>) -> LineItem {

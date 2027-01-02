@@ -2,6 +2,7 @@
 //! it.
 use crate::helpers::rest_v2::{Fixture, fixture_with_usage};
 use common_domain::ids::{CustomerId, TenantId};
+use common_domain::timezone_history::TimezoneHistory;
 use metering_grpc::meteroid::metering::v1::event::CustomerId as EventCustomer;
 use meteroid::module::Modules;
 use meteroid_domain::StoreResult;
@@ -72,9 +73,10 @@ impl UsageClient for Ingesting {
         customer_id: &CustomerId,
         metric: &BillableMetric,
         period: UsagePeriod,
+        timezone_history: &TimezoneHistory,
     ) -> StoreResult<WindowedUsageData> {
         self.inner
-            .fetch_windowed_usage(tenant_id, customer_id, metric, period)
+            .fetch_windowed_usage(tenant_id, customer_id, metric, period, timezone_history)
             .await
     }
 

@@ -772,13 +772,20 @@ impl TenantSync<'_> {
                 self.clear_issue(SyncResource::Invoice(invoice.invoice.id))
                     .await;
                 let customer_id = self.ensure_customer(&invoice.customer).await?;
-                let date = credit_note
-                    .finalized_at
-                    .unwrap_or(credit_note.created_at)
-                    .date();
+                let date = credit_note.issue_date.unwrap_or_else(|| {
+                    invoice
+                        .customer
+                        .timezone_history
+                        .day_of(credit_note.created_at.and_utc())
+                });
                 let eur_rate = self.eur_rate(&credit_note.currency, date).await;
-                let pending =
-                    mapping::credit_note_import(&credit_note, customer_id, credited_id, eur_rate)?;
+                let pending = mapping::credit_note_import(
+                    &credit_note,
+                    customer_id,
+                    credited_id,
+                    eur_rate,
+                    date,
+                )?;
                 let attachment_id = self
                     .upload_pdf(pdf_id, &credit_note.credit_note_number)
                     .await?;

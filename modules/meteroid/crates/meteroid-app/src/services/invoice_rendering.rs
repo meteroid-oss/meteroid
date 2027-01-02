@@ -2,6 +2,7 @@ use crate::errors::InvoicingRenderError;
 use crate::services::einvoicing::{map_format, rejection_outcome};
 use crate::services::storage::{self, ObjectKind, ObjectStoreService};
 use common_domain::ids::{InvoiceId, InvoicingEntityId, StoredDocumentId, TenantId};
+use common_domain::timezone_history::TimezoneHistory;
 use error_stack::{Report, ResultExt};
 use image::ImageFormat::Png;
 use meteroid_domain::credit_units::CreditUnitsById;
@@ -82,6 +83,19 @@ pub async fn invoice_carry(
         .await
         .change_context(InvoicingRenderError::StoreError)?;
     Ok(meteroid_domain::CarrySummary::of(invoice, &links))
+}
+
+/// The zones of `invoice`'s customer.
+async fn invoice_timezone_history(
+    store: &Arc<Store>,
+    invoice: &meteroid_domain::Invoice,
+) -> Result<TimezoneHistory, Report<InvoicingRenderError>> {
+    use meteroid_store::repositories::customers::CustomersInterfaceAuto;
+    Ok(store
+        .find_customer_by_id(invoice.customer_id, invoice.tenant_id)
+        .await
+        .change_context(InvoicingRenderError::StoreError)?
+        .timezone_history)
 }
 
 pub async fn line_credit_units(
@@ -441,6 +455,7 @@ impl InvoicePreviewRenderingService {
 
         let tenant_id = invoice.tenant_id;
         let invoice_id = invoice.id;
+        let timezone_history = invoice_timezone_history(&self.store, &invoice).await?;
         let mut mapped = mapper::map_invoice_to_invoicing(
             invoice,
             &invoicing_entity,
@@ -451,6 +466,7 @@ impl InvoicePreviewRenderingService {
             &line_groups,
             &credit_units,
             carry,
+            &timezone_history,
         )?;
         mapped.metadata.flags.test_mode =
             document_test_mode(&self.store, tenant_id, invoice_id).await?;
@@ -586,6 +602,7 @@ impl InvoicePreviewRenderingService {
         let credit_units =
             line_credit_units(&self.store, invoice.tenant_id, &invoice.line_items).await?;
         let carry = invoice_carry(&self.store, &invoice).await?;
+        let timezone_history = invoice_timezone_history(&self.store, &invoice).await?;
         let mapped = mapper::map_invoice_to_invoicing(
             invoice,
             &invoicing_entity,
@@ -596,6 +613,7 @@ impl InvoicePreviewRenderingService {
             &HashMap::new(),
             &credit_units,
             carry,
+            &timezone_history,
         )?;
 
         // The same three outcomes `generate` produces, folded into the stored
@@ -797,6 +815,7 @@ impl PdfRenderingService {
         let carry = invoice_carry(&self.store, &invoice).await?;
         let is_consolidated_child = invoice.is_consolidated_child();
 
+        let timezone_history = invoice_timezone_history(&self.store, &invoice).await?;
         let mut mapped_invoice = mapper::map_invoice_to_invoicing(
             invoice,
             invoicing_entity,
@@ -807,6 +826,7 @@ impl PdfRenderingService {
             &line_groups,
             &credit_units,
             carry,
+            &timezone_history,
         )?;
         mapped_invoice.metadata.flags.test_mode =
             document_test_mode(&self.store, tenant_id, invoice_id).await?;
@@ -944,6 +964,7 @@ mod mapper {
         line_groups: &HashMap<String, String>,
         credit_units: &CreditUnitsById,
         carry: store_model::CarrySummary,
+        timezone_history: &common_domain::timezone_history::TimezoneHistory,
     ) -> Result<invoicing_model::Invoice, Report<InvoicingRenderError>> {
         // Issue date is the invoice_date, not finalized_at: it's the date the rest of
         // the system anchors on (numbering, due date, VAT report), so the PDF must match
@@ -1245,6 +1266,7 @@ mod mapper {
             .annexes
             .iter()
             .map(|annex| invoicing_model::Annex {
+                timezone_history: timezone_history.clone(),
                 title: annex.title.clone(),
                 description: annex.description.clone(),
                 table: invoicing_model::AnnexTable {

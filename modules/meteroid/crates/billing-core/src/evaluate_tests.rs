@@ -1,7 +1,9 @@
+use common_domain::timezone_history::TimezoneHistory;
 use std::collections::BTreeMap;
 
 use chrono::{DateTime, Days, Months, NaiveDate, Utc};
 use common_domain::ids::{BillableMetricId, CreditUnitId, ProductId};
+use common_domain::timezone::Timezone;
 use proptest::prelude::*;
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
@@ -14,6 +16,7 @@ use crate::facts::{
 use crate::issued::{IssuedKind, IssuedLine};
 use crate::reconcile::{Adjustment, TakeBack, reconcile};
 use crate::timeline::Grid;
+use common_domain::timezone::UtcDay;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 struct TestFee {
@@ -149,7 +152,7 @@ fn d(y: i32, m: u32, day: u32) -> NaiveDate {
 }
 
 fn at(y: i32, m: u32, day: u32, h: u32) -> DateTime<Utc> {
-    d(y, m, day).and_hms_opt(h, 0, 0).unwrap().and_utc()
+    d(y, m, day).utc_and_hms_opt(h, 0, 0).unwrap().and_utc()
 }
 
 fn id<T: From<Uuid>>(n: u128) -> T {
@@ -175,6 +178,7 @@ fn plan(version: u128, from: NaiveDate, cadence: u32, origin: NaiveDate) -> Plan
 
 fn subscription(start: NaiveDate, anchor: u32, cadence: u32) -> Facts<TestFee> {
     Facts {
+        timezone_history: TimezoneHistory::UTC,
         subscription: id(SUBSCRIPTION),
         billing_day_anchor: anchor,
         start: Start {
@@ -440,10 +444,11 @@ fn a_trial_awaiting_a_decision_holds_and_bills_nothing() {
     assert!(waiting.charges.is_empty());
     assert_eq!(waiting.next_wake, None);
 
-    facts.ending = Some(Ending {
-        at: at(2024, 3, 10, 0),
-        kind: EndingKind::Cancel,
-    });
+    facts.ending = Some(Ending::new(
+        &common_domain::timezone_history::TimezoneHistory::UTC,
+        at(2024, 3, 10, 0),
+        EndingKind::Cancel,
+    ));
     let cancelled = run(&facts, at(2024, 3, 10, 1));
     assert_eq!(cancelled.state.status, Status::Cancelled);
     assert!(cancelled.charges.is_empty());
@@ -569,10 +574,11 @@ fn a_cancellation_before_the_checkout_settled_bills_nothing() {
     facts.start.settled = None;
     facts.start.checkout = true;
     facts.fees.push(fixed(10, 1, d(2024, 1, 1), 1, 3_100));
-    facts.ending = Some(Ending {
-        at: at(2024, 1, 5, 12),
-        kind: EndingKind::Cancel,
-    });
+    facts.ending = Some(Ending::new(
+        &common_domain::timezone_history::TimezoneHistory::UTC,
+        at(2024, 1, 5, 12),
+        EndingKind::Cancel,
+    ));
     let evaluation = run(&facts, at(2024, 1, 10, 0));
     assert!(evaluation.charges.is_empty());
     assert_eq!(evaluation.state.status, Status::Cancelled);
@@ -587,10 +593,11 @@ fn a_cancellation_still_to_come_leaves_a_pending_checkout_its_opening_invoice() 
     facts.start.settled = None;
     facts.start.checkout = true;
     facts.fees.push(fixed(10, 1, d(2024, 1, 1), 1, 3_100));
-    facts.ending = Some(Ending {
-        at: at(2024, 3, 20, 0),
-        kind: EndingKind::Cancel,
-    });
+    facts.ending = Some(Ending::new(
+        &common_domain::timezone_history::TimezoneHistory::UTC,
+        at(2024, 3, 20, 0),
+        EndingKind::Cancel,
+    ));
     let pending = run(&facts, at(2024, 1, 10, 0));
     assert_eq!(pending.state.status, Status::Pending);
     assert!(pending.state.pending_checkout);
@@ -622,10 +629,11 @@ fn a_cancellation_still_to_come_leaves_a_pending_checkout_its_opening_invoice() 
 fn a_cancellation_still_to_come_leaves_the_current_period_whole() {
     let mut facts = subscription(d(2024, 1, 1), 1, 1);
     facts.fees.push(fixed(10, 1, d(2024, 1, 1), 1, 3_100));
-    facts.ending = Some(Ending {
-        at: at(2024, 1, 20, 0),
-        kind: EndingKind::Cancel,
-    });
+    facts.ending = Some(Ending::new(
+        &common_domain::timezone_history::TimezoneHistory::UTC,
+        at(2024, 1, 20, 0),
+        EndingKind::Cancel,
+    ));
     let before = run(&facts, at(2024, 1, 10, 0));
     assert_eq!(before.state.status, Status::Active);
     assert_eq!(
@@ -644,10 +652,11 @@ fn a_cancellation_still_to_come_leaves_the_current_period_whole() {
 fn a_fixed_term_cuts_the_current_period_at_its_end() {
     let mut facts = subscription(d(2024, 1, 1), 1, 1);
     facts.fees.push(fixed(10, 1, d(2024, 1, 1), 1, 3_100));
-    facts.ending = Some(Ending {
-        at: at(2024, 1, 20, 0),
-        kind: EndingKind::Complete,
-    });
+    facts.ending = Some(Ending::new(
+        &common_domain::timezone_history::TimezoneHistory::UTC,
+        at(2024, 1, 20, 0),
+        EndingKind::Complete,
+    ));
     let before = run(&facts, at(2024, 1, 10, 0));
     assert_eq!(
         before.state.current_period,
@@ -868,10 +877,11 @@ fn a_line_counts_for_the_charge_billing_its_days_not_the_narrowest_holding_it() 
         ..fixed(11, 1, d(2025, 4, 5), 12, 2_900)
     });
     facts.fees.push(fixed(12, 1, d(2025, 4, 10), 12, 4_999));
-    facts.ending = Some(Ending {
-        at: midnight(d(2025, 5, 5)),
-        kind: EndingKind::Cancel,
-    });
+    facts.ending = Some(Ending::new(
+        &common_domain::timezone_history::TimezoneHistory::UTC,
+        midnight(d(2025, 5, 5)),
+        EndingKind::Cancel,
+    ));
     let evaluation = run(&facts, at(2025, 5, 5, 1));
     let key = |from: NaiveDate, until: NaiveDate| ChargeKey {
         subscription: Some(id(SUBSCRIPTION)),
@@ -1146,10 +1156,11 @@ fn an_ending_on_its_own_boundary_reads_the_window_keyed_on_a_longer_period_to_mi
         ..metered(20, 1, d(2024, 2, 16), 1, 10)
     });
     facts.fees.push(metered(30, 1, d(2024, 3, 16), 3, 10));
-    facts.ending = Some(Ending {
-        at: at(2024, 4, 15, 1),
-        kind: EndingKind::Cancel,
-    });
+    facts.ending = Some(Ending::new(
+        &common_domain::timezone_history::TimezoneHistory::UTC,
+        at(2024, 4, 15, 1),
+        EndingKind::Cancel,
+    ));
     let usage = reads(&[
         (read(at(2024, 3, 16, 0), at(2024, 4, 15, 0)), 30),
         (read(at(2024, 3, 16, 0), at(2024, 4, 15, 1)), 31),
@@ -1260,10 +1271,11 @@ fn a_creation_and_cancellation_on_one_day_read_usage_between_their_instants() {
     let mut facts = subscription(d(2024, 1, 1), 1, 1);
     facts.start.usage_from = Some(at(2024, 1, 1, 9));
     facts.fees.push(metered(10, 1, d(2024, 1, 1), 1, 10));
-    facts.ending = Some(Ending {
-        at: at(2024, 1, 1, 14),
-        kind: EndingKind::Cancel,
-    });
+    facts.ending = Some(Ending::new(
+        &common_domain::timezone_history::TimezoneHistory::UTC,
+        at(2024, 1, 1, 14),
+        EndingKind::Cancel,
+    ));
     let usage = reads(&[(read(at(2024, 1, 1, 9), at(2024, 1, 1, 14)), 5)]);
     let evaluation = evaluate(&facts, at(2024, 1, 1, 15), Some(&usage), &TestPricer).unwrap();
     let charges: Vec<_> = of(&evaluation, 1)
@@ -1291,10 +1303,11 @@ fn a_row_taking_over_on_the_ending_day_reads_that_morning_once() {
     let mut facts = subscription(d(2024, 1, 1), 1, 1);
     facts.fees.push(metered(10, 1, d(2024, 1, 1), 1, 10));
     facts.fees.push(metered(20, 1, d(2024, 1, 2), 1, 10));
-    facts.ending = Some(Ending {
-        at: at(2024, 1, 2, 2),
-        kind: EndingKind::Cancel,
-    });
+    facts.ending = Some(Ending::new(
+        &common_domain::timezone_history::TimezoneHistory::UTC,
+        at(2024, 1, 2, 2),
+        EndingKind::Cancel,
+    ));
     let usage = reads(&[
         (read(at(2024, 1, 1, 0), at(2024, 1, 2, 0)), 24),
         (read(at(2024, 1, 1, 0), at(2024, 1, 2, 2)), 26),
@@ -1340,10 +1353,11 @@ fn a_row_resuming_on_the_ending_day_bills_that_morning() {
         to: Some(d(2024, 1, 20)),
         ..metered(20, 1, d(2024, 1, 10), 1, 20)
     });
-    facts.ending = Some(Ending {
-        at: at(2024, 1, 20, 2),
-        kind: EndingKind::Cancel,
-    });
+    facts.ending = Some(Ending::new(
+        &common_domain::timezone_history::TimezoneHistory::UTC,
+        at(2024, 1, 20, 2),
+        EndingKind::Cancel,
+    ));
     let usage = reads(&[
         (read(at(2024, 1, 1, 0), at(2024, 1, 10, 0)), 90),
         (read(at(2024, 1, 10, 0), at(2024, 1, 20, 0)), 100),
@@ -1397,10 +1411,11 @@ fn an_ending_inside_its_own_grid_period_reads_to_the_instant_though_keyed_on_a_s
         ..metered(10, 1, d(2024, 1, 1), 1, 10)
     });
     facts.fees.push(metered(20, 1, d(2024, 1, 2), 3, 10));
-    facts.ending = Some(Ending {
-        at: at(2024, 2, 1, 2),
-        kind: EndingKind::Cancel,
-    });
+    facts.ending = Some(Ending::new(
+        &common_domain::timezone_history::TimezoneHistory::UTC,
+        at(2024, 2, 1, 2),
+        EndingKind::Cancel,
+    ));
     let usage = reads(&[
         (read(at(2024, 1, 1, 0), at(2024, 1, 2, 0)), 1),
         (read(at(2024, 1, 2, 0), at(2024, 2, 1, 0)), 30),
@@ -1727,10 +1742,11 @@ fn the_first_renewal_on_or_after_a_day_follows_the_cadence_in_force() {
         renewal_on_or_after(&facts, d(2025, 1, 1), now),
         Some(d(2025, 1, 1))
     );
-    facts.ending = Some(Ending {
-        at: midnight(d(2024, 6, 15)),
-        kind: EndingKind::Cancel,
-    });
+    facts.ending = Some(Ending::new(
+        &common_domain::timezone_history::TimezoneHistory::UTC,
+        midnight(d(2024, 6, 15)),
+        EndingKind::Cancel,
+    ));
     assert_eq!(renewal_on_or_after(&facts, d(2024, 2, 1), now), None);
 }
 
@@ -1747,10 +1763,11 @@ fn with_usage(ending: Option<Ending>) -> Facts<TestFee> {
 /// Rules: R-016, R-077
 #[test]
 fn an_ending_mid_period_cuts_fees_at_its_date_and_usage_at_its_instant() {
-    let ending = Ending {
-        at: at(2024, 1, 20, 14),
-        kind: EndingKind::Cancel,
-    };
+    let ending = Ending::new(
+        &common_domain::timezone_history::TimezoneHistory::UTC,
+        at(2024, 1, 20, 14),
+        EndingKind::Cancel,
+    );
     let facts = with_usage(Some(ending));
     let now = at(2024, 1, 25, 0);
     let window = read(at(2024, 1, 1, 0), at(2024, 1, 20, 14));
@@ -1813,10 +1830,11 @@ fn an_ending_mid_period_cuts_fees_at_its_date_and_usage_at_its_instant() {
 /// Rules: R-016, R-011
 #[test]
 fn an_ending_on_a_renewal_bills_the_days_usage_on_a_final_invoice() {
-    let ending = Ending {
-        at: at(2024, 2, 1, 10),
-        kind: EndingKind::Cancel,
-    };
+    let ending = Ending::new(
+        &common_domain::timezone_history::TimezoneHistory::UTC,
+        at(2024, 2, 1, 10),
+        EndingKind::Cancel,
+    );
     let facts = with_usage(Some(ending));
     let january = read(at(2024, 1, 1, 0), at(2024, 2, 1, 0));
     let morning = read(at(2024, 2, 1, 0), at(2024, 2, 1, 10));
@@ -1847,10 +1865,11 @@ fn an_ending_on_a_renewal_bills_the_days_usage_on_a_final_invoice() {
 /// Rules: R-016
 #[test]
 fn an_ending_the_day_billing_started_bills_usage_alone_on_its_opening_invoice() {
-    let ending = Ending {
-        at: at(2024, 1, 1, 10),
-        kind: EndingKind::Cancel,
-    };
+    let ending = Ending::new(
+        &common_domain::timezone_history::TimezoneHistory::UTC,
+        at(2024, 1, 1, 10),
+        EndingKind::Cancel,
+    );
     let mut facts = subscription(d(2024, 1, 1), 1, 1);
     facts.fees.push(metered(20, 2, d(2024, 1, 1), 1, 10));
     facts.ending = Some(ending);
@@ -1877,10 +1896,11 @@ fn an_ending_the_day_billing_started_bills_usage_alone_on_its_opening_invoice() 
 /// Rules: R-016, R-075
 #[test]
 fn the_ending_days_usage_is_priced_by_the_row_in_force_that_day() {
-    let ending = Ending {
-        at: at(2024, 1, 20, 14),
-        kind: EndingKind::Cancel,
-    };
+    let ending = Ending::new(
+        &common_domain::timezone_history::TimezoneHistory::UTC,
+        at(2024, 1, 20, 14),
+        EndingKind::Cancel,
+    );
     let mut facts = subscription(d(2024, 1, 1), 1, 1);
     facts.ending = Some(ending);
     let mut old = metered(20, 2, d(2024, 1, 1), 1, 10);
@@ -2107,10 +2127,11 @@ fn a_fee_billed_whole_cut_short_owes_what_it_used() {
 
     let mut cancelled = facts.clone();
     cancelled.fees[0].to = None;
-    cancelled.ending = Some(Ending {
-        at: midnight(d(2024, 1, 17)),
-        kind: EndingKind::Cancel,
-    });
+    cancelled.ending = Some(Ending::new(
+        &common_domain::timezone_history::TimezoneHistory::UTC,
+        midnight(d(2024, 1, 17)),
+        EndingKind::Cancel,
+    ));
     assert_eq!(amounts(&cancelled), vec![1_600]);
 
     let mut completed = facts.clone();
@@ -2141,10 +2162,11 @@ fn arrears_cut_short_owe_what_they_used() {
 
         let mut cancelled = facts.clone();
         cancelled.fees[0].to = None;
-        cancelled.ending = Some(Ending {
-            at: midnight(d(2024, 1, 17)),
-            kind: EndingKind::Cancel,
-        });
+        cancelled.ending = Some(Ending::new(
+            &common_domain::timezone_history::TimezoneHistory::UTC,
+            midnight(d(2024, 1, 17)),
+            EndingKind::Cancel,
+        ));
         assert_eq!(amounts(&cancelled), vec![1_600], "cancelled, whole {whole}");
 
         let mut completed = facts.clone();
@@ -2326,10 +2348,11 @@ fn a_capacity_cut_short_prorates_its_allowance_with_its_fee() {
     );
 
     let mut cancelled = facts.clone();
-    cancelled.ending = Some(Ending {
-        at: midnight(d(2024, 1, 17)),
-        kind: EndingKind::Cancel,
-    });
+    cancelled.ending = Some(Ending::new(
+        &common_domain::timezone_history::TimezoneHistory::UTC,
+        midnight(d(2024, 1, 17)),
+        EndingKind::Cancel,
+    ));
     assert_eq!(
         usage_charges(&cancelled, &[to_17]),
         vec![((d(2024, 1, 1), d(2024, 1, 17)), 400)]
@@ -2355,10 +2378,11 @@ fn a_cancellations_last_usage_counts_the_allowance_its_fee_holds() {
         ..metered(10, 1, d(2024, 1, 1), 1, 10)
     });
     let cancelled = |at: DateTime<Utc>| Facts {
-        ending: Some(Ending {
+        ending: Some(Ending::new(
+            &common_domain::timezone_history::TimezoneHistory::UTC,
             at,
-            kind: EndingKind::Cancel,
-        }),
+            EndingKind::Cancel,
+        )),
         ..facts.clone()
     };
     assert_eq!(
@@ -2640,10 +2664,11 @@ fn a_one_time_fee_added_in_a_free_trial_bills_when_an_ending_closes_the_trial() 
             .collect::<Vec<_>>()
     };
 
-    facts.ending = Some(Ending {
-        at: at(2025, 1, 15, 0),
-        kind: EndingKind::Cancel,
-    });
+    facts.ending = Some(Ending::new(
+        &common_domain::timezone_history::TimezoneHistory::UTC,
+        at(2025, 1, 15, 0),
+        EndingKind::Cancel,
+    ));
     assert_eq!(
         billed(&facts, at(2025, 1, 16, 0)),
         vec![(
@@ -2654,10 +2679,11 @@ fn a_one_time_fee_added_in_a_free_trial_bills_when_an_ending_closes_the_trial() 
         )]
     );
 
-    facts.ending = Some(Ending {
-        at: at(2025, 1, 10, 0),
-        kind: EndingKind::Cancel,
-    });
+    facts.ending = Some(Ending::new(
+        &common_domain::timezone_history::TimezoneHistory::UTC,
+        at(2025, 1, 10, 0),
+        EndingKind::Cancel,
+    ));
     assert_eq!(
         billed(&facts, at(2025, 1, 11, 0)),
         vec![(
@@ -2708,10 +2734,11 @@ fn a_cancellation_after_its_day_invoice_was_written_bills_its_cut_fees_on_a_fina
     yearly.billing = Billing::Arrears;
     facts.fees.push(yearly);
     facts.fees.push(fixed(20, 2, d(2025, 1, 25), 1, 9_900));
-    facts.ending = Some(Ending {
-        at: at(2025, 2, 25, 0),
-        kind: EndingKind::Cancel,
-    });
+    facts.ending = Some(Ending::new(
+        &common_domain::timezone_history::TimezoneHistory::UTC,
+        at(2025, 2, 25, 0),
+        EndingKind::Cancel,
+    ));
     facts.ending_recorded = Some(d(2025, 2, 25));
     let billed = |facts: &Facts<TestFee>| {
         of(&run(facts, at(2025, 2, 26, 0)), 1)
@@ -2746,10 +2773,11 @@ fn a_backdated_cancellation_bills_the_last_period_arrears_on_its_final_invoice()
     let mut monthly = fixed(10, 1, d(2025, 1, 7), 1, 50_000);
     monthly.billing = Billing::Arrears;
     facts.fees.push(monthly);
-    facts.ending = Some(Ending {
-        at: at(2025, 2, 7, 0),
-        kind: EndingKind::Cancel,
-    });
+    facts.ending = Some(Ending::new(
+        &common_domain::timezone_history::TimezoneHistory::UTC,
+        at(2025, 2, 7, 0),
+        EndingKind::Cancel,
+    ));
     let billed = |facts: &Facts<TestFee>| {
         of(&run(facts, at(2025, 2, 9, 9)), 1)
             .iter()
@@ -2808,10 +2836,11 @@ fn a_fixed_term_ending_first_completes_the_subscription() {
     let mut facts = subscription(d(2024, 1, 1), 1, 1);
     facts.fees.push(fixed(10, 1, d(2024, 1, 1), 1, 1_000));
     facts.end_date = Some(d(2024, 3, 1));
-    facts.ending = Some(Ending {
-        at: at(2024, 4, 1, 0),
-        kind: EndingKind::Cancel,
-    });
+    facts.ending = Some(Ending::new(
+        &common_domain::timezone_history::TimezoneHistory::UTC,
+        at(2024, 4, 1, 0),
+        EndingKind::Cancel,
+    ));
     let evaluation = run(&facts, at(2024, 3, 5, 0));
     assert_eq!(evaluation.state.status, Status::Completed);
     assert_eq!(of(&evaluation, 1).len(), 2);
@@ -2824,10 +2853,11 @@ fn a_cancellation_on_the_fixed_terms_end_completes_the_subscription() {
     let mut facts = subscription(d(2024, 1, 1), 1, 1);
     facts.fees.push(fixed(10, 1, d(2024, 1, 1), 1, 1_000));
     facts.end_date = Some(d(2024, 3, 1));
-    facts.ending = Some(Ending {
-        at: at(2024, 3, 1, 0),
-        kind: EndingKind::Cancel,
-    });
+    facts.ending = Some(Ending::new(
+        &common_domain::timezone_history::TimezoneHistory::UTC,
+        at(2024, 3, 1, 0),
+        EndingKind::Cancel,
+    ));
     let evaluation = run(&facts, at(2024, 3, 5, 0));
     assert_eq!(evaluation.state.status, Status::Completed);
     assert_eq!(of(&evaluation, 1).len(), 2);
@@ -3058,10 +3088,11 @@ fn usage_windows_follow_the_fees_grid_open_window_included() {
 /// Rules: R-016, R-002
 #[test]
 fn usage_windows_end_at_the_cancellation_on_its_document() {
-    let mid = with_usage(Some(Ending {
-        at: at(2024, 1, 20, 14),
-        kind: EndingKind::Cancel,
-    }));
+    let mid = with_usage(Some(Ending::new(
+        &common_domain::timezone_history::TimezoneHistory::UTC,
+        at(2024, 1, 20, 14),
+        EndingKind::Cancel,
+    )));
     assert_eq!(
         windows_of(&mid, at(2024, 1, 25, 0)),
         vec![(
@@ -3072,10 +3103,11 @@ fn usage_windows_end_at_the_cancellation_on_its_document() {
         )]
     );
 
-    let renewal = with_usage(Some(Ending {
-        at: at(2024, 2, 1, 10),
-        kind: EndingKind::Cancel,
-    }));
+    let renewal = with_usage(Some(Ending::new(
+        &common_domain::timezone_history::TimezoneHistory::UTC,
+        at(2024, 2, 1, 10),
+        EndingKind::Cancel,
+    )));
     assert_eq!(
         windows_of(&renewal, at(2024, 2, 2, 0)),
         vec![
@@ -3111,10 +3143,11 @@ fn usage_windows_name_the_period_they_are_keyed_on() {
             .map(|window| (window.days, window.period))
             .collect::<Vec<_>>()
     };
-    let mid = with_usage(Some(Ending {
-        at: at(2024, 1, 20, 14),
-        kind: EndingKind::Cancel,
-    }));
+    let mid = with_usage(Some(Ending::new(
+        &common_domain::timezone_history::TimezoneHistory::UTC,
+        at(2024, 1, 20, 14),
+        EndingKind::Cancel,
+    )));
     assert_eq!(
         periods(&mid, at(2024, 1, 25, 0)),
         vec![(
@@ -3122,10 +3155,11 @@ fn usage_windows_name_the_period_they_are_keyed_on() {
             (d(2024, 1, 1), d(2024, 2, 1))
         )]
     );
-    let renewal = with_usage(Some(Ending {
-        at: at(2024, 2, 1, 10),
-        kind: EndingKind::Cancel,
-    }));
+    let renewal = with_usage(Some(Ending::new(
+        &common_domain::timezone_history::TimezoneHistory::UTC,
+        at(2024, 2, 1, 10),
+        EndingKind::Cancel,
+    )));
     assert_eq!(
         periods(&renewal, at(2024, 2, 2, 0)),
         vec![
@@ -3216,10 +3250,11 @@ fn a_usage_window_holds_the_share_of_a_capacitys_allowance_its_fee_bills() {
     );
 
     let mut cancelled = whole.clone();
-    cancelled.ending = Some(Ending {
-        at: midnight(d(2024, 1, 17)),
-        kind: EndingKind::Cancel,
-    });
+    cancelled.ending = Some(Ending::new(
+        &common_domain::timezone_history::TimezoneHistory::UTC,
+        midnight(d(2024, 1, 17)),
+        EndingKind::Cancel,
+    ));
     assert_eq!(
         included(&cancelled, at(2024, 1, 18, 0)),
         vec![Decimal::from(160)]
@@ -3273,10 +3308,11 @@ fn usage_windows_follow_the_opening_invoice_rules() {
     let mut facts = subscription(d(2024, 1, 1), 1, 1);
     facts.fees.push(metered(20, 2, d(2024, 1, 1), 1, 10));
     let mut ended = facts.clone();
-    ended.ending = Some(Ending {
-        at: at(2024, 1, 1, 10),
-        kind: EndingKind::Cancel,
-    });
+    ended.ending = Some(Ending::new(
+        &common_domain::timezone_history::TimezoneHistory::UTC,
+        at(2024, 1, 1, 10),
+        EndingKind::Cancel,
+    ));
     assert_eq!(
         windows_of(&ended, at(2024, 1, 2, 0)),
         vec![(
@@ -3415,10 +3451,16 @@ prop_compose! {
             if on_renewal {
                 on = old.period_containing(on).unwrap().1;
             }
-            Ending {
-                at: midnight(on) + chrono::Duration::hours(hour as i64),
-                kind: if cancel { EndingKind::Cancel } else { EndingKind::Complete },
-            }
+            let kind = if cancel {
+                EndingKind::Cancel
+            } else {
+                EndingKind::Complete
+            };
+            Ending::new(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
+                midnight(on) + chrono::Duration::hours(hour as i64),
+                kind,
+            )
         });
         facts.end_date = end_date.map(|offset| start_date + Days::new(offset));
         facts.reconcile_from = watermark.map(|offset| start_date + Days::new(offset));
@@ -3676,10 +3718,11 @@ fn money_and_credits_are_charged_apart() {
 fn an_ending_keeping_the_advance_owes_its_period_whole() {
     let mut facts = subscription(d(2025, 1, 1), 1, 12);
     facts.fees.push(fixed(10, 1, d(2025, 1, 1), 12, 120_000));
-    facts.ending = Some(Ending {
-        at: at(2025, 4, 1, 0),
-        kind: EndingKind::Cancel,
-    });
+    facts.ending = Some(Ending::new(
+        &common_domain::timezone_history::TimezoneHistory::UTC,
+        at(2025, 4, 1, 0),
+        EndingKind::Cancel,
+    ));
     let given_back = run(&facts, at(2025, 4, 2, 0));
     let yearly = of(&given_back, 1);
     assert_eq!(periods(&yearly), vec![(d(2025, 1, 1), d(2026, 1, 1))]);
@@ -3710,10 +3753,11 @@ fn a_one_time_row_opening_on_the_ending_bills_with_it() {
     after.plan_component = false;
     after.fee.whole = true;
     facts.fees.push(after);
-    facts.ending = Some(Ending {
-        at: at(2025, 3, 10, 0),
-        kind: EndingKind::Cancel,
-    });
+    facts.ending = Some(Ending::new(
+        &common_domain::timezone_history::TimezoneHistory::UTC,
+        at(2025, 3, 10, 0),
+        EndingKind::Cancel,
+    ));
     facts.ending_rows = vec![id(20), id(30)];
     let mut amended = fixed(40, 4, d(2025, 3, 10), 1, 9_900);
     amended.billing = Billing::OneTime;
@@ -3732,4 +3776,61 @@ fn a_one_time_row_opening_on_the_ending_bills_with_it() {
         of(&evaluation, 4).is_empty(),
         "a row the ending did not write lived no day (R-016)"
     );
+}
+
+/// A customer in Istanbul (UTC+3): every billing day starts at 21:00 UTC the evening before, so
+/// a period renews, a usage window closes and a cancellation falls on that local day (ADR-0029).
+/// Rules: R-220
+#[test]
+fn a_customers_billing_days_start_at_their_local_midnight() {
+    let istanbul: Timezone = "Europe/Istanbul".parse().unwrap();
+    let local_midnight = |day: NaiveDate| istanbul.start_of(day);
+    let mut facts = subscription(d(2025, 1, 31), 31, 1);
+    facts.timezone_history = common_domain::timezone_history::TimezoneHistory::from(istanbul);
+    facts.start.settled = Some(local_midnight(d(2025, 1, 31)));
+    facts.fees.push(fixed(10, 1, d(2025, 1, 31), 1, 3_100));
+    facts.fees.push(metered(20, 2, d(2025, 1, 31), 1, 10));
+
+    let before = run(&facts, at(2025, 2, 27, 20));
+    assert_eq!(before.next_wake, Some(at(2025, 2, 27, 21)));
+    assert_eq!(
+        before.state.current_period,
+        Some((d(2025, 1, 31), Some(d(2025, 2, 28))))
+    );
+
+    let renewed = run(&facts, at(2025, 2, 27, 21));
+    assert_eq!(
+        renewed.state.current_period,
+        Some((d(2025, 2, 28), Some(d(2025, 3, 31))))
+    );
+    assert!(
+        of(&renewed, 1)
+            .iter()
+            .any(|charge| charge.document == recurring(d(2025, 2, 28)))
+    );
+    let first_window = renewed
+        .usage_needed
+        .iter()
+        .find(|need| need.fee == lineage(2))
+        .expect("the first period's usage")
+        .read
+        .window;
+    assert_eq!(
+        (first_window.from, first_window.until),
+        (at(2025, 1, 30, 21), at(2025, 2, 27, 21))
+    );
+
+    facts.ending = Some(Ending::new(
+        &common_domain::timezone_history::TimezoneHistory::from(istanbul),
+        at(2025, 3, 10, 22),
+        EndingKind::Cancel,
+    ));
+    assert_eq!(facts.ending.unwrap().on(), d(2025, 3, 11));
+    let cancelled = run(&facts, at(2025, 3, 10, 23));
+    assert_eq!(cancelled.state.status, Status::Cancelled);
+    assert_eq!(cancelled.state.current_period, Some((d(2025, 3, 11), None)));
+}
+
+fn midnight(day: NaiveDate) -> DateTime<Utc> {
+    Timezone::UTC.start_of(day)
 }

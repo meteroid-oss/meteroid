@@ -55,6 +55,7 @@ pub async fn upcoming_invoice_view(
     let subscription = &details.subscription;
     let entity = &details.invoicing_entity;
     let (charge_date, due_date) = recurring_issue_and_due(
+        &subscription.timezone_history,
         invoice_date,
         subscription.net_terms,
         entity.grace_period_hours,

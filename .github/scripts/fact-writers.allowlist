@@ -16,6 +16,7 @@ modules/meteroid/crates/diesel-models-billing/src/query/subscription_facts.rs::S
 modules/meteroid/crates/diesel-models-billing/src/query/subscription_facts.rs::SubscriptionTrialRow::remove | primitive | a trial ended on the day it started never ran
 modules/meteroid/crates/diesel-models-billing/src/query/subscription_facts.rs::SubscriptionTrialRow::record_outcome | primitive | how a trial ended (R-167), or running again once extended
 modules/meteroid/crates/diesel-models-billing/src/query/subscription_facts.rs::SubscriptionStartSettledRow::insert_batch | primitive | settled starts, the first one kept
+modules/meteroid/crates/diesel-models-billing/src/query/subscription_facts.rs::SubscriptionStartSettledRow::move_to | primitive | a settled start at one of the customer's midnights, moved to that day's start in its new timezone (ADR-0029)
 modules/meteroid/crates/diesel-models-billing/src/query/subscription_facts.rs::SubscriptionEndingRow::insert_batch | primitive | endings: a fixed term at insert
 modules/meteroid/crates/diesel-models-billing/src/query/subscription_facts.rs::SubscriptionEndingRow::withdraw_cancellation | primitive | a cancellation withdrawn before it applied
 modules/meteroid/crates/diesel-models-billing/src/query/subscription_facts.rs::SubscriptionEndingRow::record_cancellation | primitive | a cancellation, recorded or replaced when it is requested
@@ -56,6 +57,9 @@ modules/meteroid/crates/meteroid-store/src/services/offers/follow.rs::follow_tri
 # coupon path in its own transaction.
 modules/meteroid/crates/meteroid-store/src/services/offers/codes.rs::redeem_tx | writer | the applied coupons every code redemption writes (creation, checkout, settlement, quote, mid-life, portal, retention), from its anchoring (R-181, R-184)
 modules/meteroid/crates/meteroid-store/src/services/credit/coupon_grant.rs::mint_started_subscription_coupon_credit_tx | writer | copies the applied coupons to fund their credit; inserts none
+
+# A timezone switch moves the days it reads in another zone.
+modules/meteroid/crates/meteroid-store/src/services/timezone_recompute.rs::move_settled_starts | writer | a timezone switch moves a settled start at one of the customer's midnights to that day's start in the new timezone, under the customer lock (ADR-0029)
 
 # Test fixtures.
 modules/meteroid/crates/meteroid-testkit/src/helpers/credit.rs::pack_subscription | writer | a pack subscription a test inserts by hand records the facts an insert records, so billing reads it

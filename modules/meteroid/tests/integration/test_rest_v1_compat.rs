@@ -14,6 +14,7 @@ use crate::meteroid_it;
 use crate::meteroid_it::container::{MeteroidSetup, SeedLevel};
 use common_domain::actor::Actor;
 use common_domain::ids::{BaseId, ProductId};
+use common_domain::timezone::UtcDayOf;
 use meteroid_domain::enums::FeeTypeEnum;
 use meteroid_domain::outbox_event::OutboxEvent;
 use meteroid_domain::prices::FeeStructure;
@@ -104,7 +105,7 @@ fn message(body: &Value) -> &str {
 async fn v1_usage_filter_maps_to_the_customers_resource() {
     let f = fixture("v1-usage-filter").await;
     let uber = CUST_UBER_ID.as_base62();
-    let today = chrono::Utc::now().date_naive();
+    let today = chrono::Utc::now().utc_day();
     let create_body = |usage_filter: Option<Value>, activation: &str| {
         let mut body = json!({
             "plan_id": PLAN_LEETCODE_ID.as_base62(),
@@ -343,7 +344,7 @@ async fn v1_usage_filter_create_refuses_a_metric_its_resource_never_bills() {
     let body = json!({
         "plan_id": PLAN_USAGE_ID.as_base62(),
         "customer_id_or_alias": uber,
-        "start_date": chrono::Utc::now().date_naive(),
+        "start_date": chrono::Utc::now().utc_day(),
         "activation_condition": "ON_START",
         "auto_advance_invoices": false,
         "charge_automatically": false,

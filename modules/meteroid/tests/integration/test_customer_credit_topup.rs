@@ -337,8 +337,19 @@ async fn a_top_up_expiring_in_months_replays_its_first_expiry() -> TestResult {
         .map_err(test_error)?;
     assert_eq!(wallets[0].grants.len(), 1);
     let expires_at = wallets[0].grants[0].expires_at.expect("an expiry");
-    assert!(expires_at >= before + chrono::Months::new(3));
-    assert!(expires_at <= common_clock::now() + chrono::Months::new(3));
+    let timezone_history = common_domain::timezone::Timezone::UTC;
+    // Three months after a mid-day purchase, rounded up to the next midnight.
+    let three_months_after = |at| {
+        timezone_history.start_of(
+            timezone_history
+                .day_of(at)
+                .checked_add_months(chrono::Months::new(3))
+                .and_then(|day| day.succ_opt())
+                .unwrap(),
+        )
+    };
+    assert!(expires_at >= three_months_after(before));
+    assert!(expires_at <= three_months_after(common_clock::now()));
     assert_eq!(balance(&setup, CUST_UBER_ID).await, 5_000);
     Ok(())
 }

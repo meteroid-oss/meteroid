@@ -8,6 +8,7 @@ use common_domain::ids::{
     AddOnId, BaseId, BillableMetricId, CouponId, CreditNoteId, CreditUnitId, CustomerId, FeatureId,
     InvoiceId, OfferId, PlanId, ProductFamilyId, ProductId, RateCardId, SubscriptionId, TenantId,
 };
+use common_domain::timezone::Timezone;
 use diesel::NullableExpressionMethods;
 use diesel::{BoolExpressionMethods, ExpressionMethods, OptionalExtension, QueryDsl};
 use diesel_models_core::run::RunQueryDsl;
@@ -292,11 +293,27 @@ keys_of!(
 );
 
 /// The alias and the name of the tenant's customers of `ids`.
+/// A customer as references name it, with the zones its days are read in.
+#[derive(diesel::Queryable, Debug)]
+pub struct CustomerKeysRow {
+    pub id: CustomerId,
+    pub alias: Option<String>,
+    pub name: String,
+    timezone: Timezone,
+    timezone_history: Option<serde_json::Value>,
+}
+
+impl CustomerKeysRow {
+    pub fn timezone_history(&self) -> DbResult<common_domain::timezone_history::TimezoneHistory> {
+        diesel_models_core::customers::stored_history(self.timezone, self.timezone_history.clone())
+    }
+}
+
 pub async fn customer_keys(
     conn: &mut PgConn,
     tenant_id: TenantId,
     ids: &[CustomerId],
-) -> DbResult<Vec<(CustomerId, Option<String>, String)>> {
+) -> DbResult<Vec<CustomerKeysRow>> {
     use crate::schema::customer::dsl as c;
     if ids.is_empty() {
         return Ok(Vec::new());
@@ -304,10 +321,10 @@ pub async fn customer_keys(
     let query = c::customer
         .filter(c::tenant_id.eq(tenant_id))
         .filter(c::id.eq_any(ids))
-        .select((c::id, c::alias, c::name));
+        .select((c::id, c::alias, c::name, c::timezone, c::timezone_history));
     let query = crate::debug_sql(query);
     query
-        .load::<(CustomerId, Option<String>, String)>(conn)
+        .load::<CustomerKeysRow>(conn)
         .await
         .attach("Error while reading the keys of customers")
         .into_db_result()

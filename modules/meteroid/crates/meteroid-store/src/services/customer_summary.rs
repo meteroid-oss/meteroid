@@ -2,6 +2,8 @@
 
 use chrono::{NaiveDate, NaiveDateTime};
 use common_domain::ids::{CustomerId, SubscriptionId, TenantId};
+use common_domain::timezone::Timezone;
+use common_domain::timezone_history::TimezoneHistory;
 use diesel_models::query::account_signals::{
     self as queries, FailedPaymentRow, OpenInvoiceRow, PendingRetryRow, SignalSubscriptionRow,
 };
@@ -60,10 +62,13 @@ impl Services {
         parts: SummaryParts,
         now: NaiveDateTime,
     ) -> StoreResult<CustomerSummary> {
-        self.store
+        let timezone_history = self
+            .store
             .find_customer_by_id(customer_id, tenant_id)
-            .await?;
-        let fx = reporting_fx(&self.store, tenant_id, now.date()).await?;
+            .await?
+            .timezone_history;
+        // MRR is a tenant report, converted at the UTC day's rates.
+        let fx = reporting_fx(&self.store, tenant_id, Timezone::UTC.day_of(now.and_utc())).await?;
         let mrr_cents = customer_billing_mrr(&self.store, tenant_id, &[customer_id], &fx)
             .await?
             .get(&customer_id)
@@ -71,12 +76,20 @@ impl Services {
             .unwrap_or(0);
 
         let receivables = if parts.invoices {
-            Some(self.receivables(tenant_id, customer_id, now).await?)
+            Some(
+                self.receivables(tenant_id, customer_id, &timezone_history, now)
+                    .await?,
+            )
         } else {
             None
         };
         let term = if parts.subscriptions {
-            self.term(tenant_id, customer_id, now.date()).await?
+            self.term(
+                tenant_id,
+                customer_id,
+                timezone_history.day_of(now.and_utc()),
+            )
+            .await?
         } else {
             None
         };
@@ -93,6 +106,7 @@ impl Services {
         &self,
         tenant_id: TenantId,
         customer_id: CustomerId,
+        timezone_history: &TimezoneHistory,
         now: NaiveDateTime,
     ) -> StoreResult<CustomerReceivables> {
         let mut conn = self.store.get_conn().await?;
@@ -106,7 +120,13 @@ impl Services {
         let retries = queries::list_pending_payment_retries(&mut conn, tenant_id, &ids)
             .await
             .map_err(Into::<Report<StoreError>>::into)?;
-        Ok(summarize_receivables(&open, &failures, &retries, now))
+        Ok(summarize_receivables(
+            timezone_history,
+            &open,
+            &failures,
+            &retries,
+            now,
+        ))
     }
 
     async fn term(
@@ -182,7 +202,7 @@ impl Services {
                     limit: Some(u.limit),
                     warning_threshold_pct: settings.threshold_pct(warning_pct),
                     reset: reset_name(&u.reset_period).to_string(),
-                    period_start: Some(u.period_start.date()),
+                    period_start: Some(sub.timezone_history.day_of(u.period_start.and_utc())),
                     resets_at: u.period_end,
                     overage_behavior: match u.overage_behavior {
                         OverageBehavior::Allow => "allow",
@@ -206,9 +226,14 @@ impl Services {
                 period_end: sub.current_period_end,
                 elapsed_pct: sub
                     .current_period_end
-                    .map(|end| elapsed_fraction(sub.current_period_start, end, now) * 100.0)
+                    .map(|end| {
+                        elapsed_fraction(&sub.timezone_history, sub.current_period_start, end, now)
+                            * 100.0
+                    })
                     .unwrap_or(0.0),
-                days_left: sub.current_period_end.map(|end| days_left(end, now.date())),
+                days_left: sub
+                    .current_period_end
+                    .map(|end| days_left(end, sub.timezone_history.day_of(now.and_utc()))),
             }),
             usage,
         })
@@ -249,6 +274,7 @@ fn earliest_term(subs: &[SignalSubscriptionRow], today: NaiveDate) -> Option<Cus
 }
 
 fn summarize_receivables(
+    timezone_history: &TimezoneHistory,
     open: &[OpenInvoiceRow],
     failures: &[FailedPaymentRow],
     retries: &[PendingRetryRow],
@@ -269,8 +295,9 @@ fn summarize_receivables(
     CustomerReceivables {
         open: totals(&mut open.iter()),
         overdue: totals(&mut open.iter().filter(|i| {
-            i.due_at
-                .is_some_and(|d| crate::services::subscription_receivables::is_past_due(d, now))
+            i.due_at.is_some_and(|d| {
+                crate::services::subscription_receivables::is_past_due(timezone_history, d, now)
+            })
         })),
         last_failure_at: last_failure.map(|f| f.failed_at),
         last_failure_reason: last_failure.and_then(|f| f.error_type.clone()),
@@ -293,12 +320,13 @@ fn reset_name(reset: &ResetPeriod) -> &'static str {
 mod tests {
     use super::*;
     use common_domain::ids::InvoiceId;
+    use common_domain::timezone::UtcDay;
     use uuid::Uuid;
 
     fn at(day: u32) -> NaiveDateTime {
         NaiveDate::from_ymd_opt(2026, 9, day)
             .unwrap()
-            .and_hms_opt(0, 0, 0)
+            .utc_and_hms_opt(0, 0, 0)
             .unwrap()
     }
 
@@ -316,9 +344,21 @@ mod tests {
     #[test]
     fn an_invoice_due_today_is_not_overdue_yet() {
         let open = vec![invoice(1, "EUR", 1_000, Some(10))];
-        let r = summarize_receivables(&open, &[], &[], at(10) + chrono::Duration::hours(9));
+        let r = summarize_receivables(
+            &common_domain::timezone_history::TimezoneHistory::UTC,
+            &open,
+            &[],
+            &[],
+            at(10) + chrono::Duration::hours(9),
+        );
         assert!(r.overdue.is_empty());
-        let r = summarize_receivables(&open, &[], &[], at(11));
+        let r = summarize_receivables(
+            &common_domain::timezone_history::TimezoneHistory::UTC,
+            &open,
+            &[],
+            &[],
+            at(11),
+        );
         assert_eq!(r.overdue.len(), 1);
     }
 
@@ -353,7 +393,13 @@ mod tests {
             },
         ];
 
-        let receivables = summarize_receivables(&open, &failures, &retries, at(15));
+        let receivables = summarize_receivables(
+            &common_domain::timezone_history::TimezoneHistory::UTC,
+            &open,
+            &failures,
+            &retries,
+            at(15),
+        );
         let money = |m: &[MoneyTotal]| {
             m.iter()
                 .map(|m| (m.currency.clone(), m.amount_cents, m.invoice_count))

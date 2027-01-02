@@ -10,6 +10,7 @@ use crate::meteroid_it::clients::AllClients;
 use crate::meteroid_it::container::{MeteroidSetup, SeedLevel};
 use crate::meteroid_it::svc_auth::SEED_USERNAME;
 use common_domain::ids::{BaseId, QuoteApprovalRuleId, QuoteId, UserId};
+use common_domain::timezone::UtcDayOf;
 use diesel_models::quote_approvals::QuoteApprovalRuleRowNew;
 use meteroid_grpc::meteroid::api;
 use meteroid_grpc::meteroid::api::quotes::v1::quote_line_detail::Target;
@@ -44,7 +45,7 @@ fn quote() -> api::quotes::v1::CreateQuote {
         plan_version_id: PLAN_VERSION_NOTION_ID.as_proto(),
         customer_id: CUST_SPOTIFY_ID.as_proto(),
         currency: "EUR".to_owned(),
-        start_date: Some(chrono::Utc::now().date_naive().to_string()),
+        start_date: Some(chrono::Utc::now().utc_day().to_string()),
         billing_day_anchor: Some(1),
         activation_condition: api::subscriptions::v1::ActivationCondition::OnStart.into(),
         net_terms: Some(30),
@@ -1114,7 +1115,7 @@ async fn a_quote_totals_its_discounted_lines() {
     use chrono::Datelike;
 
     let env = env().await;
-    let start = chrono::Utc::now().date_naive();
+    let start = chrono::Utc::now().utc_day();
     let payload = api::quotes::v1::CreateQuote {
         // Billed from its own day, the first period is a full one.
         billing_day_anchor: Some(start.day()),

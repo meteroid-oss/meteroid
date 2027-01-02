@@ -9,6 +9,7 @@ use meteroid_store::services::{InvoiceDelivery, SellCustomerCredit};
 use rust_decimal::Decimal;
 
 use super::kit::{Halyard, LITE, M, STANDARD, Tax, at, at_time, day, grant, lines, money};
+use common_domain::timezone::UtcDay;
 
 /// A customer-wide top-up of `amount`, sold and paid at `at`: PAID, no expiry.
 pub(super) async fn top_up(
@@ -101,8 +102,8 @@ async fn s10_two_subscriptions_scoped_plan_credit_and_a_shared_top_up() {
         .unattributed_usage(
             h.tenant,
             customer,
-            day(9, 1).and_hms_opt(0, 0, 0).unwrap(),
-            day(10, 1).and_hms_opt(0, 0, 0).unwrap(),
+            day(9, 1).utc_and_hms_opt(0, 0, 0).unwrap(),
+            day(10, 1).utc_and_hms_opt(0, 0, 0).unwrap(),
         )
         .await
         .expect("unattributed usage");

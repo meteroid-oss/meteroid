@@ -539,7 +539,7 @@ export const Subscription = () => {
           ? 'Could not be loaded'
           : undefined
         : overdue
-          ? (overdueDetails(receivables, new Date())[0] ?? 'Overdue')
+          ? (overdueDetails(receivables)[0] ?? 'Overdue')
           : outstanding
             ? outstanding.text.split(' · ').slice(1).join(' · ') || 'Open'
             : processing

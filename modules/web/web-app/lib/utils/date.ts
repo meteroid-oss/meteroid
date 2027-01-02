@@ -54,6 +54,18 @@ export const parseAndFormatDateTime = (dateString: string, precision: 'min' | 's
   })
 }
 
-export const parseDate = (dateString: string): Date => {
-  return new Date(dateString)
+/**
+ * A date field as a picker value: local midnight of its calendar day, so formatting it back with
+ * `mapDatev2` returns the same yyyy-MM-dd in every viewer timezone. A timestamp counts by its UTC
+ * day, as dates stored as UTC midnight (an invoice's due day) stand for that day.
+ */
+export const parseCalendarDay = (value: string): Date => {
+  const day = DATE_ONLY.test(value) ? value : parseUtc(value).toISOString().slice(0, 10)
+  return dayToPickerDate(day)
+}
+
+/** A yyyy-MM-dd day as a date-picker value: local midnight of that calendar day. */
+export const dayToPickerDate = (day: string): Date => {
+  const [year, month, date] = day.split('-').map(Number)
+  return new Date(year, month - 1, date)
 }

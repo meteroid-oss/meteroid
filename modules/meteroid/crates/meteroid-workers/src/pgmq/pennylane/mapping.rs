@@ -204,6 +204,7 @@ pub(super) fn credit_note_import(
     customer_id: i64,
     credited_invoice_id: i64,
     eur_rate: Option<Decimal>,
+    date: chrono::NaiveDate,
 ) -> Result<PendingImport, Unsyncable> {
     let seller_country = seller_country(credit_note.seller_details.address.country.as_ref());
     let document = Document {
@@ -219,11 +220,6 @@ pub(super) fn credit_note_import(
         },
         eur_rate,
     };
-    let date = credit_note
-        .finalized_at
-        .unwrap_or(credit_note.created_at)
-        .date();
-
     import(
         &document,
         customer_id,

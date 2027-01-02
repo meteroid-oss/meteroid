@@ -20,6 +20,7 @@ use rust_decimal_macros::dec;
 use crate::data::ids::*;
 use crate::data::plans::{PlanSeed, SeedComp};
 use crate::harness::{TestEnv, subscription, test_env};
+use common_domain::timezone::UtcDay;
 
 fn day(y: i32, m: u32, d: u32) -> NaiveDate {
     NaiveDate::from_ymd_opt(y, m, d).unwrap()
@@ -98,7 +99,7 @@ async fn created_origins(env: &TestEnv) -> Vec<Option<SubscriptionOrigin>> {
 async fn a_cancelled_customer_returns_to_the_free_signup_plan(#[future] test_env: TestEnv) {
     let env = test_env.await;
     // Turned on before the cancellation: only those cancelled since return.
-    env.set_now(day(2024, 1, 1).and_hms_opt(10, 0, 0).unwrap().and_utc());
+    env.set_now(day(2024, 1, 1).utc_and_hms_opt(10, 0, 0).unwrap().and_utc());
     let free = free_signup_plan(&env, true).await;
     let paid = subscription()
         .start_date(day(2024, 1, 1))
@@ -163,7 +164,7 @@ async fn a_cancelled_customer_returns_to_the_free_signup_plan(#[future] test_env
 async fn off_a_cancelled_customer_stays_on_no_plan(#[future] test_env: TestEnv) {
     let env = test_env.await;
     free_signup_plan(&env, false).await;
-    env.set_now(day(2024, 1, 1).and_hms_opt(10, 0, 0).unwrap().and_utc());
+    env.set_now(day(2024, 1, 1).utc_and_hms_opt(10, 0, 0).unwrap().and_utc());
     let paid = subscription()
         .start_date(day(2024, 1, 1))
         .on_start()

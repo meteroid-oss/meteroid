@@ -213,11 +213,10 @@ impl TestEnv {
         let now = fixture
             .finalized_at
             .unwrap_or_else(|| common_clock::now().naive_utc());
-        let today = now.date();
+        let timezone_history = customer.timezone_history.clone();
+        let today = timezone_history.day_of(now.and_utc());
         let due = fixture.due_at.unwrap_or_else(|| {
-            (today + chrono::Days::new(30))
-                .and_hms_opt(0, 0, 0)
-                .unwrap()
+            meteroid_domain::payment_terms::PaymentTerms::following(today, 30).due_at()
         });
 
         self.store()
@@ -424,6 +423,7 @@ impl TestEnv {
                 Actor::System,
                 TENANT_ID,
                 CustomerPatch {
+                    scheduled_timezone_change: None,
                     id: customer,
                     name: None,
                     alias: None,

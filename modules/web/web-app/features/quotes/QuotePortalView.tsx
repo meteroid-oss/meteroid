@@ -32,6 +32,7 @@ import { SignQuoteDialog } from '@/features/quotes/portal/SignQuoteDialog'
 import { quoteBrandStyle } from '@/features/quotes/portal/branding'
 import { useMediaQuery } from '@/hooks/useMediaQuery'
 import { env } from '@/lib/env'
+import { customerDay } from '@/lib/utils/customerDay'
 import { QuoteSignatureLevel, QuoteSignerRole, QuoteStatus } from '@/rpc/api/quotes/v1/models_pb'
 import { QuotePortalDetails } from '@/rpc/portal/quotes/v1/models_pb'
 import {
@@ -44,19 +45,18 @@ import { formatDateOnly, parseDateField } from '@/utils/date'
 import { QuoteView } from './QuoteView'
 
 const attribution = (
-    <p className="flex items-center justify-center gap-1.5 pt-2 text-xs text-muted-foreground">
-      Powered by
-      <a
-        href="https://meteroid.com/?utm_source=quote-portal"
-        target="_blank"
-        rel="noopener noreferrer"
-        className="font-semibold text-foreground hover:underline"
-      >
-        Meteroid
-      </a>
-    </p>
+  <p className="flex items-center justify-center gap-1.5 pt-2 text-xs text-muted-foreground">
+    Powered by
+    <a
+      href="https://meteroid.com/?utm_source=quote-portal"
+      target="_blank"
+      rel="noopener noreferrer"
+      className="font-semibold text-foreground hover:underline"
+    >
+      Meteroid
+    </a>
+  </p>
 )
-
 
 export interface QuotePortalViewProps {
   quoteData: QuotePortalDetails
@@ -201,7 +201,10 @@ const QuotePortalView: FC<QuotePortalViewProps> = ({ quoteData, preview = false 
         : isCancelled
           ? { kind: 'cancelled' }
           : isExpired
-            ? { kind: 'expired', on: quote?.expiresAt && formatDateOnly(quote.expiresAt) }
+            ? {
+                kind: 'expired',
+                on: quote?.expiresAt && formatDateOnly(customerDay(quote.expiresAt)),
+              }
             : isDraft
               ? { kind: 'draft' }
               : undefined

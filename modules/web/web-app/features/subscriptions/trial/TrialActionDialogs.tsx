@@ -16,18 +16,19 @@ import {
   Skeleton,
 } from '@md/ui'
 import { useQueryClient } from '@tanstack/react-query'
-import { addDays, max, parseISO, startOfToday } from 'date-fns'
 import { useId } from 'react'
 import { useWatch } from 'react-hook-form'
 import { toast } from 'sonner'
 import { z } from 'zod'
 
 import { invalidateSubscriptionBilling } from '@/features/subscriptions/invalidateSubscriptionBilling'
+import { useCustomerCalendar } from '@/hooks/useCustomerCalendar'
 import { useZodForm } from '@/hooks/useZodForm'
 import { useQuery } from '@/lib/connectrpc'
 import { mapDatev2 } from '@/lib/mapping'
 import { rpcErrorMessage } from '@/lib/rpcError'
-import { formatDateOnly } from '@/lib/utils/date'
+import { addDaysToDay } from '@/lib/utils/customerDay'
+import { dayToPickerDate, formatDateOnly } from '@/lib/utils/date'
 import { formatCurrency } from '@/lib/utils/numbers'
 import { listSubscriptions } from '@/rpc/api/subscriptions/v1/subscriptions-SubscriptionsService_connectquery'
 import {
@@ -80,10 +81,12 @@ const extendSchema = z
 
 export const ExtendTrialDialog = ({
   subscriptionId,
+  customerId,
   endsOn,
   onClose,
 }: {
   subscriptionId: string
+  customerId: string
   /** The trial's current end, exclusive. */
   endsOn?: string
   onClose: () => void
@@ -92,8 +95,13 @@ export const ExtendTrialDialog = ({
   const queryClient = useQueryClient()
   const methods = useZodForm({ schema: extendSchema, defaultValues: { by: 'days', days: 7 } })
   const by = useWatch({ control: methods.control, name: 'by' })
-  // The new end comes after the current one and after today.
-  const firstDay = addDays(max([startOfToday(), ...(endsOn ? [parseISO(endsOn)] : [])]), 1)
+  // The new end comes after the current one and after the customer's today.
+  const { today } = useCustomerCalendar(customerId)
+  const latest = [today, endsOn?.slice(0, 10)]
+    .filter((day): day is string => Boolean(day))
+    .sort()
+    .at(-1)
+  const firstDay = latest ? dayToPickerDate(addDaysToDay(latest, 1)) : undefined
   const extend = useMutation(extendTrial, {
     onSuccess: async response => {
       await refreshTrial(queryClient, subscriptionId)
@@ -176,7 +184,7 @@ export const ExtendTrialDialog = ({
                     clearable
                     date={field.value}
                     onSelect={field.onChange}
-                    disabled={{ before: firstDay }}
+                    disabled={firstDay ? { before: firstDay } : undefined}
                   />
                 )}
               />

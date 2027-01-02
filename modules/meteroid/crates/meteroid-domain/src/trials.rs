@@ -332,7 +332,7 @@ pub struct TrialInvoiceToPay {
 /// The trials a subscription list narrows to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrialListFilter {
-    /// Running and ending within this many days from today.
+    /// Running and ending within this many days from its customer's today.
     EndingWithinDays(u32),
     AwaitingDecision,
     AwaitingPayment,
@@ -341,16 +341,11 @@ pub enum TrialListFilter {
 impl TrialListFilter {
     pub fn row_filter(
         self,
-        today: NaiveDate,
+        now: chrono::DateTime<chrono::Utc>,
     ) -> diesel_models::query::subscriptions::TrialListFilter {
         use diesel_models::query::subscriptions::TrialListFilter as Row;
         match self {
-            TrialListFilter::EndingWithinDays(days) => Row::EndingBetween {
-                after: today,
-                until: today
-                    .checked_add_days(chrono::Days::new(u64::from(days)))
-                    .unwrap_or(NaiveDate::MAX),
-            },
+            TrialListFilter::EndingWithinDays(days) => Row::EndingWithin { now, days },
             TrialListFilter::AwaitingDecision => {
                 Row::Outcome(TrialOutcome::AwaitingDecision.as_str())
             }

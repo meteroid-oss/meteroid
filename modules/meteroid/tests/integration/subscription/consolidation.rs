@@ -7,10 +7,12 @@
 //! consolidated parent is the one finalized, charged and rendered, with their annexes.
 
 use chrono::NaiveDate;
+use common_domain::timezone_history::TimezoneHistory;
 use rstest::rstest;
 
 use crate::data::ids::*;
 use crate::harness::{SubscriptionAssertExt, TestEnv, subscription, test_env};
+use common_domain::timezone::UtcDay;
 use meteroid_domain::enums::{InvoiceStatusEnum, InvoiceType};
 use meteroid_store::clients::usage::UsageClient;
 
@@ -1066,7 +1068,7 @@ async fn a_backdated_cancellation_gives_back_the_periods_its_merged_renewals_bil
 
     let env = test_env.await;
     let day = |m: u32, d: u32| NaiveDate::from_ymd_opt(2024, m, d).unwrap();
-    env.set_now(day(1, 1).and_hms_opt(1, 0, 0).unwrap().and_utc());
+    env.set_now(day(1, 1).utc_and_hms_opt(1, 0, 0).unwrap().and_utc());
     env.set_consolidate_recurring_invoices(true).await;
     let mut subs = Vec::new();
     for _ in 0..2 {
@@ -1356,9 +1358,10 @@ impl UsageClient for AnnexEvents {
         customer_id: &common_domain::ids::CustomerId,
         metric: &meteroid_domain::BillableMetric,
         period: meteroid_domain::UsagePeriod,
+        timezone_history: &TimezoneHistory,
     ) -> meteroid_domain::StoreResult<meteroid_store::clients::usage::WindowedUsageData> {
         self.usage
-            .fetch_windowed_usage(tenant_id, customer_id, metric, period)
+            .fetch_windowed_usage(tenant_id, customer_id, metric, period, timezone_history)
             .await
     }
 
@@ -1587,7 +1590,7 @@ async fn test_a_consolidation_taken_again_does_not_duplicate_annexes() {
 
     let past = NaiveDate::from_ymd_opt(2024, 2, 2)
         .unwrap()
-        .and_hms_opt(0, 0, 0)
+        .utc_and_hms_opt(0, 0, 0)
         .unwrap();
     let mut conn = env.conn().await;
     diesel::update(i::invoice.filter(i::id.eq_any(child_ids.as_slice())))

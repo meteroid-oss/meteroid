@@ -9,6 +9,7 @@ use crate::services::subscriptions::utils::{
 use crate::store::PgConn;
 use chrono::{Datelike, NaiveDate};
 use common_domain::ids::{BaseId, CouponId, QuoteId, SubscriptionId, TenantId};
+use common_domain::timezone_history::TimezoneHistory;
 use common_eventbus::{Event, EventBus};
 use diesel_models::checkout_sessions::{CheckoutSessionRow, CheckoutSessionRowNew};
 use diesel_models::slot_transactions::SlotTransactionRow;
@@ -52,6 +53,8 @@ use uuid::Uuid;
 #[derive(Debug)]
 pub struct ProcessedSubscription {
     subscription: SubscriptionRowNew,
+    /// Its customer's billing calendar.
+    timezone_history: TimezoneHistory,
     /// Its trial, resolved once (R-153); recorded with its facts.
     trial: Option<meteroid_domain::trials::ResolvedTrial>,
     /// Its offer, resolved with its trial (R-170); recorded after its codes.
@@ -363,6 +366,7 @@ impl Services {
             )?;
 
             let slot_transactions = process_slot_transactions(
+                &customer.timezone_history,
                 &components,
                 &subscription_add_ons,
                 subscription.start_date,
@@ -464,8 +468,12 @@ impl Services {
         let components = params.components.clone();
         let add_ons = params.add_ons.clone();
 
-        let slot_transactions =
-            process_slot_transactions(&components, &add_ons, subscription.start_date)?;
+        let slot_transactions = process_slot_transactions(
+            &customer.timezone_history,
+            &components,
+            &add_ons,
+            subscription.start_date,
+        )?;
 
         let coupons: Vec<Coupon> = params
             .coupon_ids
@@ -523,6 +531,8 @@ impl Services {
             .unwrap_or(sub.subscription.start_date);
 
         let now = common_clock::now().naive_utc();
+        let timezone_history = &sub.customer.timezone_history;
+        let today = timezone_history.day_of(now.and_utc());
 
         // Validate: end_date must not be before start_date
         if let Some(end_date) = sub.subscription.end_date
@@ -534,7 +544,7 @@ impl Services {
         }
 
         // Validate: skip_past_invoices only makes sense with a past start_date
-        if sub.subscription.skip_past_invoices && sub.subscription.start_date >= now.date() {
+        if sub.subscription.skip_past_invoices && sub.subscription.start_date >= today {
             return Err(Report::new(StoreError::InvalidArgument(
                 "skip_past_invoices requires a past start_date".to_string(),
             )));
@@ -579,9 +589,11 @@ impl Services {
         });
 
         let activated_at = match sub.subscription.activation_condition {
-            SubscriptionActivationCondition::OnStart => {
-                sub.subscription.start_date.and_hms_opt(0, 0, 0)
-            }
+            SubscriptionActivationCondition::OnStart => Some(
+                timezone_history
+                    .start_of(sub.subscription.start_date)
+                    .naive_utc(),
+            ),
             _ => None,
         };
 
@@ -598,7 +610,7 @@ impl Services {
         let has_paid_trial = effective_trial_duration.is_some() && !trial_is_free;
 
         if sub.subscription.activation_condition == SubscriptionActivationCondition::OnStart {
-            if sub.subscription.start_date <= now.date() {
+            if sub.subscription.start_date <= today {
                 // Migration mode: skip past billing, set up subscription at current point
                 if sub.subscription.skip_past_invoices {
                     imported_at = Some(now);
@@ -622,11 +634,10 @@ impl Services {
                     } else {
                         None
                     };
-                    let trial_still_active =
-                        trial_end_date.map(|d| d > now.date()).unwrap_or(false);
+                    let trial_still_active = trial_end_date.map(|d| d > today).unwrap_or(false);
 
                     if let Some(end_date) = sub.subscription.end_date
-                        && end_date < now.date()
+                        && end_date < today
                     {
                         // end_date is already in the past: complete the subscription immediately.
                         // Checked before trial state — a subscription past its end_date is always
@@ -671,7 +682,7 @@ impl Services {
                                 ))
                             })
                         };
-                        let (current, elapsed) = on(now.date())?;
+                        let (current, elapsed) = on(today)?;
 
                         // A paid trial still running bills its cycles: its end only changes the
                         // status, as when it is created live.
@@ -685,8 +696,8 @@ impl Services {
                         // one cycle has elapsed), use the ending period instead of the new one.
                         // This lets the automation pick it up and create the invoice for the
                         // completed period.
-                        if current.start == now.date() && elapsed > 0 {
-                            let (prev, _) = on(now.date() - chrono::Duration::days(1))?;
+                        if current.start == today && elapsed > 0 {
+                            let (prev, _) = on(today - chrono::Duration::days(1))?;
                             current_period_start = prev.start;
                             current_period_end = Some(prev.end);
                         } else {
@@ -736,7 +747,7 @@ impl Services {
         {
             // OnCheckout with free trial: start the trial immediately
             // Checkout will be required when trial ends
-            if sub.subscription.start_date <= now.date() {
+            if sub.subscription.start_date <= today {
                 let trial_days = effective_trial_duration.unwrap(); // Safe: has_free_trial implies this
                 status = SubscriptionStatusEnum::TrialActive;
                 current_period_start = billing_start_date;
@@ -789,7 +800,7 @@ impl Services {
             plan_option_id: sub.plan_option_id,
         };
 
-        let subscription_row = enriched.map_to_row()?;
+        let subscription_row = enriched.map_to_row(timezone_history)?;
 
         let codes: Vec<CouponId> =
             sub.coupons
@@ -887,6 +898,7 @@ impl Services {
 
         Ok(ProcessedSubscription {
             subscription: subscription_row,
+            timezone_history: timezone_history.clone(),
             trial: sub.trial.clone(),
             offer: sub.offer.clone(),
             phases: sub.phases.clone(),
@@ -1073,6 +1085,7 @@ async fn ensure_resources(
 /// counting it setting it (plan charges before add-ons). An add-on counting the plan's quantity
 /// shares its count (R-137).
 fn process_slot_transactions(
+    timezone_history: &TimezoneHistory,
     components: &[SubscriptionComponentNewInternal],
     addons: &[SubscriptionAddOnNewInternal],
     start_date: NaiveDate,
@@ -1084,7 +1097,7 @@ fn process_slot_transactions(
         .map(|component| &component.fee)
         .chain(addons.iter().map(|addon| &addon.fee));
     for fee in fees {
-        if let Some(tx) = SlotTransactionNewInternal::from_fee(fee, start_date) {
+        if let Some(tx) = SlotTransactionNewInternal::from_fee(fee, timezone_history, start_date) {
             let seeded = transactions.iter().any(|other| match tx.quantity_id {
                 Some(quantity) => other.quantity_id == Some(quantity),
                 None => other.quantity_id.is_none() && other.unit == tx.unit,
@@ -1379,7 +1392,7 @@ impl Services {
                             .await?;
                         // A replay creates it at its start, not at the wall clock (R-215).
                         if let Some(at) = redeemed_at {
-                            row.usage_from = (at.date_naive() == row.start_date)
+                            row.usage_from = (p.timezone_history.day_of(at) == row.start_date)
                                 .then(|| at.naive_utc());
                         }
                         owned_subscriptions.push(row);
@@ -1408,6 +1421,20 @@ impl Services {
                         &locks.iter().collect::<Vec<_>>(),
                     )
                     .await?;
+                    // Its days were read in the customer's zones before the lock: a timezone
+                    // change committed in between would leave them on the earlier zones.
+                    for p in processed.iter() {
+                        let lock = locks
+                            .iter()
+                            .find(|lock| lock.customer_id() == p.subscription.customer_id)
+                            .ok_or(StoreError::InsertError)?;
+                        if lock.timezone_history() != &p.timezone_history {
+                            return Err(StoreError::Conflict(
+                                "The customer's timezone changed while the subscription was being created. Try again.".to_owned(),
+                            )
+                            .into());
+                        }
+                    }
                     // A provisional currency is never adopted (ADR-0028).
                     let sold: std::collections::BTreeSet<_> = owned_subscriptions
                         .iter()
@@ -1574,7 +1601,11 @@ impl Services {
                         actor,
                         &processed
                             .iter()
-                            .map(|p| (&p.subscription, p.trial.as_ref()))
+                            .map(|p| crate::services::facts::Inserted {
+                                row: &p.subscription,
+                                trial: p.trial.as_ref(),
+                                timezone_history: p.timezone_history.clone(),
+                            })
                             .collect::<Vec<_>>(),
                     )
                     .await?;
@@ -1584,7 +1615,15 @@ impl Services {
                         actor,
                         &processed
                             .iter()
-                            .filter_map(|p| p.trial.as_ref().map(|trial| (&p.subscription, trial)))
+                            .filter_map(|p| {
+                                p.trial.as_ref().map(|trial| {
+                                    crate::services::trials::eligibility::InsertedTrial {
+                                        subscription: &p.subscription,
+                                        trial,
+                                        timezone_history: p.timezone_history.clone(),
+                                    }
+                                })
+                            })
                             .collect::<Vec<_>>(),
                     )
                     .await?;
@@ -1781,6 +1820,7 @@ impl Services {
                             .iter()
                             .map(|p| crate::services::offers::apply::Created {
                                 subscription: &p.subscription,
+                                timezone_history: p.timezone_history.clone(),
                                 trial: p.trial.as_ref(),
                                 offer: p.offer.as_ref(),
                             })
@@ -1792,7 +1832,7 @@ impl Services {
                     for (sub, proc) in inserted.iter().zip(processed.iter()) {
                         if let Some((term, defaulted)) = &proc.term {
                             crate::services::subscriptions::terms::write_creation_term_tx(
-                                services, conn, actor, sub, term, *defaulted,
+                                services, conn, actor, &proc.timezone_history, sub, term, *defaulted,
                             )
                             .await?;
                         }
@@ -1865,7 +1905,7 @@ impl Services {
                             };
 
                             let session_row: CheckoutSessionRowNew =
-                                create_session.try_into_row()?;
+                                create_session.try_into_row(&proc.timezone_history)?;
                             session_row
                                 .insert(conn)
                                 .await

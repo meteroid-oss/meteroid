@@ -1,5 +1,4 @@
 import { create } from '@bufbuild/protobuf'
-import { timestampFromDate } from '@bufbuild/protobuf/wkt'
 import { describe, expect, it } from 'vitest'
 
 import {
@@ -69,27 +68,45 @@ describe('walletMonthlyIncluded', () => {
 })
 
 describe('periodCreditGranted and periodUtilization', () => {
-  const at = (iso: string) => timestampFromDate(new Date(iso))
   const grants = [
-    { kind: CreditGrantKind.INCLUDED, amount: 1000n, effectiveAt: at('2026-10-01T00:00:00Z') },
-    { kind: CreditGrantKind.PREPAID, amount: 100n, effectiveAt: at('2026-10-10T00:00:00Z') },
+    { kind: CreditGrantKind.INCLUDED, amount: 1000n, effectiveAt: '2026-10-01T00:00:00+00:00' },
+    { kind: CreditGrantKind.PREPAID, amount: 100n, effectiveAt: '2026-10-10T00:00:00+00:00' },
     {
       kind: CreditGrantKind.BONUS,
       amount: 50n,
-      effectiveAt: at('2026-10-12T00:00:00Z'),
+      effectiveAt: '2026-10-12T00:00:00+00:00',
       subscriptionId: 'sub_2',
     },
-    { kind: CreditGrantKind.PREPAID, amount: 999n, effectiveAt: at('2026-09-10T00:00:00Z') },
-    { kind: CreditGrantKind.ACCOUNT_BALANCE, amount: 70n, effectiveAt: at('2026-10-05T00:00:00Z') },
-    { kind: CreditGrantKind.INCLUDED, amount: 1000n, effectiveAt: at('2026-11-01T00:00:00Z') },
+    { kind: CreditGrantKind.PREPAID, amount: 999n, effectiveAt: '2026-09-30T00:00:00+00:00' },
+    {
+      kind: CreditGrantKind.ACCOUNT_BALANCE,
+      amount: 70n,
+      effectiveAt: '2026-10-05T00:00:00+00:00',
+    },
+    { kind: CreditGrantKind.INCLUDED, amount: 1000n, effectiveAt: '2026-11-01T00:00:00+00:00' },
   ]
-  const now = new Date('2026-10-22T00:00:00Z')
+  const now = '2026-10-22'
 
   it('splits the credit that took effect this period into the plan and what was added', () => {
     expect(periodCreditGranted(grants, '2026-10-01', now)).toEqual({ plan: 1000n, added: 150n })
     expect(periodCreditGranted(grants, '2026-10-01', now, 'sub_1')).toEqual({
       plan: 1000n,
       added: 100n,
+    })
+  })
+
+  it("counts the customer's days, not the viewer's", () => {
+    // Bought on Istanbul's Oct 1, the evening of Sep 30 in UTC: this period's.
+    const istanbul = [
+      { kind: CreditGrantKind.PREPAID, amount: 100n, effectiveAt: '2026-10-01T00:00:00+03:00' },
+    ]
+    expect(periodCreditGranted(istanbul, '2026-10-01', '2026-10-01')).toEqual({
+      plan: 0n,
+      added: 100n,
+    })
+    expect(periodCreditGranted(istanbul, '2026-10-01', '2026-09-30')).toEqual({
+      plan: 0n,
+      added: 0n,
     })
   })
 

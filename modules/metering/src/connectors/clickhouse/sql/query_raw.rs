@@ -6,7 +6,7 @@ use crate::domain::{
 };
 use chrono::Utc;
 use common_domain::ids::BaseId;
-use metric_core::sql::ast::{Expr, Ident, Item, Order, Query, Select};
+use metric_core::sql::ast::{Expr, Ident, Item, Op, Order, Query, Select};
 use metric_core::sql::{EventDedup, EventsTable, VoidScope, render_scoped};
 
 fn bind_str(value: &str) -> Expr {
@@ -314,21 +314,39 @@ fn segmentation_filter(segmentation: &SegmentationFilter) -> Result<Vec<Expr>, S
     }
 }
 
-fn tumble(function: &'static str, window: &WindowSize, tz: &str) -> Expr {
-    let interval = match window {
+fn interval(window: &WindowSize) -> Expr {
+    let name = match window {
         WindowSize::Minute => "toIntervalMinute",
         WindowSize::Hour => "toIntervalHour",
         WindowSize::Day => "toIntervalDay",
         WindowSize::Week => "toIntervalWeek",
     };
+    Expr::call(name, [Expr::Int(1)])
+}
+
+/// The window holding the event, on the `tz` calendar. `tumbleStart` gives a `Date` for weeks:
+/// `toDateTime(_, tz)` makes every grain a time.
+fn window_start(window: &WindowSize, tz: &str) -> Expr {
     Expr::call(
-        function,
+        "toDateTime",
         [
-            Expr::call("toDateTime", [timestamp()]),
-            Expr::call(interval, [Expr::Int(1)]),
+            Expr::call(
+                "tumbleStart",
+                [
+                    Expr::call("toDateTime", [timestamp()]),
+                    interval(window),
+                    bind_str(tz),
+                ],
+            ),
             bind_str(tz),
         ],
     )
+}
+
+/// A window ends one calendar interval after it starts: `tumbleEnd` adds a fixed number of
+/// seconds, an hour off across a daylight-saving change.
+fn window_end(window: &WindowSize, tz: &str) -> Expr {
+    window_start(window, tz).op(Op::Add, interval(window))
 }
 
 /// Window bounds are truncated to whole seconds (`toDateTime`): callers that split one window
@@ -399,8 +417,8 @@ fn meter_read(
         .to_string();
     let mut items = match &params.window_size {
         Some(window) => vec![
-            Item::as_(tumble("tumbleStart", window, &tz), "window_start"),
-            Item::as_(tumble("tumbleEnd", window, &tz), "window_end"),
+            Item::as_(window_start(window, &tz), "window_start"),
+            Item::as_(window_end(window, &tz), "window_end"),
         ],
         None => {
             let seconds = || Expr::call("toDateTime", [timestamp()]);
@@ -435,8 +453,7 @@ fn meter_read(
 
     let mut group_by = Vec::new();
     if let Some(window) = &params.window_size {
-        group_by.push(tumble("tumbleStart", window, &tz));
-        group_by.push(tumble("tumbleEnd", window, &tz));
+        group_by.push(window_start(window, &tz));
     }
     if group_by_customer {
         group_by.push(Expr::col("customer_id"));
@@ -738,6 +755,8 @@ mod tests {
         assert_eq!(
             bind_strings(&result.binds),
             vec![
+                "S:UTC",
+                "S:UTC",
                 "S:UTC",
                 "S:UTC",
                 "S:region",

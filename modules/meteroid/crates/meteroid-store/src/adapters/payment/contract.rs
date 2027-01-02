@@ -187,6 +187,7 @@ fn make_test_customer(connector: &Connector) -> meteroid_domain::Customer {
         id: CustomerId::new(),
         tenant_id: connector.tenant_id,
         name: "Contract Test Customer".to_string(),
+        timezone_history: common_domain::timezone_history::TimezoneHistory::UTC,
         customer_type: meteroid_domain::enums::CustomerType::Company,
         first_name: None,
         last_name: None,

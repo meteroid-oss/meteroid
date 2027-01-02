@@ -23,6 +23,7 @@ use crate::data::ids::*;
 use crate::data::plans::{PlanSeed, SeedComp};
 use crate::harness::{TestEnv, derived_cycle_index, subscription, test_env_with_seed_and_usage};
 use crate::meteroid_it::container::SeedLevel;
+use common_domain::timezone::{UtcDay, UtcDayOf};
 
 const RATE_CENTS: i64 = 2_000;
 const SETUP_CENTS: i64 = 5_000;
@@ -41,8 +42,8 @@ async fn env() -> TestEnv {
         (day(2024, 2, 1), day(2024, 3, 1)),
     ] {
         let period = UsagePeriod {
-            start: start.and_time(NaiveTime::MIN),
-            end: end.and_time(NaiveTime::MIN),
+            start: start.utc_and_time(NaiveTime::MIN),
+            end: end.utc_and_time(NaiveTime::MIN),
         };
         data.insert(
             MockUsageDataParams {
@@ -129,12 +130,17 @@ async fn invoice_cycles(env: &TestEnv, id: SubscriptionId) -> Vec<Option<i32>> {
 
 /// 1:00 on that day, when the daily workers have run.
 fn at(y: i32, m: u32, d: u32) -> DateTime<Utc> {
-    day(y, m, d).and_hms_opt(1, 0, 0).unwrap().and_utc()
+    day(y, m, d).utc_and_hms_opt(1, 0, 0).unwrap().and_utc()
 }
 
 /// Created on Dec 20, 2023 to start on Jan 1, 2024, so the lifecycle activates it.
 async fn lifecycle_activated(env: &TestEnv, version: PlanVersionId) -> SubscriptionId {
-    env.set_now(day(2023, 12, 20).and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(
+        day(2023, 12, 20)
+            .utc_and_hms_opt(9, 0, 0)
+            .unwrap()
+            .and_utc(),
+    );
     let id = subscription()
         .plan_version(version)
         .start_date(day(2024, 1, 1))
@@ -205,7 +211,12 @@ async fn a_lifecycle_activated_subscription_renews_into_cycle_one() {
 #[tokio::test]
 async fn a_paid_trial_starting_later_bills_its_period_and_ends_on_schedule() {
     let env = env().await;
-    env.set_now(day(2023, 12, 20).and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(
+        day(2023, 12, 20)
+            .utc_and_hms_opt(9, 0, 0)
+            .unwrap()
+            .and_utc(),
+    );
     let id = subscription()
         .plan_version(PLAN_VERSION_PAID_TRIAL_ID)
         .start_date(day(2024, 1, 1))
@@ -383,7 +394,7 @@ async fn a_future_start_cancelled_before_its_start_is_never_invoiced() {
     let version = plan(&env).await;
     let id = subscription()
         .plan_version(version)
-        .start_date(Utc::now().date_naive() + Duration::days(10))
+        .start_date(Utc::now().utc_day() + Duration::days(10))
         .on_start()
         .no_trial()
         .create(env.services())
@@ -637,7 +648,12 @@ async fn a_subscription_started_at_creation_sends_activated_once() {
 #[tokio::test]
 async fn a_paid_trial_activated_before_its_start_date_starts_on_that_date() {
     let env = env().await;
-    env.set_now(day(2023, 12, 20).and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(
+        day(2023, 12, 20)
+            .utc_and_hms_opt(9, 0, 0)
+            .unwrap()
+            .and_utc(),
+    );
     let id = subscription()
         .plan_version(PLAN_VERSION_PAID_TRIAL_ID)
         .start_date(day(2024, 1, 1))
@@ -719,7 +735,7 @@ async fn replay_entry_points_refuse_a_tenant_that_is_not_a_sandbox() {
             plan_version_id: PLAN_VERSION_USAGE_ID,
             net_terms: None,
             invoice_memo: None,
-            start_date: at.date_naive(),
+            start_date: at.utc_day(),
             end_date: None,
             billing_start_date: None,
             activation_condition: SubscriptionActivationCondition::OnStart,

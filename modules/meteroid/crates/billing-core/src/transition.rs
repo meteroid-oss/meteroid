@@ -2,13 +2,14 @@
 //! step stored. The state changes it passed through, the state to store, the documents now due and
 //! when to look again; the store writes them in one transaction under the customer's lock.
 
+use common_domain::timezone_history::TimezoneHistory;
 use std::collections::BTreeMap;
 
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use common_domain::ids::{BillableMetricId, PlanVersionId};
 
 use crate::evaluate::{Charge, DerivedState, DocumentSlot, Evaluation, Status, evaluate};
-use crate::facts::{Facts, midnight};
+use crate::facts::Facts;
 use crate::pricer::{Pricer, Rate, Segment, UsageReads, UsageWindow};
 use crate::pricing::PricingError;
 
@@ -127,7 +128,13 @@ pub fn step<F>(
     // Stable: on one instant a status change comes before a plan change.
     transitions.sort_by_key(Transition::at);
 
-    let (documents, opening) = due_documents(now, evaluation, written, !facts.settled_by(now));
+    let (documents, opening) = due_documents(
+        &facts.timezone_history,
+        now,
+        evaluation,
+        written,
+        !facts.settled_by(now),
+    );
     let next_wake_at = evaluation
         .next_wake
         .into_iter()
@@ -189,17 +196,18 @@ fn status_path<F>(
     if stored == derived {
         return Vec::new();
     }
-    let mut instants: Vec<DateTime<Utc>> = std::iter::once(midnight(facts.start.date))
-        .chain(facts.start.settled)
-        .chain(
-            facts
-                .trial
-                .iter()
-                .flat_map(|trial| [midnight(trial.from), midnight(trial.until)]),
-        )
-        .chain(facts.effective_ending().map(|ending| ending.at))
-        .filter(|at| *at <= now)
-        .collect();
+    let mut instants: Vec<DateTime<Utc>> =
+        std::iter::once(facts.timezone_history.start_of(facts.start.date))
+            .chain(facts.start.settled)
+            .chain(facts.trial.iter().flat_map(|trial| {
+                [
+                    facts.timezone_history.start_of(trial.from),
+                    facts.timezone_history.start_of(trial.until),
+                ]
+            }))
+            .chain(facts.effective_ending().map(|ending| ending.at))
+            .filter(|at| *at <= now)
+            .collect();
     instants.sort();
     instants.dedup();
 
@@ -262,7 +270,7 @@ fn plan_path<F>(
     if stored == derived {
         return Vec::new();
     }
-    let today = now.date_naive();
+    let today = facts.timezone_history.day_of(now);
     let mut windows: Vec<_> = facts
         .plan_windows
         .iter()
@@ -271,7 +279,11 @@ fn plan_path<F>(
     windows.sort_by_key(|window| (window.from, window.plan_version));
     let mut began: Vec<(DateTime<Utc>, PlanVersionId)> = Vec::new();
     for window in &windows {
-        push_change(&mut began, midnight(window.from), window.plan_version);
+        push_change(
+            &mut began,
+            facts.timezone_history.start_of(window.from),
+            window.plan_version,
+        );
     }
     match began.iter().rposition(|(_, version)| *version == stored) {
         Some(i) => began[i..]
@@ -292,7 +304,7 @@ fn plan_path<F>(
                 from: stored,
                 to: derived,
                 at: match replaced {
-                    Some(window) => midnight(window.from),
+                    Some(window) => facts.timezone_history.start_of(window.from),
                     None => began.last().map_or(now, |(at, _)| *at),
                 },
             }]
@@ -304,6 +316,7 @@ fn plan_path<F>(
 /// of the others opens. Until its start settles a subscription has its opening invoice alone, the
 /// checkout's (R-011); a cancellation before that has none (R-013).
 fn due_documents(
+    timezone_history: &TimezoneHistory,
     now: DateTime<Utc>,
     evaluation: &Evaluation,
     written: &[DocumentSlot],
@@ -347,7 +360,7 @@ fn due_documents(
         // A charge riding the next renewal (R-084) waits for its period; the ending's go on
         // their document when it applies (R-016).
         let at = match slot {
-            DocumentSlot::Recurring { period_start } => midnight(period_start),
+            DocumentSlot::Recurring { period_start } => timezone_history.start_of(period_start),
             DocumentSlot::Final | DocumentSlot::Adjustment { .. } => first,
         };
         if at <= now {

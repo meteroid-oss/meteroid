@@ -1,5 +1,6 @@
 use super::ledger_export::movement_label;
 use super::mapping;
+use common_domain::timezone_history::TimezoneHistory;
 use meteroid_domain::credit::{CreditGrantSource, GrantClassification};
 use meteroid_grpc::meteroid::api::wallets::v1 as server;
 use meteroid_store::repositories::credit::activity::{
@@ -64,9 +65,12 @@ pub fn wallet_activity(activity: &WalletActivity) -> server::WalletActivity {
     }
 }
 
-pub fn labelled_ledger_entry(entry: &LabelledLedgerEntry) -> server::CustomerLedgerEntry {
+pub fn labelled_ledger_entry(
+    entry: &LabelledLedgerEntry,
+    timezone_history: &TimezoneHistory,
+) -> server::CustomerLedgerEntry {
     server::CustomerLedgerEntry {
-        entry: Some(mapping::ledger_entry(&entry.entry)),
+        entry: Some(mapping::ledger_entry(&entry.entry, timezone_history)),
         currency: entry.currency.clone(),
         credit_unit: entry.credit_unit.as_ref().map(mapping::credit_unit_label),
         grant_source: mapping::grant_source(entry.grant_source, entry.grant_created_by).into(),

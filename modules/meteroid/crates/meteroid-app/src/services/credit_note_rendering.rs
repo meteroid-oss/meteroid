@@ -53,6 +53,7 @@ impl CreditNotePreviewRenderingService {
             None => None,
         };
 
+        let issue_date = issued_on(&self.store, &credit_note).await?;
         let mut rate = None;
         if credit_note.currency != invoicing_entity.accounting_currency {
             rate = self
@@ -60,10 +61,7 @@ impl CreditNotePreviewRenderingService {
                 .get_historical_rate(
                     &credit_note.currency,
                     &invoicing_entity.accounting_currency,
-                    credit_note
-                        .finalized_at
-                        .map(|d| d.date())
-                        .unwrap_or_else(|| credit_note.created_at.date()),
+                    issue_date,
                 )
                 .await
                 .change_context(InvoicingRenderError::StoreError)?;
@@ -97,6 +95,7 @@ impl CreditNotePreviewRenderingService {
             &related_invoice,
             &credit_units,
             promotional_credit_restored,
+            issue_date,
         )?;
         mapped.metadata.flags.test_mode =
             document_test_mode(&self.store, tenant_id, related_invoice.id).await?;
@@ -245,6 +244,7 @@ impl CreditNotePdfRenderingService {
             None => None,
         };
 
+        let issue_date = issued_on(&self.store, &credit_note).await?;
         let mut rate = None;
         if credit_note.currency != invoicing_entity.accounting_currency {
             rate = self
@@ -252,10 +252,7 @@ impl CreditNotePdfRenderingService {
                 .get_historical_rate(
                     &credit_note.currency,
                     &invoicing_entity.accounting_currency,
-                    credit_note
-                        .finalized_at
-                        .map(|d| d.date())
-                        .unwrap_or_else(|| credit_note.created_at.date()),
+                    issue_date,
                 )
                 .await
                 .change_context(InvoicingRenderError::StoreError)?;
@@ -288,6 +285,7 @@ impl CreditNotePdfRenderingService {
             &related_invoice,
             &credit_units,
             promotional_credit_restored,
+            issue_date,
         )?;
         mapped_credit_note.metadata.flags.test_mode =
             document_test_mode(&self.store, tenant_id, related_invoice.id).await?;
@@ -389,12 +387,9 @@ pub mod mapper {
         related_invoice: &store_model::Invoice,
         credit_units: &CreditUnitsById,
         promotional_credit_restored: i64,
+        issue_date: chrono::NaiveDate,
     ) -> Result<invoicing_model::CreditNote, Report<InvoicingRenderError>> {
         let related_invoice_date = related_invoice.invoice_date;
-        let issue_date = credit_note
-            .finalized_at
-            .map(|d| d.date())
-            .unwrap_or_else(|| credit_note.created_at.date());
 
         let currency = meteroid_money::iso::find(&credit_note.currency).ok_or_else(|| {
             Report::new(InvoicingRenderError::InvalidCurrency(
@@ -629,6 +624,23 @@ pub mod mapper {
             tax_breakdown,
         })
     }
+}
+
+/// The day a credit note is issued on; a draft's is the customer's day it was created on.
+async fn issued_on(
+    store: &Store,
+    credit_note: &CreditNote,
+) -> Result<chrono::NaiveDate, Report<InvoicingRenderError>> {
+    use meteroid_store::repositories::customers::CustomersInterfaceAuto;
+    if let Some(issue_date) = credit_note.issue_date {
+        return Ok(issue_date);
+    }
+    let timezone_history = store
+        .find_customer_by_id(credit_note.customer_id, credit_note.tenant_id)
+        .await
+        .change_context(InvoicingRenderError::StoreError)?
+        .timezone_history;
+    Ok(timezone_history.day_of(credit_note.created_at.and_utc()))
 }
 
 async fn get_logo_bytes(

@@ -19,6 +19,7 @@ use crate::data::ids::{
     CUST_UBER_PAYMENT_METHOD_ID, METRIC_BANDWIDTH, PLAN_VERSION_USAGE_ALPHA_ID, TENANT_ID,
 };
 use crate::harness::TestEnv;
+use common_domain::timezone::UtcDay;
 
 fn metered_groups(usage: &MutableMockUsageClient, groups: Vec<(Vec<(&str, String)>, i64)>) {
     let at = NaiveDateTime::default();
@@ -156,11 +157,11 @@ fn january() -> (NaiveDateTime, NaiveDateTime) {
     (
         NaiveDate::from_ymd_opt(2024, 1, 1)
             .unwrap()
-            .and_hms_opt(0, 0, 0)
+            .utc_and_hms_opt(0, 0, 0)
             .unwrap(),
         NaiveDate::from_ymd_opt(2024, 2, 1)
             .unwrap()
-            .and_hms_opt(0, 0, 0)
+            .utc_and_hms_opt(0, 0, 0)
             .unwrap(),
     )
 }

@@ -450,7 +450,7 @@ pub(crate) fn check_quote_term(quote: &DetailedQuote, sending: bool) -> StoreRes
         && let Some(start) = q.billing_start_date
         && start
             .checked_add_months(Months::new(term.term_months))
-            .is_some_and(|end| end <= common_clock::now().date_naive())
+            .is_some_and(|end| end <= quote.customer.timezone_history.day_of(common_clock::now()))
     {
         return Err(invalid("the contract term has already ended"));
     }
@@ -1008,7 +1008,7 @@ pub(in crate::services) async fn materialize_tx(
         let start = billing_core::evaluate::renewal_on_or_after(
             &loaded.facts,
             due,
-            due.and_time(chrono::NaiveTime::MIN).and_utc(),
+            loaded.facts.timezone_history.start_of(due),
         )
         .unwrap_or(due);
         let mut terms = template.terms.clone();
@@ -1017,6 +1017,7 @@ pub(in crate::services) async fn materialize_tx(
             services,
             conn,
             actor,
+            &loaded.facts.timezone_history,
             subscription.tenant_id,
             subscription.id,
             u32::try_from(first_seq + seq).unwrap_or(u32::MAX),
@@ -1032,6 +1033,7 @@ pub(in crate::services) async fn materialize_tx(
         services,
         conn,
         actor,
+        &loaded.facts.timezone_history,
         subscription.tenant_id,
         subscription.id,
     )

@@ -5,7 +5,7 @@ use super::invoices::{InlineCustomer, InlineInvoicingEntity, TaxBreakdownItem};
 use crate::Customer;
 use crate::connectors::ConnectionMeta;
 use crate::errors::{StoreError, StoreErrorReport};
-use chrono::NaiveDateTime;
+use chrono::{NaiveDate, NaiveDateTime};
 use common_domain::ids::{
     BaseId, CreditNoteId, CustomerId, InvoiceId, InvoicingEntityId, PlanVersionId,
     StoredDocumentId, SubscriptionId, TenantId,
@@ -26,6 +26,8 @@ pub struct CreditNote {
     pub updated_at: Option<NaiveDateTime>,
     pub finalized_at: Option<NaiveDateTime>,
     pub voided_at: Option<NaiveDateTime>,
+    /// The customer's day it was finalized on: its number, PDF, exports and tax report read it.
+    pub issue_date: Option<NaiveDate>,
     pub tenant_id: TenantId,
     pub customer_id: CustomerId,
     pub invoice_id: InvoiceId,

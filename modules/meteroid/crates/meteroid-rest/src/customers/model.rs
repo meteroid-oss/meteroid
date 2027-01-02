@@ -72,6 +72,8 @@ pub struct Customer {
     /// The customer's currency; the tenant's reporting currency until its first subscription,
     /// invoice or wallet credit sets one.
     pub currency: Currency,
+    /// The IANA timezone the customer's billing days start in, at local midnight.
+    pub timezone: String,
     #[serde(with = "string_serde")]
     pub invoicing_entity_id: InvoicingEntityId,
     pub vat_number: Option<String>,
@@ -114,6 +116,9 @@ pub struct CustomerCreateRequest {
     /// One of the tenant's currencies. Omitted: the first subscription, invoice or wallet
     /// credit sets it.
     pub currency: Option<Currency>,
+    /// An IANA timezone (`Europe/Paris`) the customer's billing days start in, at local midnight;
+    /// the invoicing entity's when omitted.
+    pub timezone: Option<String>,
     pub billing_address: Option<Address>,
     pub shipping_address: Option<ShippingAddress>,
     #[serde(default, with = "string_serde_opt")]
@@ -178,6 +183,11 @@ pub struct CustomerUpdateRequest {
     /// Omit to keep the stored value. Fixed once the customer has a live subscription, a
     /// finalized invoice or credits in it; never removed.
     pub currency: Option<Currency>,
+    /// An IANA timezone (`Europe/Paris`) the customer's billing days start in; omit to keep it.
+    /// A new timezone takes effect right away if the customer hasn't been billed yet. Otherwise it
+    /// starts on a later day, at the earliest tomorrow in whichever timezone is ahead. Sending
+    /// the timezone in effect today cancels a scheduled change.
+    pub timezone: Option<String>,
     pub billing_address: Option<Address>,
     pub shipping_address: Option<ShippingAddress>,
     #[serde(with = "string_serde")]
@@ -223,6 +233,11 @@ pub struct CustomerPatchRequest {
     pub invoicing_emails: Option<Vec<String>>,
     pub phone: Option<String>,
     pub currency: Option<Currency>,
+    /// An IANA timezone (`Europe/Paris`) the customer's billing days start in; omit to keep it.
+    /// A new timezone takes effect right away if the customer hasn't been billed yet. Otherwise it
+    /// starts on a later day, at the earliest tomorrow in whichever timezone is ahead. Sending
+    /// the timezone in effect today cancels a scheduled change.
+    pub timezone: Option<String>,
     pub billing_address: Option<Address>,
     pub shipping_address: Option<ShippingAddress>,
     #[serde(default, with = "string_serde_opt")]

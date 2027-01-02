@@ -12,6 +12,7 @@ use rstest::rstest;
 
 use crate::data::ids::*;
 use crate::harness::{InvoicesAssertExt, SubscriptionAssertExt, TestEnv, subscription, test_env};
+use common_domain::timezone::UtcDay;
 use meteroid_domain::connectors::MockChargeBehavior;
 use meteroid_domain::enums::{InvoiceStatusEnum, PaymentStatusEnum};
 
@@ -678,7 +679,7 @@ async fn a_checkout_paid_late_bills_from_the_start(#[future] test_env: TestEnv) 
     let at = |m: u32, d: u32| {
         NaiveDate::from_ymd_opt(2024, m, d)
             .unwrap()
-            .and_hms_opt(9, 0, 0)
+            .utc_and_hms_opt(9, 0, 0)
             .unwrap()
             .and_utc()
     };
@@ -751,7 +752,7 @@ async fn a_coupon_entered_at_a_late_checkout_discounts_from_the_start(#[future] 
     let at = |m: u32, d: u32| {
         NaiveDate::from_ymd_opt(2024, m, d)
             .unwrap()
-            .and_hms_opt(9, 0, 0)
+            .utc_and_hms_opt(9, 0, 0)
             .unwrap()
             .and_utc()
     };

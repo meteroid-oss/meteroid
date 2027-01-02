@@ -10,6 +10,7 @@ use chrono::{Datelike, NaiveDate, NaiveDateTime, Utc};
 use common_domain::actor::Actor;
 use common_domain::country::CountryCode;
 use common_domain::ids::{BaseId, CustomerId, InvoiceId, PlanId, PlanVersionId, SubscriptionId};
+use common_domain::timezone::{UtcDay, UtcDayOf};
 use common_grpc::meteroid::common::v1::Date;
 use diesel::{ExpressionMethods, QueryDsl};
 use diesel_models::bi::BiMrrMovementLogRowNew;
@@ -1021,7 +1022,7 @@ async fn test_pg_mrr_log_lists_latest_movements_first() {
     .await;
 
     // Fixed write times, so the order does not hang on the clock between the inserts.
-    let at = |day: u32| date(2024, 5, day).and_hms_opt(10, 0, 0).unwrap();
+    let at = |day: u32| date(2024, 5, day).utc_and_hms_opt(10, 0, 0).unwrap();
     set_movement_created_at(&env, creation_movement_id(&env, uber).await, at(1)).await;
     set_movement_created_at(&env, creation_movement_id(&env, spotify).await, at(10)).await;
     set_movement_created_at(&env, downgrade, at(20)).await;
@@ -1319,6 +1320,7 @@ async fn create_french_consumer(env: &TestEnv) -> CustomerId {
     };
     let mut conn = env.conn().await;
     CustomerRowNew {
+        timezone: common_domain::timezone::Timezone::UTC,
         id: customer_id,
         name: "Camille Durand".to_string(),
         created_at: Some(Utc::now().naive_utc()),
@@ -1398,7 +1400,7 @@ async fn credit_seats_line(env: &TestEnv, invoice: &Invoice) -> NaiveDate {
         .await
         .unwrap();
     assert_eq!(note.subtotal, -1_000, "credit notes are stored negative");
-    note.finalized_at.expect("finalized").date()
+    note.finalized_at.expect("finalized").utc_day()
 }
 
 /// The finalization day and subtotal of the note the invoice's void issued.
@@ -1414,7 +1416,7 @@ async fn void_note(env: &TestEnv, invoice_id: InvoiceId) -> (NaiveDate, i64) {
         .first(&mut conn)
         .await
         .unwrap();
-    (finalized_at.expect("finalized").date(), subtotal)
+    (finalized_at.expect("finalized").utc_day(), subtotal)
 }
 
 async fn set_invoice_column(env: &TestEnv, invoice_id: InvoiceId, assignment: &str) {

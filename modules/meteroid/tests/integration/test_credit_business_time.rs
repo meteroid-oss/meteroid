@@ -9,6 +9,8 @@ use crate::meteroid_it::container::{MeteroidSetup, SeedLevel};
 use chrono::{DateTime, Datelike, Duration, Months, NaiveDate, Utc};
 use common_domain::actor::Actor;
 use common_domain::ids::{BaseId, CreditGrantId, EventId, StoredDocumentId, WalletId};
+use common_domain::timezone::Timezone;
+use common_domain::timezone::{UtcDay, UtcDayOf};
 use meteroid::workers::pgmq::processors::run_once_invoice_orchestration;
 use meteroid_domain::credit::GrantRollover;
 use meteroid_domain::credit::{CreditGrantSource, GrantClassification, LedgerEntryKind};
@@ -49,8 +51,8 @@ async fn setup() -> MeteroidSetup {
 /// A whole-second moment `days` days back, so it survives the database's microsecond precision.
 fn days_ago(days: i64) -> DateTime<Utc> {
     (Utc::now() - Duration::days(days))
-        .date_naive()
-        .and_hms_opt(9, 30, 0)
+        .utc_day()
+        .utc_and_hms_opt(9, 30, 0)
         .expect("valid time")
         .and_utc()
 }
@@ -165,7 +167,7 @@ async fn a_backdated_payment_funds_credit_from_when_it_was_paid_and_a_redelivery
         .await
         .map_err(test_error)?;
     let invoice = sold.invoice.invoice;
-    assert_eq!(invoice.invoice_date, sold_at.date_naive());
+    assert_eq!(invoice.invoice_date, sold_at.utc_day());
     assert_eq!(invoice.finalized_at, Some(sold_at.naive_utc()));
 
     let paid = setup
@@ -200,7 +202,7 @@ async fn a_backdated_payment_funds_credit_from_when_it_was_paid_and_a_redelivery
     assert_eq!(grants[0].effective_at, paid_at);
     assert_eq!(
         grants[0].expires_at,
-        paid_at.checked_add_months(Months::new(12)),
+        Some(twelve_months_from_the_day_of(paid_at)),
         "the term runs from the payment, not from processing"
     );
     let funded = available(&setup.store, TENANT_ID, CUST_UBER_ID, None).await;
@@ -524,7 +526,7 @@ fn rolling_included_credit(amount: i64, start: NaiveDate, end: NaiveDate) -> Lin
 async fn credit_rolled_over_after_a_late_give_back_is_dated_when_it_rolled() -> TestResult {
     let setup = setup().await;
     let wallet_id = wallet(&setup).await?;
-    let (start, end) = (days_ago(20).date_naive(), days_ago(10).date_naive());
+    let (start, end) = (days_ago(20).utc_day(), days_ago(10).utc_day());
     let granting = draft(
         &setup,
         vec![
@@ -564,7 +566,7 @@ async fn credit_rolled_over_after_a_late_give_back_is_dated_when_it_rolled() -> 
         ]
     );
     let given_back_at = lines[2].3;
-    assert!(given_back_at > end.and_hms_opt(0, 0, 0).expect("midnight").and_utc());
+    assert!(given_back_at > end.utc_and_hms_opt(0, 0, 0).expect("midnight").and_utc());
     assert_eq!(
         lines[3].3, given_back_at,
         "the rollover happens when the value is back"
@@ -589,7 +591,7 @@ async fn credit_rolled_over_after_a_late_give_back_is_dated_when_it_rolled() -> 
         .flat_map(|wallet| wallet.grants)
         .find(|grant| grant.source == CreditGrantSource::Rollover)
         .expect("the rolled grant");
-    let expired_at = end.and_hms_opt(0, 0, 0).expect("midnight").and_utc();
+    let expired_at = end.utc_and_hms_opt(0, 0, 0).expect("midnight").and_utc();
     assert_eq!(
         rolled.effective_at, expired_at,
         "spendable from the original expiry"
@@ -693,7 +695,7 @@ async fn a_manual_payment_date_funds_a_pack_from_its_payment_or_issue() -> TestR
     assert_eq!(grants[0].effective_at, issued_at, "funded from the issue");
     assert_eq!(
         grants[0].expires_at,
-        issued_at.checked_add_months(Months::new(12))
+        Some(twelve_months_from_the_day_of(issued_at))
     );
 
     let later = sell_at(&setup, 50_000, Some(12), issued_at).await?;
@@ -708,7 +710,7 @@ async fn a_manual_payment_date_funds_a_pack_from_its_payment_or_issue() -> TestR
     assert_eq!(grant.effective_at, paid_at);
     assert_eq!(
         grant.expires_at,
-        paid_at.checked_add_months(Months::new(12))
+        Some(twelve_months_from_the_day_of(paid_at))
     );
     assert_ledger_balances(&setup.store, TENANT_ID, CUST_UBER_ID).await;
     Ok(())
@@ -721,7 +723,7 @@ async fn invoice_deadlines_wait_for_the_lifecycle_hold_to_be_released() -> TestR
     use diesel_models::run::RunQueryDsl;
     use diesel_models::schema::invoice::dsl as i;
     let env = test_env_with_seed(SeedLevel::PLANS).await;
-    let start = (Utc::now().date_naive() - Months::new(2))
+    let start = (Utc::now().utc_day() - Months::new(2))
         .with_day(1)
         .expect("first of the month");
     // Not advanced automatically: the first period's invoice stays a draft for its deadline.
@@ -744,7 +746,7 @@ async fn invoice_deadlines_wait_for_the_lifecycle_hold_to_be_released() -> TestR
     hold_lifecycle(&env).await?;
     let mut conn = env.conn().await;
     diesel::update(i::invoice.filter(i::id.eq(draft.id)))
-        .set(i::finalize_after.eq(start.and_hms_opt(1, 0, 0)))
+        .set(i::finalize_after.eq(start.utc_and_hms_opt(1, 0, 0)))
         .execute(&mut conn)
         .await
         .expect("the draft's deadline");
@@ -823,7 +825,7 @@ async fn forgiveness_funds_the_paid_share_from_its_last_payment() -> TestResult 
 #[tokio::test]
 async fn a_replay_bills_one_period_at_a_time_at_its_end() -> TestResult {
     let env = test_env_with_seed(SeedLevel::PLANS).await;
-    let start = (Utc::now().date_naive() - Months::new(4))
+    let start = (Utc::now().utc_day() - Months::new(4))
         .with_day(1)
         .expect("first of the month");
     let sub_id = subscription()
@@ -846,7 +848,10 @@ async fn a_replay_bills_one_period_at_a_time_at_its_end() -> TestResult {
 
     let mut period_end = held.current_period_end.expect("a period end");
     for _ in 0..2 {
-        let issued_at = period_end.and_hms_opt(9, 30, 0).expect("time").and_utc();
+        let issued_at = period_end
+            .utc_and_hms_opt(9, 30, 0)
+            .expect("time")
+            .and_utc();
         assert!(
             env.services()
                 .bill_subscription_period_at(
@@ -904,4 +909,19 @@ async fn release_lifecycle(env: &crate::harness::TestEnv) -> TestResult {
         .await
         .map_err(test_error)?;
     Ok(())
+}
+
+/// A year of credit ends at the midnight (UTC, the seeded customers' calendar) starting the day
+/// twelve months after the day it was funded on.
+/// Twelve months after `funded`, rounded up to the next UTC midnight: credit never lasts less
+/// than its term.
+fn twelve_months_from_the_day_of(funded: DateTime<Utc>) -> DateTime<Utc> {
+    let timezone_history = Timezone::UTC;
+    let day = timezone_history.day_of(funded);
+    let ends_on = day.checked_add_months(Months::new(12)).unwrap();
+    if funded == timezone_history.start_of(day) {
+        timezone_history.start_of(ends_on)
+    } else {
+        timezone_history.start_of(ends_on.succ_opt().unwrap())
+    }
 }

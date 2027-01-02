@@ -252,10 +252,10 @@ pub async fn render_all(
                 .map(|item| FeatureRequestItem::render(item, &refs))
                 .collect(),
             resolution_note: request.resolution_note,
-            resolved_at: request.resolved_at.map(Into::into),
+            resolved_at: request.resolved_at.map(ApiDateTime::utc),
             customer_message: request.customer_message,
-            customer_notified_at: request.customer_notified_at.map(Into::into),
-            created_at: request.created_at.into(),
+            customer_notified_at: request.customer_notified_at.map(ApiDateTime::utc),
+            created_at: ApiDateTime::utc(request.created_at),
         })
         .collect())
 }

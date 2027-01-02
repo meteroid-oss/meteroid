@@ -2,6 +2,7 @@
 //! version and its cadence, `pending_checkout` and the MRR; each transition's logs and outbox,
 //! stamped at the instant its fact put it; the documents now due; and when to look again.
 
+use common_domain::timezone_history::TimezoneHistory;
 use std::collections::HashMap;
 
 use billing_core::evaluate::{DocumentSlot, Status, evaluate};
@@ -29,7 +30,6 @@ use scoped_futures::ScopedFutureExt;
 use crate::repositories::SubscriptionInterface;
 use crate::repositories::entity_activity::EntityActivityInterface;
 use crate::services::credit::coupon_grant::has_started;
-use crate::services::evaluate::bill::midnight;
 use crate::services::evaluate::load::load_facts;
 use crate::services::evaluate::pricer::{StoreFee, StorePricer};
 use crate::services::invoice_lines::fees::pricing_error;
@@ -291,9 +291,10 @@ impl Services {
         if !matches!(issue, Issue::StateOnly) {
             crate::services::step_faults::step_of(subscription_id);
         }
-        let row =
-            db(SubscriptionRow::get_subscription_by_id(conn, &tenant_id, subscription_id).await)?
-                .subscription;
+        let found =
+            db(SubscriptionRow::get_subscription_by_id(conn, &tenant_id, subscription_id).await)?;
+        let timezone_history = found.timezone_history()?;
+        let row = found.subscription;
         let Some(stored_status) = stored_as(&SubscriptionStatusEnum::from(row.status.clone()))
             .filter(|status| is_live(*status))
         else {
@@ -313,30 +314,33 @@ impl Services {
         // Past its start with an open-ended period, it is evaluated at its start until it settles.
         let held_at_start = row.current_period_end.is_none()
             && stored_status == Status::Pending
-            && midnight(row.start_date) <= now;
+            && timezone_history.start_of(row.start_date) <= now;
         let now = boundary
-            .map(midnight)
+            .map(|day| timezone_history.start_of(day))
             .map_or(now, |boundary| now.min(boundary));
         // The trial's end decided once reached, before the facts it writes are read (R-167).
-        let row =
-            if crate::services::trials::ending::decide_trial_end_tx(self, conn, actor, &row, now)
-                .await?
-                .is_some()
-            {
-                db(
-                    SubscriptionRow::get_subscription_by_id(conn, &tenant_id, subscription_id)
-                        .await,
-                )?
+        let row = if crate::services::trials::ending::decide_trial_end_tx(
+            self,
+            conn,
+            actor,
+            &timezone_history,
+            &row,
+            now,
+        )
+        .await?
+        .is_some()
+        {
+            db(SubscriptionRow::get_subscription_by_id(conn, &tenant_id, subscription_id).await)?
                 .subscription
-            } else {
-                row
-            };
+        } else {
+            row
+        };
 
         // The grid each change of cadence runs on, read from the period as stored before it
         // moves, and before the facts are read: the plan windows hold the origins it records.
         // A cancellation due inside the stored period reads that period's grid, as it began.
         let origins_on = match row.current_period_end {
-            Some(end) if end <= now.date_naive() => Some(end),
+            Some(end) if end <= timezone_history.day_of(now) => Some(end),
             Some(_) => db(SubscriptionEndingRow::list_of(conn, tenant_id, subscription_id).await)?
                 .iter()
                 .any(|ending| ending.kind == ENDING_CANCEL && ending.at <= now.naive_utc())
@@ -354,10 +358,17 @@ impl Services {
             .await?;
         }
 
-        defer_amendments_tx(conn, &row, now).await?;
-        self.realign_amendments_tx(conn, &row, now).await?;
-        let mut loaded =
-            load_facts(conn, tenant_id, subscription_id, now.date_naive(), None).await?;
+        defer_amendments_tx(conn, &timezone_history, &row, now).await?;
+        self.realign_amendments_tx(conn, &timezone_history, &row, now)
+            .await?;
+        let mut loaded = load_facts(
+            conn,
+            tenant_id,
+            subscription_id,
+            timezone_history.day_of(now),
+            None,
+        )
+        .await?;
         // A start settled by the time the step runs is settled at the instant it evaluates, as an
         // invoice reads it: a checkout paid today activates a backdated subscription.
         if let Some(settled) = loaded.facts.start.settled
@@ -449,7 +460,15 @@ impl Services {
                 row
             };
         let documents = self
-            .documents_to_write(conn, &row, &step, &reading, &derived, awaits_payment)
+            .documents_to_write(
+                conn,
+                &timezone_history,
+                &row,
+                &step,
+                &reading,
+                &derived,
+                awaits_payment,
+            )
             .await?;
         let ends = step.transitions.iter().any(|transition| {
             matches!(
@@ -477,8 +496,8 @@ impl Services {
         if matches!(issue, Issue::StateOnly)
             && (ends
                 || (periods_due && crosses)
-                || settles_a_switch(conn, &row, &step.transitions).await?
-                || !same_version_changes(conn, &row, derived.plan_version, now)
+                || settles_a_switch(conn, &timezone_history, &row, &step.transitions).await?
+                || !same_version_changes(conn, &timezone_history, &row, derived.plan_version, now)
                     .await?
                     .is_empty())
         {
@@ -504,30 +523,54 @@ impl Services {
                     to: Status::Completed,
                     at,
                     ..
-                } => self.end_ended_tx(conn, &row, at).await?,
+                } => self.end_ended_tx(conn, &timezone_history, &row, at).await?,
                 _ => {}
             }
         }
-        self.write_state_tx(conn, &row, &stored, &derived, &step, ending)
-            .await?;
+        self.write_state_tx(
+            conn,
+            &timezone_history,
+            &row,
+            &stored,
+            &derived,
+            &step,
+            ending,
+        )
+        .await?;
 
         let mut switches: Vec<(PlanVersionId, PlanVersionId, NaiveDate)> = step
             .transitions
             .iter()
             .filter_map(|transition| match transition {
-                Transition::Plan { from, to, at } => Some((*from, *to, at.date_naive())),
+                Transition::Plan { from, to, at } => {
+                    Some((*from, *to, timezone_history.day_of(*at)))
+                }
                 Transition::Status { .. } => None,
             })
             .collect();
-        switches.extend(same_version_changes(conn, &row, derived.plan_version, now).await?);
+        switches.extend(
+            same_version_changes(conn, &timezone_history, &row, derived.plan_version, now).await?,
+        );
         switches.sort_by_key(|(_, _, on)| *on);
         for (from, to, on) in &switches {
-            self.record_switch_tx(conn, actor, &row, *from, *to, *on, &stored_period)
-                .await?;
+            self.record_switch_tx(
+                conn,
+                actor,
+                &timezone_history,
+                &row,
+                *from,
+                *to,
+                *on,
+                &stored_period,
+            )
+            .await?;
         }
-        record_left_unrecorded_tx(conn, &row, derived.plan_version, now).await?;
-        let amended = self.record_amendments_tx(conn, &row, now).await?;
-        self.record_waited_seat_changes_tx(conn, &row, now).await?;
+        record_left_unrecorded_tx(conn, &timezone_history, &row, derived.plan_version, now).await?;
+        let amended = self
+            .record_amendments_tx(conn, &timezone_history, &row, now)
+            .await?;
+        self.record_waited_seat_changes_tx(conn, &timezone_history, &row, now)
+            .await?;
         let plan_version = derived.plan_version.unwrap_or(row.plan_version_id);
         let cadence = derived
             .cadence
@@ -541,11 +584,12 @@ impl Services {
                 .map(|(_, to, on)| (*to, *on))
                 .collect();
             if moves.last().is_none_or(|(to, _)| *to != plan_version) {
-                moves.push((plan_version, now.date_naive()));
+                moves.push((plan_version, timezone_history.day_of(now)));
             }
             for (to, on) in moves {
                 crate::services::subscriptions::utils::rescope_coupons_to_plan_tx(
                     conn,
+                    &timezone_history,
                     tenant_id,
                     subscription_id,
                     to,
@@ -567,13 +611,14 @@ impl Services {
         // A switch to a free plan leaves the debts carried to its next invoice stranded (R-104).
         for (_, to, on) in switches.iter().filter(|(from, to, _)| from != to) {
             if self.plan_is_free(conn, *to, tenant_id).await? {
-                let on = on.and_time(chrono::NaiveTime::MIN).and_utc();
-                self.reopen_stranded_debts_tx(conn, &row, on, now).await?;
+                let on = timezone_history.start_of(*on);
+                self.reopen_stranded_debts_tx(conn, &timezone_history, &row, on, now)
+                    .await?;
             }
         }
         // The fees in force today, restated before the documents that read it: a change at the
         // period's end moves the MRR with the renewal that applies it.
-        let today = now.date_naive();
+        let today = timezone_history.day_of(now);
         let mrr_on = switches
             .last()
             .map(|(_, _, on)| *on)
@@ -632,7 +677,7 @@ impl Services {
                 continue;
             }
             if let Some(invoice) = self
-                .write_document_tx(conn, actor, &row, due, issue, ending)
+                .write_document_tx(conn, actor, &timezone_history, &row, due, issue, ending)
                 .await?
             {
                 invoices.push(invoice);
@@ -672,7 +717,15 @@ impl Services {
                         awaiting_checkout: false,
                     };
                     if let Some(invoice) = self
-                        .write_document_tx(conn, actor, &row, &due, issue, Some(ending))
+                        .write_document_tx(
+                            conn,
+                            actor,
+                            &timezone_history,
+                            &row,
+                            &due,
+                            issue,
+                            Some(ending),
+                        )
                         .await?
                     {
                         invoices.push(invoice);
@@ -684,8 +737,14 @@ impl Services {
         // period as of its date, whole, against the lines it gives back (R-077).
         let mut settling: Settling = match cancelled {
             Some((details, ended)) => {
-                self.issue_cancellation_refund(conn, actor, &details, ended.date_naive(), ended)
-                    .await?
+                self.issue_cancellation_refund(
+                    conn,
+                    actor,
+                    &details,
+                    timezone_history.day_of(ended),
+                    ended,
+                )
+                .await?
             }
             None => None,
         };
@@ -703,7 +762,7 @@ impl Services {
             && !matches!(issue, Issue::StateOnly)
             && let Some(start) = first_period
             && let Some(invoice) = self
-                .issue_opening_draft_tx(conn, actor, &row, start, issue)
+                .issue_opening_draft_tx(conn, actor, &timezone_history, &row, start, issue)
                 .await?
         {
             invoices.push(invoice);
@@ -729,14 +788,14 @@ impl Services {
                     at,
                     ..
                 } => {
-                    self.cancelled_tx(conn, actor, &row, at, settling.take())
+                    self.cancelled_tx(conn, actor, &timezone_history, &row, at, settling.take())
                         .await?;
                 }
                 Transition::Status {
                     to: Status::Completed,
                     at,
                     ..
-                } => self.completed_tx(conn, &row, at).await?,
+                } => self.completed_tx(conn, &timezone_history, &row, at).await?,
                 _ => {}
             }
         }
@@ -752,7 +811,7 @@ impl Services {
                 _ => None,
             })
         {
-            self.reopen_stranded_debts_tx(conn, &row, ended, now)
+            self.reopen_stranded_debts_tx(conn, &timezone_history, &row, ended, now)
                 .await?;
         }
         // A paid trial bills from its start like an active subscription: one paid for before its
@@ -821,9 +880,11 @@ impl Services {
     }
 
     /// The documents due the controller writes, of those `step` lists.
+    #[allow(clippy::too_many_arguments)]
     async fn documents_to_write(
         &self,
         conn: &mut PgConn,
+        timezone_history: &TimezoneHistory,
         row: &SubscriptionRow,
         step: &Step,
         reading: &[DocumentSlot],
@@ -846,15 +907,19 @@ impl Services {
             for transition in &step.transitions {
                 if let Transition::Plan { from, to, at } = transition
                     && from != to
-                    && !switches.contains(&(at.date_naive(), *from, *to))
+                    && !switches.contains(&(timezone_history.day_of(*at), *from, *to))
                 {
-                    switches.push((at.date_naive(), *from, *to));
+                    switches.push((timezone_history.day_of(*at), *from, *to));
                 }
             }
             switches.sort_by_key(|(on, _, _)| *on);
             let mut free_of: HashMap<PlanVersionId, bool> = HashMap::new();
             for document in due {
-                let version = version_on(&switches, document.at.date_naive(), plan_version);
+                let version = version_on(
+                    &switches,
+                    timezone_history.day_of(document.at),
+                    plan_version,
+                );
                 let free = match free_of.get(&version) {
                     Some(free) => *free,
                     None => {
@@ -907,10 +972,12 @@ impl Services {
     }
 
     /// Writes one document due; None when it bills nothing.
+    #[allow(clippy::too_many_arguments)]
     async fn write_document_tx(
         &self,
         conn: &mut PgConn,
         actor: &Actor,
+        timezone_history: &TimezoneHistory,
         row: &SubscriptionRow,
         due: &Due,
         issue: Issue,
@@ -956,7 +1023,8 @@ impl Services {
                 match db(SubscriptionChangeRow::take_settlement_due(conn, row.id, on).await)? {
                     Some(kind) => {
                         ADJUSTMENTS_SETTLED.add(1, &tenant);
-                        self.settle_adjustment_tx(conn, actor, row, on, kind).await
+                        self.settle_adjustment_tx(conn, actor, timezone_history, row, on, kind)
+                            .await
                     }
                     None => {
                         UNWRITTEN_ADJUSTMENTS.add(1, &tenant);
@@ -983,6 +1051,7 @@ impl Services {
         &self,
         conn: &mut PgConn,
         actor: &Actor,
+        timezone_history: &TimezoneHistory,
         row: &SubscriptionRow,
         on: NaiveDate,
         kind: SubscriptionChangeKindEnum,
@@ -992,13 +1061,14 @@ impl Services {
         use meteroid_domain::enums::CreditNoteOrigin;
         let (change, reason, origin) = if kind == SubscriptionChangeKindEnum::PlanChange {
             (
-                Change::of_rows(on, GiveBack::Unused, "plan change"),
+                Change::of_rows(timezone_history, on, GiveBack::Unused, "plan change"),
                 "Plan change",
                 CreditNoteOrigin::PlanChange,
             )
         } else {
             (
-                Change::of_rows(on, GiveBack::LatestFirst, "amendment").without_packs(),
+                Change::of_rows(timezone_history, on, GiveBack::LatestFirst, "amendment")
+                    .without_packs(),
                 "Subscription amendment",
                 CreditNoteOrigin::Amendment,
             )
@@ -1035,6 +1105,7 @@ impl Services {
         &self,
         conn: &mut PgConn,
         actor: &Actor,
+        timezone_history: &TimezoneHistory,
         row: &SubscriptionRow,
         start: NaiveDate,
         issue: Issue,
@@ -1057,11 +1128,11 @@ impl Services {
             slot: DocumentSlot::Recurring {
                 period_start: start,
             },
-            at: midnight(start),
+            at: timezone_history.start_of(start),
             charges: Vec::new(),
             awaiting_checkout: false,
         };
-        self.write_document_tx(conn, actor, row, &due, issue, None)
+        self.write_document_tx(conn, actor, timezone_history, row, &due, issue, None)
             .await
     }
 
@@ -1080,9 +1151,11 @@ impl Services {
     }
 
     /// The state columns the step derives, a subscription starting through the one start path.
+    #[allow(clippy::too_many_arguments)]
     async fn write_state_tx(
         &self,
         conn: &mut PgConn,
+        timezone_history: &TimezoneHistory,
         row: &SubscriptionRow,
         stored: &Stored,
         derived: &Stored,
@@ -1096,7 +1169,7 @@ impl Services {
             .filter(|ending| {
                 cancelled_now
                     && ending.kind == EndingKind::Cancel
-                    && ending.at != midnight(ending.on())
+                    && ending.at != timezone_history.start_of(ending.on())
             })
             .map(|ending| Some(ending.at.naive_utc()));
         if step.state.is_none() && terminated_at.is_none() {
@@ -1172,7 +1245,8 @@ impl Services {
                 (end, _) => end,
             };
         }
-        self.end_ended_tx(conn, row, ended).await?;
+        self.end_ended_tx(conn, &facts.timezone_history, row, ended)
+            .await?;
         Ok((details, ended))
     }
 
@@ -1181,11 +1255,13 @@ impl Services {
     async fn end_ended_tx(
         &self,
         conn: &mut PgConn,
+        timezone_history: &TimezoneHistory,
         row: &SubscriptionRow,
         ended: DateTime<Utc>,
     ) -> StoreResult<()> {
         crate::services::facts::pending::withdraw_pending_of_tx(
             conn,
+            timezone_history,
             row.tenant_id,
             row.id,
             crate::services::facts::pending::CHANGES,
@@ -1194,17 +1270,19 @@ impl Services {
         .await?;
         crate::services::subscriptions::phases::withdraw_future_phases_tx(
             conn,
+            timezone_history,
             row.tenant_id,
             row.id,
-            ended.date_naive(),
+            timezone_history.day_of(ended),
             "Subscription terminated",
         )
         .await?;
         crate::services::subscriptions::timeline_items::withdraw_future_items_tx(
             conn,
+            timezone_history,
             row.tenant_id,
             row.id,
-            ended.date_naive(),
+            timezone_history.day_of(ended),
             "Subscription terminated",
         )
         .await?;
@@ -1233,11 +1311,12 @@ impl Services {
         &self,
         conn: &mut PgConn,
         actor: &Actor,
+        timezone_history: &TimezoneHistory,
         row: &SubscriptionRow,
         at: DateTime<Utc>,
         settling: Settling,
     ) -> StoreResult<()> {
-        let date = at.date_naive();
+        let date = timezone_history.day_of(at);
         if let Err(error) = self
             .create_churn_mrr_log(conn, row.tenant_id, row.id, date)
             .await
@@ -1273,6 +1352,7 @@ impl Services {
     async fn reopen_stranded_debts_tx(
         &self,
         conn: &mut PgConn,
+        timezone_history: &TimezoneHistory,
         row: &SubscriptionRow,
         ended: DateTime<Utc>,
         now: DateTime<Utc>,
@@ -1282,7 +1362,7 @@ impl Services {
             conn,
             &lock,
             &row.currency,
-            ended.date_naive(),
+            timezone_history.day_of(ended),
         )
         .await?;
         for invoice_id in reopened {
@@ -1306,13 +1386,14 @@ impl Services {
     async fn completed_tx(
         &self,
         conn: &mut PgConn,
+        timezone_history: &TimezoneHistory,
         row: &SubscriptionRow,
         at: DateTime<Utc>,
     ) -> StoreResult<()> {
         let current =
             db(SubscriptionRow::get_subscription_by_id(conn, &row.tenant_id, row.id).await)?
                 .subscription;
-        self.churn_ended_subscription(conn, &current, at.date_naive())
+        self.churn_ended_subscription(conn, &current, timezone_history.day_of(at))
             .await?;
         self.emit_subscription_ended_tx(conn, row.tenant_id, row.id)
             .await
@@ -1324,6 +1405,7 @@ impl Services {
     async fn realign_amendments_tx(
         &self,
         conn: &mut PgConn,
+        timezone_history: &TimezoneHistory,
         row: &SubscriptionRow,
         at: DateTime<Utc>,
     ) -> StoreResult<()> {
@@ -1345,7 +1427,7 @@ impl Services {
                     conn,
                     row.tenant_id,
                     row.id,
-                    change.effective_at.date(),
+                    timezone_history.day_of(change.effective_at.and_utc()),
                 )
                 .await?;
             }
@@ -1358,6 +1440,7 @@ impl Services {
     async fn record_amendments_tx(
         &self,
         conn: &mut PgConn,
+        timezone_history: &TimezoneHistory,
         row: &SubscriptionRow,
         at: DateTime<Utc>,
     ) -> StoreResult<bool> {
@@ -1384,7 +1467,7 @@ impl Services {
                 created_at: common_clock::now().naive_utc(),
                 mrr_delta: None,
                 bi_mrr_movement_log_id: None,
-                applies_to: change.effective_at.date(),
+                applies_to: timezone_history.day_of(change.effective_at.and_utc()),
             }
             .insert(conn)
             .await)?;
@@ -1395,9 +1478,9 @@ impl Services {
             // the renewal of that day bills. One written with the subscription for its billing
             // start (a creation's first phase, R-193) was billed by the opening invoice as it
             // stands: the rows from that day are the creation's, nothing goes back.
-            let day = change.effective_at.date();
+            let day = timezone_history.day_of(change.effective_at.and_utc());
             let opening = day == row.billing_start_date.unwrap_or(row.start_date)
-                && change.created_at.date() <= day;
+                && timezone_history.day_of(change.created_at.and_utc()) <= day;
             if !opening {
                 self.settle_scheduled_amendment_tx(
                     conn,
@@ -1415,7 +1498,7 @@ impl Services {
                 row.id.as_uuid(),
             )
             .with_metadata(serde_json::json!({
-                "effective_date": change.effective_at.date().to_string(),
+                "effective_date": timezone_history.day_of(change.effective_at.and_utc()).to_string(),
             }))
             .agg_customer(row.customer_id);
             self.store
@@ -1441,13 +1524,16 @@ impl Services {
     async fn record_waited_seat_changes_tx(
         &self,
         conn: &mut PgConn,
+        timezone_history: &TimezoneHistory,
         row: &SubscriptionRow,
         at: DateTime<Utc>,
     ) -> StoreResult<()> {
         let waited = db(SlotTransactionRow::waited_changes_in_force(
             conn,
             row.id,
-            midnight(row.current_period_start).naive_utc(),
+            timezone_history
+                .start_of(row.current_period_start)
+                .naive_utc(),
             at.naive_utc(),
         )
         .await)?;
@@ -1468,7 +1554,7 @@ impl Services {
                 created_at: common_clock::now().naive_utc(),
                 mrr_delta: None,
                 bi_mrr_movement_log_id: None,
-                applies_to: change.effective_at.date(),
+                applies_to: timezone_history.day_of(change.effective_at.and_utc()),
             }
             .insert(conn)
             .await)?;
@@ -1491,7 +1577,7 @@ impl Services {
                 "to": to,
                 "delta": change.delta,
                 "applied": true,
-                "effective_date": change.effective_at.date().to_string(),
+                "effective_date": timezone_history.day_of(change.effective_at.and_utc()).to_string(),
             }))
             .agg_customer(row.customer_id);
             self.store
@@ -1522,6 +1608,7 @@ impl Services {
         &self,
         conn: &mut PgConn,
         actor: &Actor,
+        timezone_history: &TimezoneHistory,
         row: &SubscriptionRow,
         from: PlanVersionId,
         to: PlanVersionId,
@@ -1543,7 +1630,7 @@ impl Services {
             "old_plan_version_id": from.to_string(),
         });
         // The change written ahead it applies, no longer pending once named here.
-        let scheduled = written_ahead_change(conn, row, to, on).await?;
+        let scheduled = written_ahead_change(conn, timezone_history, row, to, on).await?;
         let written_ahead = scheduled.is_some();
         if let Some(change) = scheduled {
             record_changed_option(&self.store, conn, row, &change, Some((to, on))).await?;
@@ -1771,6 +1858,7 @@ async fn record_changed_option(
 /// The plan change written ahead that a switch to `to` on `on` applies.
 async fn written_ahead_change(
     conn: &mut PgConn,
+    timezone_history: &TimezoneHistory,
     row: &SubscriptionRow,
     to: PlanVersionId,
     on: NaiveDate,
@@ -1785,13 +1873,14 @@ async fn written_ahead_change(
             &row.tenant_id,
             row.id,
             kind,
-            on.and_time(chrono::NaiveTime::MIN),
+            timezone_history.start_of(on).naive_utc(),
         )
         .await)?);
     }
-    Ok(changes
-        .into_iter()
-        .find(|change| change.effective_at.date() == on && target_version(change) == Some(to)))
+    Ok(changes.into_iter().find(|change| {
+        timezone_history.day_of(change.effective_at.and_utc()) == on
+            && target_version(change) == Some(to)
+    }))
 }
 
 /// The plan changes written ahead, in force by `at` and still to record, that keep the version in
@@ -1800,28 +1889,40 @@ async fn written_ahead_change(
 /// already passed are an earlier release's, recorded alone by [`record_left_unrecorded_tx`].
 async fn same_version_changes(
     conn: &mut PgConn,
+    timezone_history: &TimezoneHistory,
     row: &SubscriptionRow,
     derived: Option<PlanVersionId>,
     at: DateTime<Utc>,
 ) -> StoreResult<Vec<(PlanVersionId, PlanVersionId, NaiveDate)>> {
-    Ok(unrecorded_same_version(conn, row, derived, at)
-        .await?
-        .into_iter()
-        .filter(|(change, _)| change.effective_at.date() > row.current_period_start)
-        .map(|(change, version)| (version, version, change.effective_at.date()))
-        .collect())
+    Ok(
+        unrecorded_same_version(conn, timezone_history, row, derived, at)
+            .await?
+            .into_iter()
+            .map(|(change, version)| {
+                (
+                    version,
+                    timezone_history.day_of(change.effective_at.and_utc()),
+                )
+            })
+            .filter(|(_, on)| *on > row.current_period_start)
+            .map(|(version, on)| (version, version, on))
+            .collect(),
+    )
 }
 
 /// Marks applied the same-version changes an earlier release billed and never recorded: no
 /// give-back, option or signal, long settled by the invoices since.
 async fn record_left_unrecorded_tx(
     conn: &mut PgConn,
+    timezone_history: &TimezoneHistory,
     row: &SubscriptionRow,
     derived: Option<PlanVersionId>,
     at: DateTime<Utc>,
 ) -> StoreResult<()> {
-    for (change, version) in unrecorded_same_version(conn, row, derived, at).await? {
-        let on = change.effective_at.date();
+    for (change, version) in
+        unrecorded_same_version(conn, timezone_history, row, derived, at).await?
+    {
+        let on = timezone_history.day_of(change.effective_at.and_utc());
         if on > row.current_period_start {
             continue;
         }
@@ -1848,6 +1949,7 @@ async fn record_left_unrecorded_tx(
 
 async fn unrecorded_same_version(
     conn: &mut PgConn,
+    timezone_history: &TimezoneHistory,
     row: &SubscriptionRow,
     derived: Option<PlanVersionId>,
     at: DateTime<Utc>,
@@ -1863,7 +1965,7 @@ async fn unrecorded_same_version(
     .await)?;
     let mut kept = Vec::new();
     for change in changes {
-        let on = change.effective_at.date();
+        let on = timezone_history.day_of(change.effective_at.and_utc());
         if target_version(&change) == Some(version)
             && !db(SubscriptionEventRow::switch_recorded(conn, row.id, version, on).await)?
         {
@@ -1885,14 +1987,17 @@ fn target_version(change: &SubscriptionChangeRow) -> Option<PlanVersionId> {
 /// settlement reads metering (R-077).
 async fn settles_a_switch(
     conn: &mut PgConn,
+    timezone_history: &TimezoneHistory,
     row: &SubscriptionRow,
     transitions: &[Transition],
 ) -> StoreResult<bool> {
     for transition in transitions {
         if let Transition::Plan { to, at, .. } = *transition {
-            let on = at.date_naive();
+            let on = timezone_history.day_of(at);
             if !db(SubscriptionEventRow::switch_recorded(conn, row.id, to, on).await)?
-                && written_ahead_change(conn, row, to, on).await?.is_some()
+                && written_ahead_change(conn, timezone_history, row, to, on)
+                    .await?
+                    .is_some()
             {
                 return Ok(true);
             }
@@ -1907,6 +2012,7 @@ async fn settles_a_switch(
 /// and one after the subscription's ending is left to its termination (R-146).
 async fn defer_amendments_tx(
     conn: &mut PgConn,
+    timezone_history: &TimezoneHistory,
     row: &SubscriptionRow,
     now: DateTime<Utc>,
 ) -> StoreResult<()> {
@@ -1915,11 +2021,18 @@ async fn defer_amendments_tx(
     if pending.is_empty() {
         return Ok(());
     }
-    let loaded = load_facts(conn, row.tenant_id, row.id, now.date_naive(), None).await?;
+    let loaded = load_facts(
+        conn,
+        row.tenant_id,
+        row.id,
+        timezone_history.day_of(now),
+        None,
+    )
+    .await?;
     let settled_inside = db(SubscriptionChangeRow::settlements_due(conn, row.id).await)?;
     for change in &pending {
         if crate::services::subscriptions::phases::is_timeline_change(change) {
-            if settled_inside.contains(&change.effective_at.date()) {
+            if settled_inside.contains(&timezone_history.day_of(change.effective_at.and_utc())) {
                 continue;
             }
             timeline_change_on_renewal(change, &loaded.facts)?;
@@ -1935,9 +2048,10 @@ fn timeline_change_on_renewal(
     change: &SubscriptionChangeRow,
     facts: &billing_core::facts::Facts<crate::services::evaluate::pricer::StoreFee>,
 ) -> StoreResult<()> {
-    let day = change.effective_at.date();
+    let timezone_history = &facts.timezone_history;
+    let day = timezone_history.day_of(change.effective_at.and_utc());
     // Written for its own day: a free timeline item from today, meant inside its period.
-    if day <= change.created_at.date() {
+    if day <= timezone_history.day_of(change.created_at.and_utc()) {
         return Ok(());
     }
     let ends = facts
@@ -1949,7 +2063,7 @@ fn timeline_change_on_renewal(
     if ends.is_some_and(|ends| ends <= day) {
         return Ok(());
     }
-    let at = day.and_time(chrono::NaiveTime::MIN).and_utc();
+    let at = timezone_history.start_of(day);
     if billing_core::evaluate::renewal_on_or_after(facts, day, at) == Some(day) {
         return Ok(());
     }

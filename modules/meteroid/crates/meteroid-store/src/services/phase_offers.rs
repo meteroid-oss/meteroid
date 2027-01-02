@@ -3,6 +3,7 @@
 //! (ADR 0023 §3, R-192).
 use common_domain::actor::Actor;
 use common_domain::ids::{BaseId, OfferId, SubscriptionId, SubscriptionPhaseId, TenantId};
+use common_domain::timezone_history::TimezoneHistory;
 use diesel_models::PgConn;
 use diesel_models::offers::OfferApplicationRow;
 use error_stack::Report;
@@ -79,6 +80,7 @@ pub(in crate::services) async fn sync_tx(
     services: &Services,
     conn: &mut PgConn,
     actor: &Actor,
+    timezone_history: &TimezoneHistory,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
 ) -> StoreResult<()> {
@@ -110,6 +112,7 @@ pub(in crate::services) async fn sync_tx(
                 crate::services::offers::apply::move_end_tx(
                     conn,
                     actor,
+                    timezone_history,
                     tenant_id,
                     application,
                     phase.end_date,
@@ -120,6 +123,7 @@ pub(in crate::services) async fn sync_tx(
             None if application.started_at.is_none() => {
                 crate::services::offers::apply::withdraw_application_tx(
                     conn,
+                    timezone_history,
                     tenant_id,
                     application,
                 )

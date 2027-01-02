@@ -16288,6 +16288,7 @@
           "name",
           "invoicing_emails",
           "currency",
+          "timezone",
           "invoicing_entity_id",
           "custom_taxes",
           "custom_properties",
@@ -16420,6 +16421,10 @@
                 "type": "null"
               }
             ]
+          },
+          "timezone": {
+            "type": "string",
+            "description": "The IANA timezone the customer's billing days start in, at local midnight."
           },
           "vat_number": {
             "type": [
@@ -16598,6 +16603,13 @@
             "type": "boolean",
             "description": "Subscribes the customer to the sign-up plan of `signup_product_family_id`, or of the only\nproduct line that has one, where sign-up plans are available."
           },
+          "timezone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "An IANA timezone (`Europe/Paris`) the customer's billing days start in, at local midnight;\nthe invoicing entity's when omitted."
+          },
           "vat_number": {
             "type": [
               "string",
@@ -16688,6 +16700,7 @@
           "customer_id",
           "name",
           "invoicing_emails",
+          "timezone",
           "custom_properties"
         ],
         "properties": {
@@ -16730,6 +16743,10 @@
               "string",
               "null"
             ]
+          },
+          "timezone": {
+            "type": "string",
+            "description": "The IANA timezone the customer's billing days start in, at local midnight."
           }
         }
       },
@@ -16924,6 +16941,13 @@
                 "type": "null"
               }
             ]
+          },
+          "timezone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "An IANA timezone (`Europe/Paris`) the customer's billing days start in; omit to keep it.\nA new timezone takes effect right away if the customer hasn't been billed yet. Otherwise it\nstarts on a later day, at the earliest tomorrow in whichever timezone is ahead. Sending\nthe timezone in effect today cancels a scheduled change."
           },
           "vat_number": {
             "type": [
@@ -17206,6 +17230,13 @@
                 "type": "null"
               }
             ]
+          },
+          "timezone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "An IANA timezone (`Europe/Paris`) the customer's billing days start in; omit to keep it.\nA new timezone takes effect right away if the customer hasn't been billed yet. Otherwise it\nstarts on a later day, at the earliest tomorrow in whichever timezone is ahead. Sending\nthe timezone in effect today cancels a scheduled change."
           },
           "vat_number": {
             "type": [
@@ -27942,6 +27973,7 @@
                 ],
                 "phone": "+1-555-0123",
                 "currency": "USD",
+                "timezone": "America/New_York",
                 "custom_properties": {
                   "account_tier": "enterprise"
                 },
@@ -27984,6 +28016,7 @@
                 ],
                 "phone": "+1-555-0123",
                 "currency": "USD",
+                "timezone": "America/New_York",
                 "custom_properties": {
                   "account_tier": "enterprise"
                 },

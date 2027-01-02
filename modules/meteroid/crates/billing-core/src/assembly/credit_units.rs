@@ -39,7 +39,7 @@ pub fn unit_request(uses: &[UnitUse], amount_of: impl Fn(&UnitUse) -> i64) -> Re
 /// periods kept as finalizing keeps them (R10), then a draw on the rest; never above its use.
 pub fn estimate_cover(uses: &[UnitUse], grants: &Grants) -> Result<(Drawn, Vec<i64>), Overflow> {
     let consumed = unit_request(uses, |used| used.consumed);
-    let kept = assign_settled(&grants.settled, &consumed)?;
+    let kept = assign_settled(&grants.timezone_history, &grants.settled, &consumed)?;
     let rest = consumed.remainder(&kept)?;
     let fresh = if rest.requested_minor <= 0 {
         Allocation::default()
@@ -101,6 +101,7 @@ mod tests {
             consumed: 1_000,
         }];
         let grants = Grants {
+            timezone_history: common_domain::timezone_history::TimezoneHistory::UTC,
             drawable: vec![wallet(10, Some(theirs), 5_000), wallet(11, None, 500)],
             settled: vec![Settled {
                 window: None,

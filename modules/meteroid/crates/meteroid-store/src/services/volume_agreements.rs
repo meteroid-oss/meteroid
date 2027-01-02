@@ -1,6 +1,7 @@
 //! Volume agreements in billing (ADR-0021): the volume a member's pooled fees pick their tiers at.
 //! Billing reads the agreements whatever the gate; the module manages them.
 
+use common_domain::timezone_history::TimezoneHistory;
 use meteroid_domain::invoice_lines::PricedBasis;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
@@ -8,11 +9,12 @@ use std::sync::{Arc, Mutex};
 use billing_core::evaluate::usage_windows;
 use billing_core::pricer::{UsageRead, UsageReads, UsageWindow};
 use billing_core::timeline::Grid;
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use common_domain::ids::{
     BaseId, BillableMetricId, CustomerId, InvoiceId, SubscriptionId, TenantId, VolumeAgreementId,
     VolumeAgreementMemberId,
 };
+use common_domain::timezone::Timezone;
 use diesel_models::PgConn;
 use diesel_models::volume_agreements::{
     VolumeAgreementBasisRow, VolumeAgreementInvoiceBasisRow, VolumeAgreementMemberRow,
@@ -22,7 +24,6 @@ use error_stack::Report;
 use rust_decimal::Decimal;
 
 use crate::services::clients::usage::UsageClient;
-use crate::services::evaluate::bill::midnight;
 use crate::services::evaluate::load::LoadedFacts;
 use crate::services::evaluate::pricer::{StorePricer, billed_total};
 use crate::services::evaluate::usage::read_one;
@@ -226,12 +227,13 @@ async fn member_reads_total(
     let mut facts = loaded.facts.clone();
     facts.reconcile_from = None;
     facts.arrears_from = None;
-    let until = midnight(window.1);
+    let from = facts.timezone_history.start_of(window.0);
+    let until = facts.timezone_history.start_of(window.1);
     let begun = usage_windows(&facts, until, &StorePricer)
         .map_err(crate::services::invoice_lines::fees::pricing_error)?;
     let mut reads = BTreeMap::new();
     for billed in begun {
-        let inside = billed.read.from >= midnight(window.0) && billed.read.until <= until;
+        let inside = billed.read.from >= from && billed.read.until <= until;
         let excluded = besides
             .is_some_and(|other| billed.read.from < other.until && other.from < billed.read.until);
         if inside && !excluded && billed.row.fee.metric() == Some(metric) {
@@ -266,7 +268,8 @@ pub async fn serve_bases(
     let mut served: BTreeMap<(VolumeAgreementId, BillableMetricId, Window), Decimal> =
         BTreeMap::new();
     for read in needed {
-        let Some((membership, window)) = pooled_window(pool, read) else {
+        let Some((membership, window)) = pooled_window(pool, &loaded.facts.timezone_history, read)
+        else {
             continue;
         };
         let key = (membership.agreement.id, read.metric, window);
@@ -303,7 +306,9 @@ pub fn priced_bases(loaded: &LoadedFacts, reads: &UsageReads) -> Vec<PricedBasis
     let mut bases: BTreeMap<(VolumeAgreementId, BillableMetricId, Window), Decimal> =
         BTreeMap::new();
     for (read, basis) in reads.bases() {
-        if let Some((membership, window)) = pooled_window(pool, read) {
+        if let Some((membership, window)) =
+            pooled_window(pool, &loaded.facts.timezone_history, read)
+        {
             bases.insert((membership.agreement.id, read.metric, window), *basis);
         }
     }
@@ -346,12 +351,17 @@ pub async fn record_priced_bases_tx(
 }
 
 /// The membership and agreement window pooling `read`: none when its metric is not pooled or the
-/// read falls outside one window.
-fn pooled_window<'p>(pool: &'p PoolContext, read: &UsageRead) -> Option<(&'p Membership, Window)> {
+/// read falls outside one window, its dates counted in the member's `calendar`.
+fn pooled_window<'p>(
+    pool: &'p PoolContext,
+    timezone_history: &TimezoneHistory,
+    read: &UsageRead,
+) -> Option<(&'p Membership, Window)> {
     pool.memberships.iter().find_map(|m| {
-        let window = m.window_of(read.window.from.date_naive())?;
-        (m.metrics.contains(&read.metric) && read.window.until <= midnight(window.1))
-            .then_some((m, window))
+        let window = m.window_of(timezone_history.day_of(read.window.from))?;
+        (m.metrics.contains(&read.metric)
+            && read.window.until <= timezone_history.start_of(window.1))
+        .then_some((m, window))
     })
 }
 
@@ -416,7 +426,8 @@ pub async fn read_pool(
     let Some(pool) = loaded.pool.as_deref() else {
         return Ok(None);
     };
-    let Some((membership, window)) = pooled_window(pool, read) else {
+    let Some((membership, window)) = pooled_window(pool, &loaded.facts.timezone_history, read)
+    else {
         return Ok(None);
     };
     let agreement_id = membership.agreement.id;
@@ -457,9 +468,9 @@ pub async fn mark_members_for_recompute(
     agreement_id: VolumeAgreementId,
     leaver: Option<CustomerId>,
 ) -> StoreResult<()> {
-    let today = common_clock::now().date_naive();
+    let now = common_clock::now();
     let mut members =
-        db(VolumeAgreementMemberRow::member_customers(conn, tenant_id, agreement_id, today).await)?;
+        db(VolumeAgreementMemberRow::member_customers(conn, tenant_id, agreement_id, now).await)?;
     if let Some(leaver) = leaver.filter(|leaver| !members.contains(leaver)) {
         members.push(leaver);
     }
@@ -493,7 +504,11 @@ pub async fn join_tx(
     }
     let from = match from {
         Some(from) => from,
-        None => open_window(&agreement, common_clock::now().date_naive())?.0,
+        None => {
+            let timezone_history =
+                member_timezone_history(conn, tenant_id, subscription_id).await?;
+            open_window(&agreement, timezone_history.day_of(common_clock::now()))?.0
+        }
     };
     if from < agreement.start_date {
         return refuse("A membership starts on or after the agreement's start".into());
@@ -598,13 +613,15 @@ fn windows_ending(pool: &PoolContext, invoice_date: NaiveDate) -> Vec<(&Membersh
         .collect()
 }
 
-/// When a window closes: at its end plus the longest grace of its members' entities (ADR-0021 §4).
+/// When a window closes: once it has ended for its last member, plus the longest grace of its
+/// members' entities (ADR-0021 §4).
 pub async fn close_at(
     conn: &mut PgConn,
     tenant_id: TenantId,
     agreement_id: VolumeAgreementId,
     window: Window,
 ) -> StoreResult<chrono::NaiveDateTime> {
+    let ended = window_ended(conn, tenant_id, agreement_id, window).await?;
     let grace = db(VolumeAgreementMemberRow::longest_grace_hours(
         conn,
         tenant_id,
@@ -615,7 +632,56 @@ pub async fn close_at(
     .await)?
     .unwrap_or(0)
     .max(0);
-    Ok(midnight(window.1).naive_utc() + chrono::Duration::hours(i64::from(grace)))
+    Ok(ended.naive_utc() + chrono::Duration::hours(i64::from(grace)))
+}
+
+/// When `window` has ended for every member covering it: each counts its dates in its own
+/// calendar, so the window ends at the latest of their midnights of its end (ADR-0029 §5).
+async fn window_ended(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    agreement_id: VolumeAgreementId,
+    window: Window,
+) -> StoreResult<DateTime<Utc>> {
+    let members: Vec<SubscriptionId> =
+        db(
+            VolumeAgreementMemberRow::covering(conn, tenant_id, agreement_id, window.0, window.1)
+                .await,
+        )?
+        .into_iter()
+        .map(|member| member.subscription_id)
+        .collect();
+    let subscriptions = db(
+        diesel_models::subscriptions::SubscriptionRow::list_subscriptions_by_ids(
+            conn, &tenant_id, &members,
+        )
+        .await,
+    )?;
+    let mut closes = Vec::with_capacity(subscriptions.len());
+    for subscription in &subscriptions {
+        closes.push(subscription.timezone_history()?.start_of(window.1));
+    }
+    Ok(closes
+        .into_iter()
+        .max()
+        .unwrap_or_else(|| Timezone::UTC.start_of(window.1)))
+}
+
+/// The zones of the member's customer, which its billing days are counted in.
+pub(crate) async fn member_timezone_history(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    subscription_id: SubscriptionId,
+) -> StoreResult<TimezoneHistory> {
+    let subscription = db(
+        diesel_models::subscriptions::SubscriptionRow::get_subscription_by_id(
+            conn,
+            &tenant_id,
+            subscription_id,
+        )
+        .await,
+    )?;
+    Ok(subscription.timezone_history()?)
 }
 
 /// The earliest a member's recurring invoice dated `invoice_date` may be finalized: once every
@@ -626,7 +692,7 @@ pub async fn finalization_hold(
     subscription_id: SubscriptionId,
     invoice_date: NaiveDate,
 ) -> StoreResult<Option<chrono::NaiveDateTime>> {
-    let Some(pool) = load_memberships(conn, tenant_id, subscription_id).await? else {
+    let Some(pool) = load_memberships(conn, tenant_id, subscription_id, invoice_date).await? else {
         return Ok(None);
     };
     let mut hold = None;
@@ -642,6 +708,7 @@ async fn load_memberships(
     conn: &mut PgConn,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
+    as_of: NaiveDate,
 ) -> StoreResult<Option<PoolContext>> {
     let rows =
         db(VolumeAgreementMemberRow::memberships_of(conn, tenant_id, subscription_id).await)?;
@@ -667,7 +734,7 @@ async fn load_memberships(
         peers: Vec::new(),
         closed: Vec::new(),
         tenant_id,
-        as_of: common_clock::now().date_naive(),
+        as_of,
     }))
 }
 
@@ -683,7 +750,8 @@ pub async fn close_windows_tx(
     let mut windows: BTreeMap<(VolumeAgreementId, NaiveDate), (Membership, Window)> =
         BTreeMap::new();
     for (subscription_id, invoice_date) in invoices {
-        let Some(pool) = load_memberships(conn, tenant_id, *subscription_id).await? else {
+        let Some(pool) = load_memberships(conn, tenant_id, *subscription_id, *invoice_date).await?
+        else {
             continue;
         };
         for (membership, window) in windows_ending(&pool, *invoice_date) {
@@ -898,20 +966,21 @@ fn misaligned(
         from.checked_add_months(chrono::Months::new(grid.months() * 13))
             .unwrap_or(from)
     });
-    let begun = usage_windows(&facts, midnight(horizon), &StorePricer)
+    let timezone_history = facts.timezone_history.clone();
+    let begun = usage_windows(&facts, timezone_history.start_of(horizon), &StorePricer)
         .map_err(crate::services::invoice_lines::fees::pricing_error)?;
     for billed in begun {
         let Some(metric) = billed.row.fee.metric() else {
             continue;
         };
-        let day = billed.read.from.date_naive();
+        let day = timezone_history.day_of(billed.read.from);
         if !metrics.contains(&metric) || day < from || until.is_some_and(|until| day >= until) {
             continue;
         }
         let aligned = grid.period_containing(day).is_some_and(|window| {
             billed.period.1 == window.1
                 && window.0 <= billed.period.0
-                && billed.read.until <= midnight(window.1)
+                && billed.read.until <= timezone_history.start_of(window.1)
         });
         if !aligned {
             return Ok(Some(format!(
@@ -998,7 +1067,7 @@ pub async fn peer_customers(
     conn: &mut PgConn,
     customers: &[(TenantId, CustomerId)],
 ) -> StoreResult<Vec<(TenantId, CustomerId)>> {
-    let today = common_clock::now().date_naive();
+    let now = common_clock::now();
     let mut by_tenant: std::collections::HashMap<TenantId, Vec<CustomerId>> =
         std::collections::HashMap::new();
     for (tenant_id, customer_id) in customers {
@@ -1008,8 +1077,7 @@ pub async fn peer_customers(
     for (tenant_id, customer_ids) in by_tenant {
         peers.extend(
             db(
-                VolumeAgreementMemberRow::peer_customers(conn, tenant_id, &customer_ids, today)
-                    .await,
+                VolumeAgreementMemberRow::peer_customers(conn, tenant_id, &customer_ids, now).await,
             )?
             .into_iter()
             .map(|customer_id| (tenant_id, customer_id)),
@@ -1022,20 +1090,20 @@ pub async fn peer_customers(
 /// from the open period on, or reads a customer's usage another member reads (ADR-0021 §2, §3).
 pub async fn recheck_memberships_tx(
     conn: &mut PgConn,
+    timezone_history: &TimezoneHistory,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
 ) -> StoreResult<()> {
-    if load_memberships(conn, tenant_id, subscription_id)
-        .await?
-        .is_none()
+    if db(VolumeAgreementMemberRow::memberships_of(conn, tenant_id, subscription_id).await)?
+        .is_empty()
     {
         return Ok(());
     }
     db(VolumeAgreementMemberRow::lock_tenant_memberships(conn, tenant_id).await)?;
-    let Some(pool) = load_memberships(conn, tenant_id, subscription_id).await? else {
+    let today = timezone_history.day_of(common_clock::now());
+    let Some(pool) = load_memberships(conn, tenant_id, subscription_id, today).await? else {
         return Ok(());
     };
-    let today = common_clock::now().date_naive();
     let mut loaded = None;
     for membership in &pool.memberships {
         let Some(grid) = agreement_grid(&membership.agreement) else {

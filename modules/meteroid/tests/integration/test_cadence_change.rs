@@ -23,6 +23,7 @@ use crate::data::ids::*;
 use crate::data::plans::{PlanSeed, SeedComp};
 use crate::harness::{TestEnv, subscription, test_env_with_seed_and_usage};
 use crate::meteroid_it::container::SeedLevel;
+use common_domain::timezone::{UtcDay, UtcDayOf};
 
 pub(crate) fn day(y: i32, m: u32, d: u32) -> NaiveDate {
     NaiveDate::from_ymd_opt(y, m, d).unwrap()
@@ -43,8 +44,8 @@ pub(crate) fn set_usage(
     units: i64,
 ) {
     let (start, end) = (
-        from.and_time(chrono::NaiveTime::MIN),
-        to.and_time(chrono::NaiveTime::MIN),
+        from.utc_and_time(chrono::NaiveTime::MIN),
+        to.utc_and_time(chrono::NaiveTime::MIN),
     );
     usage.set_usage(
         MockUsageDataParams {
@@ -718,7 +719,7 @@ async fn a_cancellation_on_an_earlier_release_grid_settles_from_its_renewal() {
     let sub_id = on_an_earlier_release_grid(&env, false).await;
 
     // The cancellation is requested on the day it ends from.
-    env.set_now(day(2024, 4, 15).and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(day(2024, 4, 15).utc_and_hms_opt(9, 0, 0).unwrap().and_utc());
     cancel(
         &env,
         sub_id,
@@ -742,9 +743,9 @@ async fn a_cancellation_at_the_end_of_an_earlier_release_period_settles_its_quar
     let sub_id = on_an_earlier_release_grid(&env, false).await;
 
     // The cancellation is requested inside the period it ends.
-    env.set_now(day(2024, 5, 15).and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(day(2024, 5, 15).utc_and_hms_opt(9, 0, 0).unwrap().and_utc());
     cancel(&env, sub_id, CancellationEffectiveAt::EndOfBillingPeriod).await;
-    env.set_now(day(2024, 6, 1).and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(day(2024, 6, 1).utc_and_hms_opt(9, 0, 0).unwrap().and_utc());
     env.process_cycles().await;
     assert_eq!(
         billed(&invoice_of(&env, sub_id, day(2024, 6, 1)).await),
@@ -766,7 +767,7 @@ async fn a_cancellation_at_the_period_end_behind_a_held_renewal_ends_the_period_
     use meteroid_domain::enums::InvoiceType;
     use meteroid_store::repositories::subscriptions::CancellationEffectiveAt;
     let (env, usage) = usage_env().await;
-    let at = |m: u32, d: u32| day(2024, m, d).and_hms_opt(9, 0, 0).unwrap().and_utc();
+    let at = |m: u32, d: u32| day(2024, m, d).utc_and_hms_opt(9, 0, 0).unwrap().and_utc();
     env.set_now(at(1, 1));
     set_usage(&usage, day(2024, 1, 1), day(2024, 2, 1), 1_000);
     set_usage(&usage, day(2024, 2, 1), day(2024, 3, 1), 400);
@@ -785,7 +786,7 @@ async fn a_cancellation_at_the_period_end_behind_a_held_renewal_ends_the_period_
         .expect("the endings");
     assert_eq!(
         endings.iter().map(|ending| ending.at).collect::<Vec<_>>(),
-        vec![day(2024, 3, 1).and_time(chrono::NaiveTime::MIN)]
+        vec![day(2024, 3, 1).utc_and_time(chrono::NaiveTime::MIN)]
     );
     assert_ne!(
         env.get_subscription(sub_id).await.status,
@@ -862,7 +863,7 @@ async fn a_draft_of_an_earlier_release_cancelled_before_it_is_issued_bills_each_
     .await;
 
     // The cancellation is requested on the day it ends from.
-    env.set_now(day(2024, 3, 10).and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(day(2024, 3, 10).utc_and_hms_opt(9, 0, 0).unwrap().and_utc());
     cancel(
         &env,
         sub_id,
@@ -902,7 +903,12 @@ async fn an_earlier_release_grid_with_an_empty_renewal_is_kept_through_a_cancell
     use meteroid_store::repositories::subscriptions::CancellationEffectiveAt;
     let (env, usage) = usage_env().await;
     // The cancellation is requested on the day it ends from.
-    env.set_now(day(2024, 10, 25).and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(
+        day(2024, 10, 25)
+            .utc_and_hms_opt(9, 0, 0)
+            .unwrap()
+            .and_utc(),
+    );
     set_usage(&usage, day(2024, 1, 1), day(2024, 2, 1), 1_000);
     set_usage(&usage, day(2024, 3, 1), day(2024, 6, 1), 2_500);
     set_usage(&usage, day(2024, 6, 1), day(2024, 9, 1), 2_000);
@@ -1388,7 +1394,7 @@ async fn a_repair_bills_each_skipped_month_with_its_own_capacity_and_seats() {
             .await
             .expect("the seats' unit");
         for (on, seats) in [(day(2024, 5, 1), 3), (day(2024, 6, 1), 5)] {
-            let at = on.and_time(chrono::NaiveTime::MIN);
+            let at = on.utc_and_time(chrono::NaiveTime::MIN);
             diesel::sql_query(
                 "INSERT INTO slot_transaction (id, subscription_id, delta, prev_active_slots, \
                  effective_at, transaction_at, unit, status, managed_quantity_id) \
@@ -1716,12 +1722,12 @@ async fn an_immediate_change_from_annual_to_monthly_renews_monthly_on_the_clock(
     let (env, usage) = usage_env().await;
     let annual = arrears_plan(&env, "Annual", DieselBillingPeriodEnum::Annual, dec!(366)).await;
     let monthly = arrears_plan(&env, "Monthly", DieselBillingPeriodEnum::Monthly, dec!(31)).await;
-    env.set_now(day(2024, 1, 1).and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(day(2024, 1, 1).utc_and_hms_opt(9, 0, 0).unwrap().and_utc());
     let sub_id = start(&env, annual, day(2024, 1, 1)).await;
     set_usage(&usage, day(2024, 1, 1), day(2024, 3, 15), 740);
     set_usage(&usage, day(2024, 3, 15), day(2024, 4, 1), 170);
     set_usage(&usage, day(2024, 4, 1), day(2024, 5, 1), 300);
-    env.set_now(day(2024, 3, 15).and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(day(2024, 3, 15).utc_and_hms_opt(9, 0, 0).unwrap().and_utc());
     change_now(&env, sub_id, monthly, day(2024, 3, 15)).await;
     assert_eq!(
         period(&env, sub_id).await,
@@ -2245,7 +2251,7 @@ async fn an_amendment_at_the_period_end_to_a_month_bills_it_and_gives_the_year_b
     use meteroid_domain::subscription_changes::PlanChangeMode;
 
     let (env, _) = usage_env().await;
-    let at = |m: u32, d: u32, h: u32| day(2025, m, d).and_hms_opt(h, 0, 0).unwrap().and_utc();
+    let at = |m: u32, d: u32, h: u32| day(2025, m, d).utc_and_hms_opt(h, 0, 0).unwrap().and_utc();
     env.set_now(at(1, 13, 9));
     let yearly = fee_plan(&env, "Yearly", DieselBillingPeriodEnum::Annual, dec!(9.99)).await;
     let monthly = PlanVersionId::new();
@@ -2368,7 +2374,7 @@ async fn a_cancellation_at_a_monthly_end_gives_back_the_rest_of_a_year_billed_in
 
     let (env, _) = usage_env().await;
     // The cancellation is requested in the period it ends.
-    env.set_now(day(2025, 1, 2).and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(day(2025, 1, 2).utc_and_hms_opt(9, 0, 0).unwrap().and_utc());
     let yearly = yearly_with_an_arrears_fee(&env).await;
     let sub_id = start(&env, yearly, day(2025, 1, 1)).await;
     let fee = env
@@ -2414,7 +2420,7 @@ async fn a_cancellation_at_a_monthly_end_gives_back_the_rest_of_a_year_billed_in
         .expect("the amendment");
     assert_eq!(period(&env, sub_id).await.1, Some(day(2025, 2, 1)));
     cancel(&env, sub_id, CancellationEffectiveAt::EndOfBillingPeriod).await;
-    env.set_now(day(2025, 2, 1).and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(day(2025, 2, 1).utc_and_hms_opt(9, 0, 0).unwrap().and_utc());
     for _ in 0..2 {
         env.process_cycles().await;
     }
@@ -2450,7 +2456,7 @@ async fn a_change_at_a_monthly_end_gives_back_the_rest_of_a_year_billed_in_advan
 
     let (env, _) = usage_env().await;
     // The change is scheduled in the period it ends.
-    env.set_now(day(2025, 1, 2).and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(day(2025, 1, 2).utc_and_hms_opt(9, 0, 0).unwrap().and_utc());
     let yearly = yearly_with_an_arrears_fee(&env).await;
     let sub_id = start(&env, yearly, day(2025, 1, 1)).await;
     let fee = env
@@ -2503,7 +2509,7 @@ async fn a_change_at_a_monthly_end_gives_back_the_rest_of_a_year_billed_in_advan
     )
     .await;
     switch_at_period_end(&env, sub_id, monthly).await;
-    env.set_now(day(2025, 2, 1).and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(day(2025, 2, 1).utc_and_hms_opt(9, 0, 0).unwrap().and_utc());
     for _ in 0..2 {
         env.process_cycles().await;
     }
@@ -2537,7 +2543,7 @@ async fn a_change_at_a_monthly_end_gives_back_a_year_billed_on_a_draft_once_it_i
     use meteroid_store::repositories::subscriptions::SubscriptionInterfaceAuto;
 
     let (env, _) = usage_env().await;
-    env.set_now(day(2025, 1, 2).and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(day(2025, 1, 2).utc_and_hms_opt(9, 0, 0).unwrap().and_utc());
     let yearly = yearly_with_an_arrears_fee(&env).await;
     let sub_id = subscription()
         .plan_version(yearly)
@@ -2596,7 +2602,7 @@ async fn a_change_at_a_monthly_end_gives_back_a_year_billed_on_a_draft_once_it_i
     )
     .await;
     switch_at_period_end(&env, sub_id, monthly).await;
-    env.set_now(day(2025, 2, 1).and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(day(2025, 2, 1).utc_and_hms_opt(9, 0, 0).unwrap().and_utc());
     for _ in 0..2 {
         env.process_cycles().await;
     }
@@ -2976,7 +2982,7 @@ async fn an_add_on_kept_through_a_change_of_cadence_bills_its_last_year_up_to_th
 
     let (env, _) = usage_env().await;
     // The cancellation is requested in the period it ends.
-    env.set_now(day(2025, 3, 1).and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(day(2025, 3, 1).utc_and_hms_opt(9, 0, 0).unwrap().and_utc());
     let (monthly, yearly, add_on) = plans_with_a_yearly_add_on(&env).await;
     let sub_id = start(&env, yearly, day(2024, 1, 1)).await;
     switch_at_period_end(&env, sub_id, monthly).await;
@@ -2991,7 +2997,7 @@ async fn an_add_on_kept_through_a_change_of_cadence_bills_its_last_year_up_to_th
         (day(2025, 3, 1), Some(day(2026, 3, 1)))
     );
     cancel(&env, sub_id, CancellationEffectiveAt::EndOfBillingPeriod).await;
-    env.set_now(day(2026, 3, 1).and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(day(2026, 3, 1).utc_and_hms_opt(9, 0, 0).unwrap().and_utc());
     for _ in 0..2 {
         env.process_cycles().await;
     }
@@ -3019,7 +3025,7 @@ async fn an_add_on_kept_from_the_billing_start_grid_bills_its_last_year_up_to_th
 
     let (env, _) = usage_env().await;
     // The cancellation is requested in the period it ends.
-    env.set_now(day(2024, 3, 1).and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(day(2024, 3, 1).utc_and_hms_opt(9, 0, 0).unwrap().and_utc());
     let (monthly, yearly, add_on) = plans_with_a_yearly_add_on(&env).await;
     let sub_id = start(&env, monthly, day(2024, 1, 1)).await;
     env.process_cycles().await;
@@ -3027,7 +3033,7 @@ async fn an_add_on_kept_from_the_billing_start_grid_bills_its_last_year_up_to_th
     switch_at_period_end(&env, sub_id, yearly).await;
     env.process_cycles().await;
     cancel(&env, sub_id, CancellationEffectiveAt::EndOfBillingPeriod).await;
-    env.set_now(day(2025, 3, 1).and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(day(2025, 3, 1).utc_and_hms_opt(9, 0, 0).unwrap().and_utc());
     for _ in 0..2 {
         env.process_cycles().await;
     }
@@ -3127,7 +3133,7 @@ async fn an_arrears_fee_amended_then_cancelled(env: &TestEnv) -> SubscriptionId 
     };
 
     // The cancellation is requested on the day it ends from.
-    env.set_now(day(2025, 1, 21).and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(day(2025, 1, 21).utc_and_hms_opt(9, 0, 0).unwrap().and_utc());
     let monthly = arrears_plan(
         env,
         "Monthly",
@@ -3201,7 +3207,7 @@ async fn a_plan_change_settled_again_takes_back_nothing_later_changes_settled() 
     };
     let (env, usage) = usage_env().await;
     // The cancellation is requested on the day it ends from.
-    env.set_now(day(2025, 2, 21).and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(day(2025, 2, 21).utc_and_hms_opt(9, 0, 0).unwrap().and_utc());
     set_usage(&usage, day(2025, 2, 12), day(2025, 2, 21), 22);
     let a = plan(&env, "A", DieselBillingPeriodEnum::Monthly, dec!(9.99)).await;
     let b = PlanVersionId::new();
@@ -3440,7 +3446,7 @@ async fn a_voided_one_time_fee_is_owed_no_more_when_its_renewal_is_finalized() {
         .expect("the one-time fee");
     let at = |hour| {
         day(2025, 2, 15)
-            .and_hms_opt(hour, 0, 0)
+            .utc_and_hms_opt(hour, 0, 0)
             .expect("an instant")
             .and_utc()
     };
@@ -3457,7 +3463,7 @@ async fn a_voided_one_time_fee_is_owed_no_more_when_its_renewal_is_finalized() {
             TENANT_ID,
             IssueAt::At(
                 day(2025, 2, 11)
-                    .and_hms_opt(16, 0, 0)
+                    .utc_and_hms_opt(16, 0, 0)
                     .expect("an instant")
                     .and_utc(),
             ),
@@ -3575,7 +3581,7 @@ async fn a_draft_finalized_after_a_change_ending_a_one_time_fee_is_credited() {
             TENANT_ID,
             IssueAt::At(
                 day(2025, 2, 27)
-                    .and_hms_opt(9, 0, 0)
+                    .utc_and_hms_opt(9, 0, 0)
                     .expect("an instant")
                     .and_utc(),
             ),
@@ -3630,7 +3636,7 @@ async fn a_change_crediting_an_invoice_credit_partly_paid_cancels_its_debt_and_c
             TENANT_ID,
             renewal.id,
             day(2026, 1, 27)
-                .and_hms_opt(18, 0, 0)
+                .utc_and_hms_opt(18, 0, 0)
                 .expect("an instant")
                 .and_utc(),
             Some("paid".to_string()),
@@ -4186,7 +4192,7 @@ async fn a_cancellation_backdated_before_a_renewal_gives_back_the_period_after_i
     use meteroid_store::repositories::subscriptions::CancellationEffectiveAt;
 
     let (env, _) = usage_env().await;
-    let at = |m: u32, d: u32, h: u32| day(2025, m, d).and_hms_opt(h, 0, 0).unwrap().and_utc();
+    let at = |m: u32, d: u32, h: u32| day(2025, m, d).utc_and_hms_opt(h, 0, 0).unwrap().and_utc();
     env.set_now(at(1, 1, 9));
     let monthly = fee_plan(&env, "Monthly", DieselBillingPeriodEnum::Monthly, dec!(29)).await;
     let sub_id = start(&env, monthly, day(2025, 1, 1)).await;
@@ -4236,7 +4242,7 @@ async fn a_cancellation_backdated_across_a_renewal_gives_back_the_usage_after_it
     use meteroid_store::repositories::subscriptions::CancellationEffectiveAt;
 
     let (env, usage) = usage_env().await;
-    let at = |m: u32, d: u32, h: u32| day(2025, m, d).and_hms_opt(h, 0, 0).unwrap().and_utc();
+    let at = |m: u32, d: u32, h: u32| day(2025, m, d).utc_and_hms_opt(h, 0, 0).unwrap().and_utc();
     set_usage(&usage, day(2025, 1, 1), day(2025, 2, 1), 0);
     set_usage(&usage, day(2025, 2, 1), day(2025, 3, 1), 100);
     set_usage(&usage, day(2025, 2, 1), day(2025, 2, 15), 0);
@@ -4291,7 +4297,7 @@ async fn a_cancellation_backdated_before_a_whole_period_gives_back_its_usage() {
     use meteroid_store::repositories::subscriptions::CancellationEffectiveAt;
 
     let (env, usage) = usage_env().await;
-    let at = |m: u32, d: u32, h: u32| day(2025, m, d).and_hms_opt(h, 0, 0).unwrap().and_utc();
+    let at = |m: u32, d: u32, h: u32| day(2025, m, d).utc_and_hms_opt(h, 0, 0).unwrap().and_utc();
     set_usage(&usage, day(2025, 1, 1), day(2025, 2, 1), 0);
     set_usage(&usage, day(2025, 2, 1), day(2025, 3, 1), 0);
     set_usage(&usage, day(2025, 2, 1), day(2025, 2, 15), 0);
@@ -4350,7 +4356,8 @@ async fn a_cancellation_backdated_before_a_change_bills_its_usage_once_and_gives
     use meteroid_store::repositories::subscriptions::CancellationEffectiveAt;
 
     let (env, usage) = usage_env().await;
-    let at = |y: i32, m: u32, d: u32, h: u32| day(y, m, d).and_hms_opt(h, 0, 0).unwrap().and_utc();
+    let at =
+        |y: i32, m: u32, d: u32, h: u32| day(y, m, d).utc_and_hms_opt(h, 0, 0).unwrap().and_utc();
     set_usage(&usage, day(2025, 1, 27), day(2026, 1, 27), 46);
     set_usage(&usage, day(2025, 1, 27), day(2025, 8, 16), 46);
     env.set_now(at(2025, 1, 27, 9));
@@ -4420,7 +4427,8 @@ async fn a_backdated_cancellation_bills_no_usage_a_finalized_renewal_billed() {
     use meteroid_store::repositories::subscriptions::CancellationEffectiveAt;
 
     let (env, usage) = usage_env().await;
-    let at = |y: i32, m: u32, d: u32, h: u32| day(y, m, d).and_hms_opt(h, 0, 0).unwrap().and_utc();
+    let at =
+        |y: i32, m: u32, d: u32, h: u32| day(y, m, d).utc_and_hms_opt(h, 0, 0).unwrap().and_utc();
     set_usage(&usage, day(2025, 1, 27), day(2026, 1, 27), 46);
     set_usage(&usage, day(2025, 1, 27), day(2025, 8, 16), 46);
     env.set_now(at(2025, 1, 27, 9));
@@ -4471,7 +4479,7 @@ async fn a_cancellation_backdated_into_an_arrears_period_billed_gives_back_its_u
     use meteroid_store::repositories::subscriptions::CancellationEffectiveAt;
 
     let (env, _) = usage_env().await;
-    let at = |m: u32, d: u32, h: u32| day(2025, m, d).and_hms_opt(h, 0, 0).unwrap().and_utc();
+    let at = |m: u32, d: u32, h: u32| day(2025, m, d).utc_and_hms_opt(h, 0, 0).unwrap().and_utc();
     env.set_now(at(1, 7, 9));
     let monthly = arrears_plan(&env, "Monthly", DieselBillingPeriodEnum::Monthly, dec!(500)).await;
     let sub_id = start(&env, monthly, day(2025, 1, 7)).await;
@@ -4510,7 +4518,7 @@ async fn a_cancellation_backdated_into_an_arrears_draft_bills_its_days_once() {
     use meteroid_store::repositories::subscriptions::CancellationEffectiveAt;
 
     let (env, _) = usage_env().await;
-    let at = |m: u32, d: u32, h: u32| day(2025, m, d).and_hms_opt(h, 0, 0).unwrap().and_utc();
+    let at = |m: u32, d: u32, h: u32| day(2025, m, d).utc_and_hms_opt(h, 0, 0).unwrap().and_utc();
     env.set_now(at(1, 7, 9));
     let monthly = arrears_plan(&env, "Monthly", DieselBillingPeriodEnum::Monthly, dec!(500)).await;
     let sub_id = subscription()
@@ -4574,7 +4582,7 @@ async fn a_cancellation_backdated_to_the_period_end_bills_its_arrears_fee_on_the
     use meteroid_store::repositories::subscriptions::CancellationEffectiveAt;
 
     let (env, usage) = usage_env().await;
-    let at = |m: u32, d: u32, h: u32| day(2025, m, d).and_hms_opt(h, 0, 0).unwrap().and_utc();
+    let at = |m: u32, d: u32, h: u32| day(2025, m, d).utc_and_hms_opt(h, 0, 0).unwrap().and_utc();
     set_usage(&usage, day(2025, 1, 7), day(2025, 2, 7), 100);
     env.set_now(at(1, 7, 9));
     let monthly = arrears_plan(&env, "Monthly", DieselBillingPeriodEnum::Monthly, dec!(500)).await;
@@ -4615,7 +4623,7 @@ async fn a_cancellation_backdated_to_the_period_end_moves_its_renewal_draft_to_t
     use meteroid_store::repositories::subscriptions::CancellationEffectiveAt;
 
     let (env, usage) = usage_env().await;
-    let at = |m: u32, d: u32, h: u32| day(2025, m, d).and_hms_opt(h, 0, 0).unwrap().and_utc();
+    let at = |m: u32, d: u32, h: u32| day(2025, m, d).utc_and_hms_opt(h, 0, 0).unwrap().and_utc();
     set_usage(&usage, day(2025, 1, 7), day(2025, 2, 7), 100);
     env.set_now(at(1, 7, 9));
     let monthly = arrears_plan(&env, "Monthly", DieselBillingPeriodEnum::Monthly, dec!(500)).await;
@@ -5302,7 +5310,7 @@ async fn an_amendment_for_the_period_end_a_removal_moved_waits_for_the_renewal()
     use meteroid_domain::subscription_changes::PlanChangeMode;
 
     let (env, _) = usage_env().await;
-    let at = |y: i32, m: u32, d: u32| day(y, m, d).and_hms_opt(9, 0, 0).unwrap().and_utc();
+    let at = |y: i32, m: u32, d: u32| day(y, m, d).utc_and_hms_opt(9, 0, 0).unwrap().and_utc();
     let amendment =
         |component_changes: ComponentChanges, apply_mode: PlanChangeMode| SubscriptionAmendment {
             apply_mode,
@@ -5388,7 +5396,7 @@ async fn an_amendment_for_the_period_end_a_removal_moved_waits_for_the_renewal()
         )
         .await
         .expect("the amendment at the period end");
-    assert_eq!(event.scheduled_time.date(), day(2025, 2, 1));
+    assert_eq!(event.scheduled_time.utc_day(), day(2025, 2, 1));
 
     env.set_now(at(2025, 1, 10));
     let support = open(env.get_subscription_components(sub_id).await, "Support");
@@ -5423,7 +5431,7 @@ async fn an_amendment_for_the_period_end_a_removal_moved_waits_for_the_renewal()
     assert_eq!(
         pending
             .iter()
-            .map(|change| (change.id, change.effective_at.date()))
+            .map(|change| (change.id, change.effective_at.utc_day()))
             .collect::<Vec<_>>(),
         vec![(event.id, day(2026, 1, 1))]
     );
@@ -5465,7 +5473,7 @@ async fn on_plan_since_october(
     from: PlanVersionId,
     today: NaiveDate,
 ) -> SubscriptionId {
-    env.set_now(today.and_hms_opt(10, 0, 0).unwrap().and_utc());
+    env.set_now(today.utc_and_hms_opt(10, 0, 0).unwrap().and_utc());
     let sub_id = start(env, from, day(2026, 10, 1)).await;
     for _ in 0..12 {
         if period(env, sub_id).await.1.is_some_and(|end| end > today) {

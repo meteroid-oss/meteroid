@@ -11,6 +11,7 @@ use meteroid_store::services::sandbox_replay::SandboxReplayInterface;
 use rust_decimal_macros::dec;
 
 use super::kit::{Halyard, LITE, M, Tax, at, at_time, day, expiring, grant, money, summary};
+use common_domain::timezone::{UtcDay, UtcDayOf};
 
 #[tokio::test]
 async fn s08_free_trial_then_paid_with_a_promo_code_at_signup() {
@@ -100,10 +101,17 @@ async fn s08_free_trial_then_paid_with_a_promo_code_at_signup() {
     // Minted when the subscription was created (not in business time, see above), so its 25
     // days run from then: the Sep 26 lapse is in FOLLOWUPS "Scenario tests".
     let promo = grant(&grants, "COUPON", "PROMOTIONAL", 10_000);
+    let term_end = promo.effective_at + chrono::Duration::days(25);
+    let lapses_at = term_end
+        .utc_day()
+        .succ_opt()
+        .expect("in range")
+        .utc_and_time(chrono::NaiveTime::MIN)
+        .and_utc();
     assert_eq!(
         (promo.subscription_id, promo.expires_at),
-        (None, Some(promo.effective_at + chrono::Duration::days(25))),
-        "customer-wide, the grant instant + 25 days (OQ20)"
+        (None, Some(lapses_at)),
+        "customer-wide, the grant instant + 25 days rounded up to midnight (OQ20)"
     );
     h.check().await;
 

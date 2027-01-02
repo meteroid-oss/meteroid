@@ -266,16 +266,17 @@ pub struct PaymentReminderSequencePatch {
 
 // ---- per-invoice state --------------------------------------------------------------------
 
-/// Local send hour in the entity's zone; execution is gated to `[hour, hour + 6h)`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// The send hour in the customer's timezone of each day; execution is gated to
+/// `[hour, hour + 6h)`.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SendWindow {
-    pub tz: chrono_tz::Tz,
+    pub timezone_history: common_domain::timezone_history::TimezoneHistory,
     pub hour: u8,
 }
 
 impl std::fmt::Display for SendWindow {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{:02}:00 {}", self.hour, self.tz.name())
+        write!(f, "{:02}:00 {}", self.hour, self.timezone_history)
     }
 }
 
@@ -462,7 +463,11 @@ mod tests {
     #[test]
     fn send_window_displays_hour_and_zone() {
         let w = SendWindow {
-            tz: chrono_tz::Europe::Paris,
+            timezone_history: common_domain::timezone_history::TimezoneHistory::from(
+                "Europe/Paris"
+                    .parse::<common_domain::timezone::Timezone>()
+                    .unwrap(),
+            ),
             hour: 9,
         };
         assert_eq!(w.to_string(), "09:00 Europe/Paris");

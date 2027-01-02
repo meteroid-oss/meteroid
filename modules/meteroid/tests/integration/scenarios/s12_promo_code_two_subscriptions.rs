@@ -88,7 +88,7 @@ async fn s12_a_promo_code_redeemed_with_two_subscriptions() {
     assert_eq!(
         (redeemed.amount_minor, redeemed.expires_at),
         (10_000, Some(at(10, 7))),
-        "the grant instant + 25 days (OQ20)"
+        "the grant instant + 25 days, at midnight already (OQ20)"
     );
     let applied: AppliedOn =
         diesel::sql_query("SELECT subscription_id FROM applied_coupon WHERE coupon_id = $1")

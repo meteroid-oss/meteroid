@@ -1,4 +1,4 @@
-use chrono::NaiveDateTime;
+use chrono::{NaiveDate, NaiveDateTime};
 
 use crate::enums::{CreditNoteOriginEnum, CreditNoteStatus, CreditTypeEnum, EInvoicingStatusEnum};
 use common_domain::ids::{
@@ -55,6 +55,8 @@ pub struct CreditNoteRow {
     /// The transaction that last wrote the row, trigger-set; the analytics projector's keyset.
     pub store_xid: Option<i64>,
     pub origin: CreditNoteOriginEnum,
+    /// The customer's day it was finalized on; set with `finalized_at`.
+    pub issue_date: Option<NaiveDate>,
 }
 
 #[derive(Insertable, Debug)]

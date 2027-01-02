@@ -19,6 +19,7 @@ import { startLabel } from '@/features/quotes/editor/quoteLabels'
 import { documentOfferChips } from '@/features/quotes/quoteTerms'
 import { quoteTrialLabel } from '@/features/quotes/quoteTrial'
 import { env } from '@/lib/env'
+import { customerDay } from '@/lib/utils/customerDay'
 import { formatCurrency } from '@/lib/utils/numbers'
 import { Customer } from '@/rpc/api/customers/v1/models_pb'
 import { InvoicingEntity, InvoicingEntityPublic } from '@/rpc/api/invoicingentities/v1/models_pb'
@@ -38,7 +39,7 @@ import {
   QuoteTrialEndAction,
   QuoteVolumeAgreement,
 } from '@/rpc/api/quotes/v1/models_pb'
-import { parseAndFormatDate } from '@/utils/date'
+import { formatDateOnly, parseAndFormatDate } from '@/utils/date'
 
 export interface QuoteViewProps {
   quote: {
@@ -129,7 +130,8 @@ export const QuoteView: FC<QuoteViewProps> = ({
         </p>
         {q?.expiresAt && (
           <p className="mt-1 text-sm text-muted-foreground">
-            Expires: <span className="text-foreground">{parseAndFormatDate(q.expiresAt)}</span>
+            Expires:{' '}
+            <span className="text-foreground">{formatDateOnly(customerDay(q.expiresAt))}</span>
           </p>
         )}
         {q?.purchaseOrder && (

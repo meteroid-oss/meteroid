@@ -7,6 +7,7 @@ pub mod writer;
 use crate::config::ArchiveConfig;
 use bytes::Bytes;
 use chrono::{DateTime, NaiveDate, Utc};
+use common_domain::timezone::Timezone;
 use flate2::Compression;
 use flate2::read::GzDecoder;
 use flate2::write::GzEncoder;
@@ -116,9 +117,8 @@ impl Archive {
     /// under a new cluster id.
     fn object_path(&self, topic: &str, cluster: &str, records: &[ArchivedRecord]) -> Path {
         let (first, last) = (&records[0], &records[records.len() - 1]);
-        let day = DateTime::<Utc>::from_timestamp_millis(first.timestamp)
-            .unwrap_or_default()
-            .date_naive();
+        let day = Timezone::UTC
+            .day_of(DateTime::<Utc>::from_timestamp_millis(first.timestamp).unwrap_or_default());
         self.day_prefix(topic, day)
             .join(format!("cluster={cluster}"))
             .join(format!("partition={}", first.partition))
@@ -204,6 +204,7 @@ fn parse_object_name(path: &Path) -> Option<ObjectName> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use common_domain::timezone::UtcDay;
 
     pub(super) fn record(partition: i32, offset: i64, timestamp: i64) -> ArchivedRecord {
         ArchivedRecord {
@@ -226,7 +227,7 @@ mod tests {
         let archive = Archive::in_memory();
         let at = NaiveDate::from_ymd_opt(2026, 11, 25)
             .unwrap()
-            .and_hms_milli_opt(23, 59, 59, 999)
+            .utc_and_hms_milli_opt(23, 59, 59, 999)
             .unwrap()
             .and_utc()
             .timestamp_millis();

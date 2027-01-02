@@ -30,7 +30,7 @@ import type { Invoice } from '@/rpc/api/invoices/v1/models_pb'
 
 const PAGE_SIZE = 6
 
-const AfterCredit = ({ invoice, now }: { invoice: Invoice; now: Date }) => {
+const AfterCredit = ({ invoice }: { invoice: Invoice }) => {
   const money = (minor: bigint) => formatCurrency(minor, invoice.currency)
   const after = invoiceAfterCredit(invoice)
   switch (after.kind) {
@@ -41,7 +41,7 @@ const AfterCredit = ({ invoice, now }: { invoice: Invoice; now: Date }) => {
     case 'settled':
       return <>{money(after.amount)}</>
     case 'due': {
-      const late = ['overdue', 'failed'].includes(invoiceRowState(invoice, now).kind)
+      const late = ['overdue', 'failed'].includes(invoiceRowState(invoice).kind)
       return <span className={late ? 'text-warning' : undefined}>{money(after.amount)} due</span>
     }
   }
@@ -64,7 +64,6 @@ export const SubscriptionInvoicesTable = ({
   billsNothing?: boolean
 }) => {
   const basePath = useBasePath()
-  const [now] = useState(() => new Date())
   const [limit, setLimit] = useState(PAGE_SIZE)
   const query = useQuery(listInvoices, {
     subscriptionId: subscriptionLocalId,
@@ -185,10 +184,10 @@ export const SubscriptionInvoicesTable = ({
                       </TableCell>
                     )}
                     <TableCell className="text-right tabular-nums">
-                      <AfterCredit invoice={invoice} now={now} />
+                      <AfterCredit invoice={invoice} />
                     </TableCell>
                     <TableCell>
-                      <InvoiceStateBadge invoice={invoice} now={now} />
+                      <InvoiceStateBadge invoice={invoice} />
                     </TableCell>
                   </TableRow>
                 )

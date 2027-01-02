@@ -3,16 +3,18 @@
 use crate::data::ids::{
     CUST_COMODO_ID, CUST_SPOTIFY_ID, CUST_UBER_ID, PRODUCT_FAMILY_ID, TENANT_ID,
 };
+use crate::test_timezone::{moving, zone};
 use crate::{helpers, metering_it, meteroid_it};
 use backon::Retryable;
 use chrono::{Duration, NaiveDateTime, NaiveTime, Utc};
 use common_domain::actor::Actor;
 use common_domain::ids::CustomerId;
+use common_domain::timezone::{UtcDay, UtcDayOf};
 use metering_grpc::meteroid::metering::v1::{Event, IngestRequest, event};
 use meteroid::clients::usage::MeteringUsageClient;
-use meteroid_domain::BillableMetricNew;
 use meteroid_domain::billable_metrics::{MetricFilter, MetricFilterOp, MetricFilters};
 use meteroid_domain::enums::BillingMetricAggregateEnum;
+use meteroid_domain::{BillableMetricNew, TimezoneChangeRequest};
 use meteroid_grpc::meteroid::api::billablemetrics::v1 as metrics;
 use meteroid_grpc::meteroid::api::eventinsights::v1 as grpc;
 use meteroid_grpc::meteroid::api::eventinsights::v1::query_metric_usage_request::{
@@ -126,7 +128,7 @@ async fn test_event_insights_read_usage_like_billing() {
         "testslug",
     );
 
-    let day0 = (Utc::now().date_naive() - Duration::days(6)).and_time(NaiveTime::MIN);
+    let day0 = (Utc::now().utc_day() - Duration::days(6)).utc_and_time(NaiveTime::MIN);
     let at = |days: i64, hours: i64| day0 + Duration::days(days) + Duration::hours(hours);
     let range_end = at(3, 0);
     let failures = ingest_clients
@@ -191,8 +193,8 @@ async fn test_event_insights_read_usage_like_billing() {
     )
     .await
     .expect("the events reach the store");
-    assert_eq!(total[0].window_start, day0.date().to_string());
-    assert_eq!(total[0].window_end, range_end.date().to_string());
+    assert_eq!(total[0].window_start, day0.utc_day().to_string());
+    assert_eq!(total[0].window_end, range_end.utc_day().to_string());
     assert!(!total[0].other);
 
     let daily = query(
@@ -206,9 +208,9 @@ async fn test_event_insights_read_usage_like_billing() {
     assert_eq!(
         values(&daily, |p| p.window_start.clone()),
         HashMap::from([
-            (at(0, 0).date().to_string(), 1.5),
-            (at(1, 0).date().to_string(), 2.1),
-            (at(2, 0).date().to_string(), 0.7),
+            (at(0, 0).utc_day().to_string(), 1.5),
+            (at(1, 0).utc_day().to_string(), 2.1),
+            (at(2, 0).utc_day().to_string(), 0.7),
         ]),
         "per thousand tokens, unrounded, without the US event"
     );
@@ -315,8 +317,8 @@ async fn test_event_insights_read_usage_like_billing() {
         .clone()
         .get_customer_usage(Request::new(grpc::GetCustomerUsageRequest {
             customer_id: CUST_SPOTIFY_ID.as_proto(),
-            from: day0.date().to_string(),
-            to: at(2, 0).date().to_string(),
+            from: day0.utc_day().to_string(),
+            to: at(2, 0).utc_day().to_string(),
         }))
         .await
         .unwrap()
@@ -331,8 +333,71 @@ async fn test_event_insights_read_usage_like_billing() {
     assert_eq!(
         values(&ours.trend, |p| p.window_start.clone()),
         HashMap::from([
-            (at(0, 0).date().to_string(), 1.0),
-            (at(1, 0).date().to_string(), 2.0),
+            (at(0, 0).utc_day().to_string(), 1.0),
+            (at(1, 0).utc_day().to_string(), 2.0),
+        ])
+    );
+
+    // In New York, Uber's 03:00 UTC events fall on the evening before, its noon one on the day.
+    meteroid
+        .store
+        .patch_customer(
+            Actor::System,
+            TENANT_ID,
+            moving(
+                CUST_UBER_ID,
+                Some(TimezoneChangeRequest {
+                    timezone: zone("America/New_York"),
+                    effective_on: None,
+                }),
+            ),
+        )
+        .await
+        .expect("not billed yet");
+    let failures = ingest_clients
+        .events
+        .ingest(Request::new(IngestRequest {
+            events: vec![event_at(8, CUST_UBER_ID, at(1, 12), "eu", "400")],
+            allow_backfilling: true,
+        }))
+        .await
+        .expect("Could not ingest events")
+        .into_inner()
+        .failures;
+    assert!(failures.is_empty());
+    let trend = (|| async {
+        let usage = clients
+            .event_insights
+            .clone()
+            .get_customer_usage(Request::new(grpc::GetCustomerUsageRequest {
+                customer_id: CUST_UBER_ID.as_proto(),
+                from: at(-1, 0).utc_day().to_string(),
+                to: at(2, 0).utc_day().to_string(),
+            }))
+            .await
+            .map_err(|status| anyhow::anyhow!("{status:?}"))?
+            .into_inner();
+        match usage
+            .metrics
+            .into_iter()
+            .find(|m| m.metric_id == metric.id.as_proto())
+        {
+            Some(ours) if ours.total == 1.6 => Ok(ours.trend),
+            other => Err(anyhow::anyhow!("not every event is in yet: {other:?}")),
+        }
+    })
+    .retry(
+        backon::ConstantBuilder::default()
+            .with_delay(std::time::Duration::from_millis(200))
+            .with_max_times(100),
+    )
+    .await
+    .expect("the noon event reaches the store");
+    assert_eq!(
+        values(&trend, |p| p.window_start.clone()),
+        HashMap::from([
+            (at(-1, 0).utc_day().to_string(), 0.5),
+            (at(1, 0).utc_day().to_string(), 1.1),
         ])
     );
 }

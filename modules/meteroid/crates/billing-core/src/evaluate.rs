@@ -12,7 +12,7 @@ use rust_decimal::Decimal;
 use crate::charge::{ChargeKey, ChargeKind, Denomination, Fee};
 use crate::facts::{
     Billing, DatedFact, Ending, EndingKind, FactKind, FactRef, Facts, FeeFact, MinimumScope,
-    SeatStep, midnight,
+    SeatStep,
 };
 use crate::issued::IssuedLine;
 use crate::pricer::{
@@ -263,12 +263,7 @@ pub fn renewal_on_or_after<F>(
 /// Whether a period of a fee billed every `months` months starts on `day`, on the grid of the
 /// plan window in force then (R-084): a timeline change repricing it there needs no adjustment.
 pub fn starts_fee_period<F>(facts: &Facts<F>, day: NaiveDate, months: u32) -> bool {
-    let run = Run::new(
-        facts,
-        day.and_time(chrono::NaiveTime::MIN).and_utc(),
-        None,
-        &Unpriced,
-    );
+    let run = Run::new(facts, facts.timezone_history.start_of(day), None, &Unpriced);
     if run.spans.is_empty() {
         return false;
     }
@@ -376,7 +371,7 @@ impl<'a, F, P: Pricer<F>> Run<'a, F, P> {
         usage: Option<&'a UsageReads>,
         pricer: &'a P,
     ) -> Self {
-        let today = now.date_naive();
+        let today = facts.timezone_history.day_of(now);
         let settled = facts.settled_by(now);
         // A cancellation before the start settled bills nothing (R-013); one still to come
         // leaves the checkout's invoice to bill.
@@ -789,7 +784,7 @@ impl<'a, F, P: Pricer<F>> Run<'a, F, P> {
         let (Some(ending), Some(end)) = (self.ending, self.end) else {
             return DocumentSlot::Adjustment { on: self.today };
         };
-        let after_its_invoice = ending.at > midnight(end)
+        let after_its_invoice = ending.at > self.facts.timezone_history.start_of(end)
             || (ending.kind == EndingKind::Cancel && self.facts.ending_day_invoiced);
         if self.backdated() || (self.is_boundary(end) && after_its_invoice) {
             DocumentSlot::Final
@@ -823,7 +818,7 @@ impl<'a, F, P: Pricer<F>> Run<'a, F, P> {
         if cut {
             return self.ending_slot();
         }
-        let on = due.date_naive();
+        let on = self.facts.timezone_history.day_of(due);
         if self.is_boundary(on) {
             return DocumentSlot::Recurring { period_start: on };
         }
@@ -1175,7 +1170,7 @@ impl<'a, F, P: Pricer<F>> Run<'a, F, P> {
         let cut = self.cut_by_ending(window);
         match (cut, self.ending) {
             (true, Some(ending)) => (ending.at, true),
-            _ => (midnight(window.until), false),
+            _ => (self.facts.timezone_history.start_of(window.until), false),
         }
     }
 
@@ -1204,7 +1199,7 @@ impl<'a, F, P: Pricer<F>> Run<'a, F, P> {
         }
         let (due, cut) = match billing {
             Billing::Arrears => self.due_at_end(&window),
-            _ => (midnight(window.from), false),
+            _ => (self.facts.timezone_history.start_of(window.from), false),
         };
         if due > self.now {
             out.wakes.push(due);
@@ -1368,7 +1363,7 @@ impl<'a, F, P: Pricer<F>> Run<'a, F, P> {
                         {
                             continue;
                         }
-                        let due = midnight(*from);
+                        let due = self.facts.timezone_history.start_of(*from);
                         if due > self.now {
                             out.wakes.push(due);
                             continue;
@@ -1531,7 +1526,7 @@ impl<'a, F, P: Pricer<F>> Run<'a, F, P> {
             out.settled.push((lineage.clone(), window.period));
             return Ok(());
         }
-        let due = midnight(window.from);
+        let due = self.facts.timezone_history.start_of(window.from);
         if due > self.now {
             out.wakes.push(due);
             return Ok(());
@@ -1661,7 +1656,7 @@ impl<'a, F, P: Pricer<F>> Run<'a, F, P> {
         [row.usage_from, self.facts.start.usage_from]
             .into_iter()
             .flatten()
-            .fold(midnight(day), DateTime::max)
+            .fold(self.facts.timezone_history.start_of(day), DateTime::max)
     }
 
     /// The usage windows of `billed`: one per row billing in it, ending at the ending's instant
@@ -1700,7 +1695,7 @@ impl<'a, F, P: Pricer<F>> Run<'a, F, P> {
             let to_instant = cut && until == window.until && in_force_then;
             let read_until = match (to_instant, self.ending) {
                 (true, Some(ending)) => ending.at,
-                _ => midnight(until),
+                _ => self.facts.timezone_history.start_of(until),
             };
             let read_from = self.read_from(interval.row, from);
             pieces.push(UsagePiece {
@@ -1797,7 +1792,7 @@ impl<'a, F, P: Pricer<F>> Run<'a, F, P> {
         else {
             return;
         };
-        if ending.at <= midnight(end) || end < start {
+        if ending.at <= self.facts.timezone_history.start_of(end) || end < start {
             return;
         }
         let Some(row) = self.facts.fee_on(lineage, end) else {
@@ -1990,7 +1985,7 @@ impl<'a, F, P: Pricer<F>> Run<'a, F, P> {
                 EndingKind::Cancel => Status::Cancelled,
                 EndingKind::Complete => Status::Completed,
             }
-        } else if self.now < midnight(facts.start.date) {
+        } else if self.now < self.facts.timezone_history.start_of(facts.start.date) {
             Status::Pending
         } else if let Some(trial) = trial {
             if trial.free || settled {
@@ -2012,7 +2007,9 @@ impl<'a, F, P: Pricer<F>> Run<'a, F, P> {
             Status::Cancelled | Status::Completed => self.end.map(|end| (end, None)),
             // Paid before its start date, the period is the one paid for: its free trial, or its
             // first period, which a cancellation before the start gives back.
-            Status::Pending if settled && self.now < midnight(facts.start.date) => {
+            Status::Pending
+                if settled && self.now < self.facts.timezone_history.start_of(facts.start.date) =>
+            {
                 match facts.trial.filter(|trial| trial.free) {
                     Some(trial) => Some((trial.from, Some(trial.until))),
                     None => self
@@ -2022,7 +2019,10 @@ impl<'a, F, P: Pricer<F>> Run<'a, F, P> {
                 }
             }
             // Started and still to settle, the first period is open-ended, as stored until then.
-            Status::Pending if !settled && self.now >= midnight(facts.start.date) => {
+            Status::Pending
+                if !settled
+                    && self.now >= self.facts.timezone_history.start_of(facts.start.date) =>
+            {
                 self.billing_start.map(|start| (start, None))
             }
             Status::Trialing if self.billing_start.is_none_or(|start| today < start) => {
@@ -2088,21 +2088,30 @@ impl<'a, F, P: Pricer<F>> Run<'a, F, P> {
         let boundary = self
             .boundaries
             .iter()
-            .map(|b| midnight(*b))
+            .map(|b| self.facts.timezone_history.start_of(*b))
             .find(|at| *at > self.now);
         wakes
             .iter()
             .copied()
             .chain(boundary)
-            .chain(facts.trial.map(|trial| midnight(trial.until)))
+            .chain(
+                facts
+                    .trial
+                    .map(|trial| self.facts.timezone_history.start_of(trial.until)),
+            )
             .chain(self.ending.map(|ending| ending.at))
-            .chain(std::iter::once(midnight(facts.start.date)))
-            .chain(self.billing_start.map(midnight))
+            .chain(std::iter::once(
+                self.facts.timezone_history.start_of(facts.start.date),
+            ))
+            .chain(
+                self.billing_start
+                    .map(|day| self.facts.timezone_history.start_of(day)),
+            )
             .chain(
                 facts
                     .plan_windows
                     .iter()
-                    .map(|window| midnight(window.from)),
+                    .map(|window| self.facts.timezone_history.start_of(window.from)),
             )
             .filter(|at| *at > self.now)
             .min()

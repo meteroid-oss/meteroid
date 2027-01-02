@@ -111,9 +111,9 @@ impl Services {
             .store
             .transaction_with(conn, |conn| {
                 async move {
-                    let now = recorded_at.naive_utc();
                     // The customer first: the draft is one of its rows (lock order).
                     let lock = CustomerRow::lock(conn, req.tenant_id, req.customer_id).await?;
+                    let recorded_on = lock.timezone_history().day_of(recorded_at);
                     diesel_models::query::credit_inputs::bump_customer(conn, &lock).await?;
 
                     let customer: Customer =
@@ -133,13 +133,13 @@ impl Services {
                         Some(sale) => sale.line(
                             CreditPurchaseLineName::Purchase.stored_name(),
                             req.amount_minor,
-                            now.date(),
+                            recorded_on,
                             req.expires_in_months,
                         )?,
                         None => credit_purchase_line(
                             req.amount_minor,
                             precision,
-                            now.date(),
+                            recorded_on,
                             req.expires_in_months,
                         ),
                     };
@@ -155,7 +155,7 @@ impl Services {
                         .create_oneoff_draft_invoice(
                             conn,
                             req.tenant_id,
-                            now.date(),
+                            recorded_on,
                             line_items,
                             &customer,
                             currency,

@@ -31,6 +31,10 @@ export const customerCsvOptionalColumns: CsvColumnSpec[] = [
   { name: 'first_name', hint: 'Required for INDIVIDUAL customers' },
   { name: 'last_name', hint: 'Required for INDIVIDUAL customers' },
   { name: 'invoicing_entity_id', hint: '`default` entity is used if empty' },
+  {
+    name: 'timezone',
+    hint: "IANA timezone (e.g., Europe/Paris). Blank: the invoicing entity's timezone",
+  },
   { name: 'vat_number' },
   { name: 'legal_number', hint: 'National registration number (e.g., SIREN/SIRET, HRB)' },
   { name: 'buyer_reference', hint: 'Reference the buyer routes invoices by (e.g., Leitweg-ID)' },

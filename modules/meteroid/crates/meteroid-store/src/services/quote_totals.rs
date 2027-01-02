@@ -194,7 +194,7 @@ impl ServicesEdge {
         };
         let quote_id = unsaved.quote.id;
         let quote = DetailedQuote {
-            quote: Quote::unsaved(unsaved.quote),
+            quote: Quote::unsaved(unsaved.quote, &customer.timezone_history)?,
             customer,
             invoicing_entity,
             components: unsaved

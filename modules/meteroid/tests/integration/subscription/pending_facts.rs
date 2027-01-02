@@ -30,6 +30,7 @@ use super::amendment::create_rate_addon;
 use crate::data::ids::*;
 use crate::data::plans::{PlanSeed, SeedComp};
 use crate::harness::{TestEnv, subscription, test_env};
+use common_domain::timezone::UtcDay;
 use meteroid_domain::SubscriptionStatusEnum;
 use meteroid_domain::enums::{BillingPeriodEnum, FeeTypeEnum};
 use meteroid_domain::plan_version_add_ons::PlanVersionAddOnNew;
@@ -601,7 +602,7 @@ async fn break_it(env: &TestEnv, sub_id: SubscriptionId, breakage: Breakage) -> 
             Unresolvable::SubscriptionNotActive(SubscriptionStatusEnum::Cancelled)
         }
         Breakage::CancelledOnTheChange => {
-            let at = day(2, 1).and_time(NaiveTime::MIN);
+            let at = day(2, 1).utc_and_time(NaiveTime::MIN);
             SubscriptionEndingRow::insert_batch(
                 &mut conn,
                 &[SubscriptionEndingRow {

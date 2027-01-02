@@ -48,9 +48,10 @@ WITH crossed AS (
     UNION
     SELECT s.tenant_id, s.customer_id FROM crossed c
     JOIN subscription_add_on sa ON sa.add_on_id = c.entity_id
-        AND (sa.effective_to IS NULL OR sa.effective_to > $1::date)
     JOIN live s ON s.id = sa.subscription_id
+    JOIN customer sc ON sc.id = s.customer_id
     WHERE c.entity_type = 'ADD_ON'
+      AND (sa.effective_to IS NULL OR sa.effective_to > billing_day(customer_zone_at(sc.timezone, sc.timezone_history, $1), $1))
     UNION
     SELECT cu.tenant_id, cu.id FROM crossed c
     JOIN customer cu ON cu.tenant_id = c.tenant_id AND cu.archived_at IS NULL

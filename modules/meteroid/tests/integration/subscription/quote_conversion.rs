@@ -659,7 +659,7 @@ async fn a_quote_is_sent_only_with_a_recipient_and_a_start_or_an_expiry_before_i
         let mut quote = quote_new(QuoteId::new());
         quote.billing_start_date = None;
         quote.billing_end_date = Some(day(6, 30));
-        quote.expires_at = expires_at;
+        quote.expires_at = expires_at.map(meteroid_domain::quotes::QuoteExpiry::At);
         quote
     };
     for expires_at in [

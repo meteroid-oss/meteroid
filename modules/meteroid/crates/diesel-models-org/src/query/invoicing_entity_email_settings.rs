@@ -62,7 +62,6 @@ impl InvoicingEntityEmailSettingsRowNew {
                 s_dsl::sender_name.eq(excluded(s_dsl::sender_name)),
                 s_dsl::reply_to.eq(excluded(s_dsl::reply_to)),
                 s_dsl::bcc.eq(excluded(s_dsl::bcc)),
-                s_dsl::timezone.eq(excluded(s_dsl::timezone)),
                 s_dsl::reminder_send_hour.eq(excluded(s_dsl::reminder_send_hour)),
                 s_dsl::updated_at.eq(now),
             ))

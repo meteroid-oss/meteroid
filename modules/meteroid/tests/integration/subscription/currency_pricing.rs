@@ -205,6 +205,7 @@ async fn customer_without_currency(env: &TestEnv, name: &str) -> CustomerId {
         .insert_customer(
             Actor::System,
             meteroid_domain::CustomerNew {
+                timezone: None,
                 name: name.to_string(),
                 customer_type: meteroid_domain::enums::CustomerType::Company,
                 first_name: None,
@@ -256,6 +257,7 @@ async fn patch_currency(
             Actor::System,
             TENANT_ID,
             meteroid_domain::CustomerPatch {
+                scheduled_timezone_change: None,
                 id: customer,
                 name: None,
                 alias: None,
@@ -300,6 +302,7 @@ async fn clear_currency(env: &TestEnv, customer: CustomerId) -> meteroid_domain:
             Actor::System,
             TENANT_ID,
             meteroid_domain::CustomerUpdate {
+                scheduled_timezone_change: None,
                 id_or_alias: common_domain::ids::AliasOr::Id(customer),
                 name: held.name,
                 alias: held.alias,

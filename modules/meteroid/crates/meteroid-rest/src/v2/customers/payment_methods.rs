@@ -101,8 +101,8 @@ pub fn to_api(
             exp_year: method.card_exp_year,
         }),
         account_number_hint: method.account_number_hint.clone(),
-        created_at: method.created_at.into(),
-        updated_at: method.updated_at.into(),
+        created_at: ApiDateTime::utc(method.created_at),
+        updated_at: ApiDateTime::utc(method.updated_at),
     }
 }
 

@@ -5,7 +5,9 @@ use std::collections::HashSet;
 
 use chrono::NaiveDate;
 use common_domain::ids::{BaseId, InvoiceId, SubscriptionId};
+use common_domain::timezone::Timezone;
 use diesel_models::run::RunQueryDsl;
+use meteroid_domain::payment_terms::PaymentTerms;
 use rstest::rstest;
 
 use crate::data::ids::*;
@@ -35,11 +37,13 @@ async fn sql(env: &TestEnv, statement: String) {
         .expect("the fixture");
 }
 
+/// Makes the invoice due on `due`, stored as the invoice's terms store it.
 async fn due_on(env: &TestEnv, invoice: InvoiceId, due: NaiveDate) {
     sql(
         env,
         format!(
-            "UPDATE invoice SET due_at = '{due} 00:00:00' WHERE id = '{}'",
+            "UPDATE invoice SET due_at = '{}' WHERE id = '{}'",
+            PaymentTerms::following(due, 0).due_at(),
             invoice.as_uuid()
         ),
     )
@@ -109,7 +113,7 @@ async fn a_list_reads_past_due_as_the_subscription_does(#[future] test_env: Test
         .past_due_subscriptions(
             TENANT_ID,
             &[due_today, overdue, failed, voided, member, parent_sub],
-            today,
+            Timezone::UTC.start_of(today),
         )
         .await
         .expect("the past-due subscriptions")

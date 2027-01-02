@@ -16,8 +16,6 @@ pub struct InvoicingEntityEmailSettingsRow {
     pub bcc: Vec<Option<String>>,
     /// EmailKind snake_case values switched off for this entity.
     pub disabled_kinds: Vec<Option<String>>,
-    /// IANA zone for the reminder send hour; NULL = UTC.
-    pub timezone: Option<String>,
     pub reminder_send_hour: i16,
     pub created_at: NaiveDateTime,
     pub updated_at: Option<NaiveDateTime>,
@@ -33,6 +31,5 @@ pub struct InvoicingEntityEmailSettingsRowNew {
     pub reply_to: Option<String>,
     pub bcc: Vec<Option<String>>,
     pub disabled_kinds: Vec<Option<String>>,
-    pub timezone: Option<String>,
     pub reminder_send_hour: i16,
 }

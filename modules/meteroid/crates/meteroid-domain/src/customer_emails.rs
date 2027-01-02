@@ -7,6 +7,7 @@ use common_domain::ids::{
     InvoiceId, InvoicingEntityId, PaymentReminderSequenceId, PaymentTransactionId, SpendLimitId,
     SubscriptionId, WalletId,
 };
+use common_domain::timezone_history::TimezoneHistory;
 use diesel_models::email_kind_audience::EmailKindAudienceRow;
 use diesel_models::enums::EmailKindAudienceModeEnum;
 use diesel_models::invoicing_entity_email_settings::InvoicingEntityEmailSettingsRow;
@@ -181,8 +182,7 @@ pub struct EmailSettings {
     pub reply_to: Option<String>,
     pub bcc: Vec<String>,
     pub disabled_kinds: BTreeSet<EmailKind>,
-    /// IANA zone for the reminder send hour; `None` = UTC.
-    pub timezone: Option<String>,
+    /// The hour reminders go out at, in each customer's timezone.
     pub reminder_send_hour: u8,
 }
 
@@ -194,7 +194,6 @@ impl EmailSettings {
             reply_to: None,
             bcc: vec![],
             disabled_kinds: EmailKind::default_disabled(),
-            timezone: None,
             reminder_send_hour: DEFAULT_REMINDER_SEND_HOUR,
         }
     }
@@ -213,21 +212,11 @@ impl EmailSettings {
         format!("{name} <{from_addr}>")
     }
 
-    /// Falls back to UTC (with a warning) on an unparsable zone, so a bad setting never blocks sends.
-    pub fn send_window(&self) -> SendWindow {
-        let tz = match self.timezone.as_deref() {
-            None => chrono_tz::UTC,
-            Some(tz) => common_domain::identifiers::parse_timezone(tz).unwrap_or_else(|_| {
-                tracing::warn!(
-                    invoicing_entity_id = %self.invoicing_entity_id,
-                    timezone = tz,
-                    "invalid email settings timezone, falling back to UTC"
-                );
-                chrono_tz::UTC
-            }),
-        };
+    /// The send hour in the timezone of the customer the email is for: a reminder arrives on the
+    /// customer's day it describes.
+    pub fn send_window(&self, customer: &TimezoneHistory) -> SendWindow {
         SendWindow {
-            tz,
+            timezone_history: customer.clone(),
             hour: self.reminder_send_hour,
         }
     }
@@ -247,7 +236,6 @@ impl From<InvoicingEntityEmailSettingsRow> for EmailSettings {
                 .flatten()
                 .filter_map(|k| k.parse().ok())
                 .collect(),
-            timezone: row.timezone,
             reminder_send_hour: u8::try_from(row.reminder_send_hour)
                 .unwrap_or(DEFAULT_REMINDER_SEND_HOUR),
         }
@@ -634,13 +622,16 @@ mod tests {
     }
 
     #[test]
-    fn send_window_falls_back_to_utc_on_bad_zone() {
-        let mut s = EmailSettings::defaults(InvoicingEntityId::new());
-        s.timezone = Some("Not/AZone".to_string());
-        assert_eq!(s.send_window().tz, chrono_tz::UTC);
-        s.timezone = Some("Europe/Paris".to_string());
-        assert_eq!(s.send_window().tz, chrono_tz::Europe::Paris);
-        assert_eq!(s.send_window().hour, DEFAULT_REMINDER_SEND_HOUR);
+    fn send_window_is_the_send_hour_in_the_customers_timezone() {
+        let s = EmailSettings::defaults(InvoicingEntityId::new());
+        let paris: common_domain::timezone::Timezone = "Europe/Paris".parse().unwrap();
+        assert_eq!(
+            s.send_window(&TimezoneHistory::from(paris)),
+            SendWindow {
+                timezone_history: common_domain::timezone_history::TimezoneHistory::from(paris),
+                hour: DEFAULT_REMINDER_SEND_HOUR
+            }
+        );
     }
 
     #[test]

@@ -4,6 +4,8 @@ use common_domain::ids::{
     BaseId, ConnectorId, CreditUnitId, CustomerId, EntitlementEntityId, PlanId, PriceId,
     SubscriptionId, TenantId,
 };
+use common_domain::timezone::Timezone;
+use common_domain::timezone_history::TimezoneHistory;
 use meteroid_domain::StoreResult;
 use meteroid_domain::credit_units::CreditUnitsById;
 use meteroid_domain::entity_activity::{Activity, ActivityType, Actor, AuditInput, EntityType};
@@ -279,12 +281,11 @@ impl SubscriptionInterface for Store {
     ) -> StoreResult<SubscriptionDetails> {
         // Today, held inside the stored period: the rows a change wrote for its end are the next
         // period's, read once the renewal advances it.
-        let end = SubscriptionRow::get_subscription_by_id(conn, &tenant_id, subscription_id)
+        let row = SubscriptionRow::get_subscription_by_id(conn, &tenant_id, subscription_id)
             .await
-            .map_err(Into::<Report<StoreError>>::into)?
-            .subscription
-            .current_period_end;
-        let today = common_clock::now().date_naive();
+            .map_err(Into::<Report<StoreError>>::into)?;
+        let end = row.subscription.current_period_end;
+        let today = row.timezone_history()?.day_of(common_clock::now());
         let day = end
             .and_then(|end| end.pred_opt())
             .map_or(today, |last| today.min(last));
@@ -367,7 +368,7 @@ impl SubscriptionInterface for Store {
 
         let status_filter = status.map(|s| s.into_iter().map(|x| x.into()).collect());
         let now = common_clock::now();
-        let trial_filter = trial.map(|trial| trial.row_filter(now.date_naive()));
+        let trial_filter = trial.map(|trial| trial.row_filter(now));
         let scheduled = diesel_models::query::subscriptions::ScheduledListFilter {
             cancelling_after: cancelling.then_some(now.naive_utc()),
             plan_change_scheduled,
@@ -493,11 +494,16 @@ impl SubscriptionInterface for Store {
         )
         .await
         .map_err(Into::<Report<StoreError>>::into)?;
+        let timezone_histories =
+            timezone_histories_of(&mut conn, tenant_id, subscription_ids).await?;
 
         let mut map = HashMap::new();
         for row in rows {
+            let Some(timezone_history) = timezone_histories.get(&row.subscription_id) else {
+                continue;
+            };
             map.entry(row.subscription_id)
-                .or_insert_with(|| row.at.date());
+                .or_insert_with(|| timezone_history.day_of(row.at.and_utc()));
         }
 
         Ok(map)
@@ -906,17 +912,22 @@ impl Store {
         subscription_id: SubscriptionId,
         at: chrono::DateTime<chrono::Utc>,
     ) -> StoreResult<SubscriptionDetails> {
-        let end = SubscriptionRow::get_subscription_by_id(conn, &tenant_id, subscription_id)
+        let row = SubscriptionRow::get_subscription_by_id(conn, &tenant_id, subscription_id)
             .await
-            .map_err(Into::<Report<StoreError>>::into)?
-            .subscription
-            .current_period_end;
-        let day = in_force_before(at);
+            .map_err(Into::<Report<StoreError>>::into)?;
+        let end = row.subscription.current_period_end;
+        let day = in_force_before(&row.timezone_history()?, at);
         let day = end
             .and_then(|end| end.pred_opt())
             .map_or(day, |last| day.min(last));
-        self.subscription_details_priced_on(conn, tenant_id, subscription_id, day, day)
-            .await
+        self.subscription_details_priced_on(
+            conn,
+            tenant_id,
+            subscription_id,
+            day,
+            PricedOn::Day(day),
+        )
+        .await
     }
 
     /// The subscription as its rows in force on `as_of` read: today's, or a renewal's ahead.
@@ -927,9 +938,14 @@ impl Store {
         subscription_id: SubscriptionId,
         as_of: chrono::NaiveDate,
     ) -> StoreResult<SubscriptionDetails> {
-        let today = common_clock::now().date_naive();
-        self.subscription_details_priced_on(conn, tenant_id, subscription_id, as_of, today)
-            .await
+        self.subscription_details_priced_on(
+            conn,
+            tenant_id,
+            subscription_id,
+            as_of,
+            PricedOn::Today,
+        )
+        .await
     }
 
     /// The subscription as its rows in force on `as_of` read, priced as on `prices_on`.
@@ -939,7 +955,7 @@ impl Store {
         tenant_id: TenantId,
         subscription_id: SubscriptionId,
         as_of: chrono::NaiveDate,
-        prices_on: chrono::NaiveDate,
+        prices_on: PricedOn,
     ) -> StoreResult<SubscriptionDetails> {
         let db_subscription =
             SubscriptionRow::get_subscription_by_id(conn, &tenant_id, subscription_id)
@@ -947,6 +963,11 @@ impl Store {
                 .map_err(Into::<Report<StoreError>>::into)?;
 
         let subscription: Subscription = db_subscription.try_into()?;
+        let timezone_history = subscription.timezone_history.clone();
+        let prices_on = match prices_on {
+            PricedOn::Today => timezone_history.day_of(common_clock::now()),
+            PricedOn::Day(day) => day,
+        };
 
         // The components and add-ons in force on `as_of`: a change dated later shows from its date.
         let day = as_of;
@@ -1102,7 +1123,7 @@ impl Store {
                 events.push(PendingScheduledEvent {
                     id: common_domain::ids::ScheduledEventId::from(cancellation.id),
                     event_type: meteroid_domain::enums::ScheduledEventTypeEnum::CancelSubscription,
-                    scheduled_date: cancellation.at.date(),
+                    scheduled_date: timezone_history.day_of(cancellation.at.and_utc()),
                     new_plan_name: None,
                     new_plan_version_id: None,
                     new_plan_id: None,
@@ -1121,7 +1142,7 @@ impl Store {
                 let mut pending = PendingScheduledEvent {
                     id: event.id,
                     event_type: event.event_type.clone(),
-                    scheduled_date: event.scheduled_time.date(),
+                    scheduled_date: timezone_history.day_of(event.scheduled_time.and_utc()),
                     new_plan_name: None,
                     new_plan_version_id: None,
                     new_plan_id: None,
@@ -1286,14 +1307,16 @@ pub(crate) async fn plan_option_of(
     )
 }
 
-/// The prices `price_ids` name, each as its lineage prices today (R-097), and the products.
-/// Each price of `price_ids` as in force today, keyed by its lineage's root.
+/// Each price of `price_ids` as its lineage prices today in `calendar` (R-097), keyed by its
+/// lineage's root: the customer's calendar when one is billed, UTC for the catalog alone.
 pub(crate) async fn fetch_prices(
     conn: &mut PgConn,
+    timezone_history: &TimezoneHistory,
     tenant_id: TenantId,
     price_ids: impl Iterator<Item = PriceId>,
 ) -> StoreResult<HashMap<PriceId, Price>> {
-    fetch_prices_on(conn, tenant_id, price_ids, common_clock::now().date_naive()).await
+    let today = timezone_history.day_of(common_clock::now());
+    fetch_prices_on(conn, tenant_id, price_ids, today).await
 }
 
 /// The structures subscription rows' fees are priced in: a row's charge (its plan component,
@@ -1829,10 +1852,53 @@ pub(crate) async fn load_subscription_minimum(
     ))
 }
 
-/// The day whose rows price what happened before `at`: the day before when `at` is midnight.
-fn in_force_before(at: chrono::DateTime<chrono::Utc>) -> NaiveDate {
-    let day = at.date_naive();
-    if at.time() == chrono::NaiveTime::MIN {
+/// What a subscription's rows are priced as on: today in its customer's calendar, or a given day.
+enum PricedOn {
+    Today,
+    Day(NaiveDate),
+}
+
+/// The zones of the customers of `subscription_ids`.
+async fn timezone_histories_of(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    subscription_ids: &[SubscriptionId],
+) -> StoreResult<HashMap<SubscriptionId, TimezoneHistory>> {
+    use diesel::{ExpressionMethods, JoinOnDsl, QueryDsl};
+    use diesel_models::errors::IntoDbResult;
+    use diesel_models::run::RunQueryDsl;
+    use diesel_models::schema::{customer, subscription};
+    let rows: Vec<(SubscriptionId, Timezone, Option<serde_json::Value>)> = subscription::table
+        .inner_join(customer::table.on(customer::id.eq(subscription::customer_id)))
+        .filter(subscription::tenant_id.eq(tenant_id))
+        .filter(subscription::id.eq_any(subscription_ids.to_vec()))
+        .select((
+            subscription::id,
+            customer::timezone,
+            customer::timezone_history,
+        ))
+        .load(conn)
+        .await
+        .into_db_result()
+        .map_err(Into::<Report<StoreError>>::into)?;
+    rows.into_iter()
+        .map(|(id, latest, earlier)| {
+            Ok((
+                id,
+                diesel_models::customers::stored_history(latest, earlier)?,
+            ))
+        })
+        .collect()
+}
+
+/// The day of `calendar` whose rows price what happened before `at`: the day before when `at` is
+/// that day's start.
+fn in_force_before(
+    timezone_history: &TimezoneHistory,
+    at: chrono::DateTime<chrono::Utc>,
+) -> NaiveDate {
+    let day = timezone_history.day_of(at);
+    if at == timezone_history.start_of(day) {
         day.pred_opt().unwrap_or(day)
     } else {
         day
@@ -1843,13 +1909,36 @@ fn in_force_before(at: chrono::DateTime<chrono::Utc>) -> NaiveDate {
 mod in_force_tests {
     use super::in_force_before;
     use chrono::{NaiveDate, TimeZone, Utc};
+    use common_domain::timezone::Timezone;
 
     #[test]
     fn a_month_closed_at_midnight_is_priced_on_its_last_day() {
         let day = |m, d| NaiveDate::from_ymd_opt(2026, m, d).unwrap();
         let midnight = Utc.with_ymd_and_hms(2026, 12, 1, 0, 0, 0).unwrap();
-        assert_eq!(in_force_before(midnight), day(11, 30));
+        assert_eq!(
+            in_force_before(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
+                midnight
+            ),
+            day(11, 30)
+        );
         let later = Utc.with_ymd_and_hms(2026, 12, 1, 9, 30, 0).unwrap();
-        assert_eq!(in_force_before(later), day(12, 1), "live: today");
+        assert_eq!(
+            in_force_before(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
+                later
+            ),
+            day(12, 1),
+            "live: today"
+        );
+        let istanbul: Timezone = "Europe/Istanbul".parse().unwrap();
+        let local_midnight = Utc.with_ymd_and_hms(2026, 11, 30, 21, 0, 0).unwrap();
+        assert_eq!(
+            in_force_before(
+                &common_domain::timezone_history::TimezoneHistory::from(istanbul),
+                local_midnight
+            ),
+            day(11, 30)
+        );
     }
 }

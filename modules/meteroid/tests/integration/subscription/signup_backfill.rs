@@ -68,6 +68,7 @@ async fn customer_in(env: &TestEnv, alias: &str, currency: &str) -> CustomerId {
         .insert_customer(
             Actor::System,
             CustomerNew {
+                timezone: None,
                 name: alias.to_string(),
                 alias: Some(alias.to_string()),
                 billing_email: Some(format!("{alias}@example.com")),

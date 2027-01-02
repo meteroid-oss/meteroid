@@ -35,6 +35,7 @@ use crate::data::ids::*;
 use crate::harness::{TestEnv, subscription, test_env_with_seed_and_usage};
 use crate::helpers::credit::{available, fund};
 use crate::meteroid_it::container::SeedLevel;
+use common_domain::timezone::{UtcDay, UtcDayOf};
 
 const UNIT_CODE: &str = "CREDITS";
 
@@ -49,7 +50,10 @@ fn set_usage(
     to: NaiveDate,
     units: i64,
 ) {
-    let (start, end) = (from.and_time(NaiveTime::MIN), to.and_time(NaiveTime::MIN));
+    let (start, end) = (
+        from.utc_and_time(NaiveTime::MIN),
+        to.utc_and_time(NaiveTime::MIN),
+    );
     usage.set_usage(
         MockUsageDataParams {
             metric_id,
@@ -456,7 +460,7 @@ async fn a_subscription_preview_bills_a_unit_pack_as_creation_does() {
     let request = subscription()
         .customer(s.customer_id)
         .plan_version(PLAN_VERSION_USAGE_ONLY_ID)
-        .start_date(Utc::now().date_naive())
+        .start_date(Utc::now().utc_day())
         .on_start()
         .no_trial()
         .request();

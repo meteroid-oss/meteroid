@@ -164,20 +164,20 @@ impl ServicesEdge {
                         "the add-on checkout names no add-on".to_owned(),
                     ))
                 })?;
+                let subscription = self
+                    .store
+                    .get_subscription(tenant_id, subscription_id)
+                    .await?;
                 // Priced on the day it completes, as its completion prices it.
                 let (invoice, _) = self
                     .compute_addon_purchase_checkout_quote(
                         tenant_id,
                         subscription_id,
                         &add_ons.add_ons,
-                        common_clock::now().date_naive(),
+                        subscription.timezone_history.day_of(common_clock::now()),
                         session.coupon_code.as_deref(),
                         Some(session.id),
                     )
-                    .await?;
-                let subscription = self
-                    .store
-                    .get_subscription(tenant_id, subscription_id)
                     .await?;
                 (invoice.amount_due, subscription.currency)
             }

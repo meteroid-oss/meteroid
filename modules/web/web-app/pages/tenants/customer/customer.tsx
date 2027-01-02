@@ -61,6 +61,7 @@ import { useTenant } from '@/hooks/useTenant'
 import { useQuery } from '@/lib/connectrpc'
 import { env } from '@/lib/env'
 import { rateToPercent } from '@/lib/utils/numbers'
+import { scheduledMoveLabel, timezoneLabel } from '@/lib/utils/timezones'
 import { listConnectors } from '@/rpc/api/connectors/v1/connectors-ConnectorsService_connectquery'
 import { ConnectorProviderEnum } from '@/rpc/api/connectors/v1/models_pb'
 import {
@@ -456,6 +457,19 @@ export const Customer = () => {
                   <DetailRow title="Legal name" value={data.name} />
                   <DetailRow title="Email" value={data.billingEmail} />
                   <DetailRow title="Currency" value={data.currency ?? 'Not set yet'} />
+                  <DetailRow
+                    title="Timezone"
+                    value={
+                      <span className="flex flex-col items-end">
+                        <span>{timezoneLabel(data.timezone)}</span>
+                        {data.scheduledTimezoneChange && (
+                          <span className="text-xs text-muted-foreground">
+                            {scheduledMoveLabel(data.scheduledTimezoneChange)}
+                          </span>
+                        )}
+                      </span>
+                    }
+                  />
                   {creditBalances.map(balance => (
                     <DetailRow key={balance.id} title={balance.label} value={balance.formatted} />
                   ))}

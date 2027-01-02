@@ -1147,7 +1147,7 @@ pub async fn render_plan(
             .map(|id| sold_for_ref(&sold_for, id)),
         active_version: overview.active_version.map(|version| version.version),
         has_draft: overview.has_draft_version,
-        created_at: fp.plan.created_at.into(),
+        created_at: ApiDateTime::utc(fp.plan.created_at),
         version,
     })
 }
@@ -1804,7 +1804,7 @@ pub async fn list_plans(
                 .map(|id| sold_for_ref(&sold_for, id)),
             active_version: plan.active_version.map(|version| version.version),
             has_draft: plan.has_draft_version,
-            created_at: plan.created_at.into(),
+            created_at: ApiDateTime::utc(plan.created_at),
             version: None,
         });
     }
@@ -2282,7 +2282,7 @@ pub async fn list_versions(
                     VersionStatus::Superseded
                 },
                 currency: version.currency,
-                created_at: version.created_at.into(),
+                created_at: ApiDateTime::utc(version.created_at),
             })
             .into(),
     ))

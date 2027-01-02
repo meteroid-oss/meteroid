@@ -219,6 +219,7 @@ impl PurchaseService for PurchaseServiceComponents {
             coupon_code: req.coupon_code,
             levels,
             attribution: req.attribution.into_iter().collect(),
+            timezone: req.timezone,
         };
         let started = match choice {
             None => self.purchases.start(input).await,

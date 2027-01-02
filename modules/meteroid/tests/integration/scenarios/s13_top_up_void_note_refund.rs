@@ -29,6 +29,7 @@ use meteroid_store::services::{
 
 use super::kit::{Halyard, LITE, M, Tax, at, at_time, day, grant, lines, money};
 use crate::helpers::invoice_lines::line;
+use common_domain::timezone::UtcDayOf;
 
 /// The customer's USD wallet.
 pub(super) async fn wallet(h: &Halyard, customer: CustomerId) -> WalletId {
@@ -129,7 +130,7 @@ pub(super) async fn one_off(
     let subtotal: i64 = lines.iter().map(|l| l.amount_subtotal).sum();
     let total: i64 = lines.iter().map(|l| l.amount_total).sum();
     let tax: i64 = lines.iter().map(|l| l.tax_amount).sum();
-    let invoice_date = at.date_naive();
+    let invoice_date = at.utc_day();
     let draft = h
         .store()
         .insert_invoice(InvoiceNew {
@@ -389,7 +390,7 @@ async fn s13_top_up_partly_used_voided_credited_and_refunded() {
     let h = Halyard::new().await;
     let (customer, purchase, _) = through_the_credit_note(&h).await;
     // Hand-issued notes and refunds are dated when made (DECISIONS), so revenue is read after them.
-    let today = chrono::Utc::now().date_naive();
+    let today = chrono::Utc::now().utc_day();
     if let Some(rev) = h.revenue(customer, today).await {
         assert_eq!(rev.recognized, 9_000, "12000 less the 3000 credited");
     }

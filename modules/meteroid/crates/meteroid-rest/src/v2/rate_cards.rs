@@ -190,8 +190,9 @@ pub struct RatesSet {
     pub rate_card: RateCard,
 }
 
+/// Rate cards belong to the catalog, not to a customer: their today is the UTC day.
 pub fn today() -> NaiveDate {
-    common_clock::now().date_naive()
+    common_domain::timezone::Timezone::UTC.day_of(common_clock::now())
 }
 
 fn rate(entry: &domain::RateCardEntry) -> Rate {
@@ -253,7 +254,7 @@ pub fn summary(card: domain::RateCard, refs: &Refs) -> RateCardSummary {
             domain::RateCardUnmatched::Ignore => crate::v2::charges::Unmatched::Ignore,
         },
         archived: card.archived_at.is_some(),
-        created_at: card.created_at.into(),
+        created_at: ApiDateTime::utc(card.created_at),
     }
 }
 
@@ -968,7 +969,7 @@ pub async fn card_changes(
             Some(RateCardChange {
                 id: entry.id,
                 kind,
-                occurred_at: entry.occurred_at.into(),
+                occurred_at: ApiDateTime::utc(entry.occurred_at),
                 actor: ChangeActor {
                     kind: match entry.actor_type {
                         ActorType::System => ActorKind::System,

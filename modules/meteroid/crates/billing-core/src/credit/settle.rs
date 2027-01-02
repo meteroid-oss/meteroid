@@ -3,6 +3,7 @@
 //! credit on what is left with tax. Drafts, previews, forecasts and finalize each call [`settle`]
 //! once; finalize on the grants it holds under its locks, then writes the draws it decided.
 
+use common_domain::timezone_history::TimezoneHistory;
 use std::collections::{BTreeMap, HashMap};
 
 use chrono::{DateTime, Utc};
@@ -490,6 +491,8 @@ pub struct Grants {
     /// What grants hold of the open settlements of the periods the document bills (R10).
     pub settled: Vec<Settled>,
     pub at: DateTime<Utc>,
+    /// The customer's calendar, where a settled window starts.
+    pub timezone_history: TimezoneHistory,
 }
 
 /// What one document holds from a pool: the settlements it keeps, then what it draws afresh.
@@ -529,10 +532,19 @@ pub fn estimate(
                 .collect::<Vec<_>>()
         };
         let ahead = match pool {
-            Pool::Promotional => after_settlements(request, charges, &in_pool(Pool::Paid))?,
+            Pool::Promotional => after_settlements(
+                &grants.timezone_history,
+                request,
+                charges,
+                &in_pool(Pool::Paid),
+            )?,
             Pool::All | Pool::Paid => request.clone(),
         };
-        let kept = assign_settled(&in_pool(pool), &usage_only(&ahead)?)?;
+        let kept = assign_settled(
+            &grants.timezone_history,
+            &in_pool(pool),
+            &usage_only(&ahead)?,
+        )?;
         (ahead, kept)
     };
     let rest = ahead.remainder(&kept)?;
@@ -830,6 +842,7 @@ mod tests {
 
     fn grants(drawable: Vec<Grant>) -> Grants {
         Grants {
+            timezone_history: TimezoneHistory::UTC,
             drawable,
             settled: Vec::new(),
             at: at(),
@@ -1126,6 +1139,7 @@ mod tests {
         metered.kind = usage();
         let document = document(vec![metered], 0, false);
         let grants = Grants {
+            timezone_history: TimezoneHistory::UTC,
             drawable: vec![grant(1, 10_000, Classification::Promotional)],
             settled: vec![Settled {
                 window: None,
@@ -1157,6 +1171,7 @@ mod tests {
         let metered = line("usage", 1_000, usage());
         let document = document(vec![line("fee", 3_000, LineKind::Fee), metered], 0, false);
         let grants = Grants {
+            timezone_history: TimezoneHistory::UTC,
             drawable: vec![grant(1, 2_500, Classification::Paid)],
             settled: vec![Settled {
                 window: None,
@@ -1209,6 +1224,7 @@ mod tests {
             demands: vec![demand(true, 3_200), demand(false, 4_000)],
         };
         let grants = Grants {
+            timezone_history: TimezoneHistory::UTC,
             drawable: Vec::new(),
             settled: vec![
                 Settled {

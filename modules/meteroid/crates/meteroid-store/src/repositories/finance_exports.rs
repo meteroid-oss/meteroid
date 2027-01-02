@@ -8,6 +8,7 @@ use common_domain::ids::{
     BillableMetricId, CreditNoteId, InvoiceId, InvoicingEntityId, PaymentTransactionId, ProductId,
     TenantId,
 };
+use common_domain::timezone::Timezone;
 use diesel_models::credit_notes::CreditNoteRow;
 use diesel_models::finance_exports::{
     AgingInvoiceRow, InvoicePaidRow, LedgerAccountRow, MetricNameRow, PaymentRegisterRow,
@@ -44,14 +45,14 @@ pub trait FinanceExportsInterface {
         ids: &[InvoiceId],
     ) -> StoreResult<Vec<Invoice>>;
 
-    /// Credit notes finalized over the days `[from, to]` (UTC), in `(finalized_at, id)` order.
+    /// Credit notes issued over the days `[from, to]`, in `(issue_date, id)` order.
     async fn list_issued_credit_notes_page(
         &self,
         tenant_id: TenantId,
         from: NaiveDate,
         to: NaiveDate,
         invoicing_entity_id: Option<InvoicingEntityId>,
-        after: Option<(NaiveDateTime, CreditNoteId)>,
+        after: Option<(NaiveDate, CreditNoteId)>,
         limit: i64,
     ) -> StoreResult<Vec<CreditNote>>;
 
@@ -145,15 +146,15 @@ impl FinanceExportsInterface for Store {
         from: NaiveDate,
         to: NaiveDate,
         invoicing_entity_id: Option<InvoicingEntityId>,
-        after: Option<(NaiveDateTime, CreditNoteId)>,
+        after: Option<(NaiveDate, CreditNoteId)>,
         limit: i64,
     ) -> StoreResult<Vec<CreditNote>> {
         let mut conn = self.get_conn().await?;
         CreditNoteRow::list_issued_page(
             &mut conn,
             tenant_id,
-            day_start(from),
-            end_of_day(to),
+            from,
+            to,
             invoicing_entity_id,
             after,
             limit,
@@ -311,5 +312,5 @@ impl FinanceExportsInterface for Store {
 }
 
 fn day_start(day: NaiveDate) -> NaiveDateTime {
-    day.and_time(chrono::NaiveTime::MIN)
+    Timezone::UTC.start_of(day).naive_utc()
 }

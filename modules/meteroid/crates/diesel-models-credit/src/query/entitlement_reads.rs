@@ -91,3 +91,59 @@ impl EntitlementRow {
             .into_db_result()
     }
 }
+
+/// A customer's stored instants, read and moved when its zones change (ADR-0029).
+impl EntitlementRow {
+    /// The live entitlements of the customer and its subscriptions with a window bound at or after
+    /// `from`.
+    pub async fn windowed_of_customer_from(
+        conn: &mut PgConn,
+        customer_id: common_domain::ids::CustomerId,
+        from: chrono::DateTime<chrono::Utc>,
+    ) -> DbResult<Vec<Self>> {
+        use crate::schema::entitlement::dsl as e;
+        use crate::schema::subscription::dsl as s;
+        use common_domain::ids::BaseId;
+        use diesel::BoolExpressionMethods;
+
+        e::entitlement
+            .filter(e::revoked_at.is_null())
+            .filter(
+                e::entity_type
+                    .eq(EntitlementEntityTypeEnum::Customer)
+                    .and(e::entity_id.eq(customer_id.as_uuid()))
+                    .or(e::entity_type
+                        .eq(EntitlementEntityTypeEnum::Subscription)
+                        .and(
+                            e::entity_id.eq_any(
+                                s::subscription
+                                    .filter(s::customer_id.eq(customer_id))
+                                    .select(s::id),
+                            ),
+                        )),
+            )
+            .filter(e::valid_from.ge(from).or(e::valid_until.ge(from)))
+            .select(Self::as_select())
+            .load(conn)
+            .await
+            .attach("Error while reading a customer's entitlement windows")
+            .into_db_result()
+    }
+
+    pub async fn move_window(
+        conn: &mut PgConn,
+        id: EntitlementId,
+        valid_from: Option<chrono::DateTime<chrono::Utc>>,
+        valid_until: Option<chrono::DateTime<chrono::Utc>>,
+    ) -> DbResult<()> {
+        use crate::schema::entitlement::dsl as e;
+
+        diesel::update(e::entitlement.filter(e::id.eq(id)))
+            .set((e::valid_from.eq(valid_from), e::valid_until.eq(valid_until)))
+            .execute(conn)
+            .await
+            .attach("Error while moving an entitlement's window")
+            .into_db_result()
+            .map(drop)
+    }
+}

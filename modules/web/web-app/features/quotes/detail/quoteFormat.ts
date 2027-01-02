@@ -2,7 +2,7 @@ import { formatDistanceToNow } from 'date-fns'
 import Decimal from 'decimal.js'
 
 import { currencyPrecision } from '@/lib/data/currency-precision'
-import { parseUtc } from '@/lib/utils/date'
+import { dayToPickerDate, parseUtc } from '@/lib/utils/date'
 import { formatCurrency } from '@/lib/utils/numbers'
 import { QuoteTotals } from '@/rpc/api/quotes/v1/models_pb'
 import { SubscriptionFeeBillingPeriod } from '@/rpc/api/subscriptions/v1/models_pb'
@@ -33,6 +33,10 @@ export const recurringTotalLabel = (totals: QuoteTotals): string | undefined => 
 /** A naive UTC timestamp of the API as "Nov 12". */
 export const shortDate = (value: string) =>
   parseUtc(value).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+
+/** A yyyy-MM-dd day as "Nov 12". */
+export const shortDay = (day: string) =>
+  dayToPickerDate(day).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
 
 export const fromNow = (value: string) => formatDistanceToNow(parseUtc(value), { addSuffix: true })
 

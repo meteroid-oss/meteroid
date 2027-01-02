@@ -109,7 +109,13 @@ pub(crate) async fn trial_config(
     let end_action = end_action_of(&trial, offer.as_ref(), details);
     let billing_start = if trial.free { trial.until } else { trial.from };
     config.status = status_to_proto(status) as i32;
-    config.ended_on = trial.ended_at.map(|at| at.date().as_proto());
+    config.ended_on = trial.ended_at.map(|at| {
+        details
+            .subscription
+            .timezone_history
+            .day_of(at.and_utc())
+            .as_proto()
+    });
     config.at_end = Some(at_end_to_proto(&end_action));
     config.without_card = Some(without_card_to_proto(&trial.without_card));
     config.has_payment_method =

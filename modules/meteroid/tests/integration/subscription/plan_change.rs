@@ -16,6 +16,7 @@ use crate::data::plans::{PlanSeed, SeedComp, SeedPrice, default_option_id, optio
 use crate::harness::{
     InvoicesAssertExt, SubscriptionAssertExt, TestEnv, subscription, test_env, test_env_with_usage,
 };
+use common_domain::timezone::UtcDay;
 use meteroid_domain::prices::Pricing;
 use meteroid_domain::subscription_components::{ComponentParameterization, ComponentParameters};
 use meteroid_domain::{BillingType, SlotUpgradeBillingMode, UsagePeriod, UsagePricingModel};
@@ -126,7 +127,7 @@ async fn test_schedule_plan_change(#[future] test_env: TestEnv) {
     let expected_time = sub
         .current_period_end
         .unwrap()
-        .and_hms_opt(0, 0, 0)
+        .utc_and_hms_opt(0, 0, 0)
         .unwrap();
     assert_eq!(event.scheduled_time, expected_time);
 }
@@ -776,7 +777,7 @@ async fn an_immediate_upgrade_bills_the_seats_it_asks_for(#[future] test_env: Te
             TENANT_ID,
             sub_id,
             QUANTITY_SEATS_ID,
-            Some(change_date.and_time(NaiveTime::MIN)),
+            Some(change_date.utc_and_time(NaiveTime::MIN)),
         )
         .await
         .expect("seats on Jan 16");
@@ -1048,7 +1049,7 @@ async fn test_preview_immediate_plan_change(#[future] test_env: TestEnv) {
     // An immediate preview is dated on the billing clock's today: the subscription starts that
     // day, pinned mid-month so the result does not depend on the date the test runs.
     let today = NaiveDate::from_ymd_opt(2027, 3, 16).unwrap();
-    env.set_now(today.and_hms_opt(10, 0, 0).unwrap().and_utc());
+    env.set_now(today.utc_and_hms_opt(10, 0, 0).unwrap().and_utc());
 
     let sub_id = subscription()
         .plan_version(PLAN_VERSION_STARTER_ID)
@@ -1249,7 +1250,7 @@ async fn test_plan_change_preserves_slot_count(#[future] test_env: TestEnv) {
             COMP_STARTER_SEATS_ID,
             9,
             SlotUpgradeBillingMode::Optimistic,
-            NaiveDate::from_ymd_opt(2024, 1, 2).map(|t| t.and_time(NaiveTime::MIN)),
+            NaiveDate::from_ymd_opt(2024, 1, 2).map(|t| t.utc_and_time(NaiveTime::MIN)),
         )
         .await
         .expect("add 9 seats");
@@ -1290,7 +1291,7 @@ async fn test_plan_change_preserves_slot_count(#[future] test_env: TestEnv) {
             TENANT_ID,
             sub_id,
             QUANTITY_SEATS_ID,
-            NaiveDate::from_ymd_opt(2024, 2, 1).map(|t| t.and_time(NaiveTime::MIN)),
+            NaiveDate::from_ymd_opt(2024, 2, 1).map(|t| t.utc_and_time(NaiveTime::MIN)),
         )
         .await
         .expect("get slots after plan change");
@@ -1344,7 +1345,7 @@ async fn seats_bought_after_a_plan_change_is_scheduled_carry_over(#[future] test
                     COMP_STARTER_SEATS_ID,
                     seats,
                     SlotUpgradeBillingMode::Optimistic,
-                    Some(on.and_time(NaiveTime::MIN)),
+                    Some(on.utc_and_time(NaiveTime::MIN)),
                 )
                 .await
                 .expect("add seats");
@@ -1373,7 +1374,7 @@ async fn seats_bought_after_a_plan_change_is_scheduled_carry_over(#[future] test
             TENANT_ID,
             sub_id,
             QUANTITY_SEATS_ID,
-            Some(day(3, 1).and_time(NaiveTime::MIN)),
+            Some(day(3, 1).utc_and_time(NaiveTime::MIN)),
         )
         .await
         .expect("seats on Mar 1");
@@ -1423,7 +1424,7 @@ async fn a_change_setting_its_seats_adds_those_changed_since_it_was_scheduled(
                     COMP_STARTER_SEATS_ID,
                     seats,
                     SlotUpgradeBillingMode::Optimistic,
-                    Some(on.and_time(NaiveTime::MIN)),
+                    Some(on.utc_and_time(NaiveTime::MIN)),
                 )
                 .await
                 .expect("change seats");
@@ -1464,7 +1465,7 @@ async fn a_change_setting_its_seats_adds_those_changed_since_it_was_scheduled(
             TENANT_ID,
             sub_id,
             QUANTITY_SEATS_ID,
-            Some(day(3, 1).and_time(NaiveTime::MIN)),
+            Some(day(3, 1).utc_and_time(NaiveTime::MIN)),
         )
         .await
         .expect("seats on Mar 1");
@@ -1598,7 +1599,7 @@ async fn starter_to_team_counting(
                 COMP_STARTER_SEATS_ID,
                 seats,
                 SlotUpgradeBillingMode::Optimistic,
-                Some(on.and_time(NaiveTime::MIN)),
+                Some(on.utc_and_time(NaiveTime::MIN)),
             )
             .await
             .expect("add seats");
@@ -1631,7 +1632,7 @@ async fn seats_of(
             TENANT_ID,
             sub_id,
             quantity,
-            Some(at.and_time(NaiveTime::MIN)),
+            Some(at.utc_and_time(NaiveTime::MIN)),
         )
         .await
         .expect("seats")
@@ -1744,7 +1745,7 @@ async fn test_immediate_plan_change_preserves_slot_count(#[future] test_env: Tes
             COMP_STARTER_SEATS_ID,
             4,
             SlotUpgradeBillingMode::Optimistic,
-            Some(start_date.and_time(NaiveTime::MIN)),
+            Some(start_date.utc_and_time(NaiveTime::MIN)),
         )
         .await
         .expect("add 4 seats");
@@ -1896,7 +1897,7 @@ async fn test_plan_change_rate_only_to_plan_with_slots(#[future] test_env: TestE
             TENANT_ID,
             sub_id,
             QUANTITY_SEATS_ID,
-            NaiveDate::from_ymd_opt(2024, 2, 1).map(|d| d.and_time(NaiveTime::MIN)),
+            NaiveDate::from_ymd_opt(2024, 2, 1).map(|d| d.utc_and_time(NaiveTime::MIN)),
         )
         .await
         .expect("get slots after plan change");
@@ -2068,8 +2069,8 @@ async fn test_immediate_plan_change_usage_temporal_split() {
         (
             MockUsageDataParams {
                 metric_id: METRIC_BANDWIDTH,
-                period_start: jan1.and_time(NaiveTime::MIN),
-                period_end: feb1.and_time(NaiveTime::MIN),
+                period_start: jan1.utc_and_time(NaiveTime::MIN),
+                period_end: feb1.utc_and_time(NaiveTime::MIN),
             },
             Decimal::new(1000, 0), // 1000 units
         ),
@@ -2077,8 +2078,8 @@ async fn test_immediate_plan_change_usage_temporal_split() {
         (
             MockUsageDataParams {
                 metric_id: METRIC_BANDWIDTH,
-                period_start: feb1.and_time(NaiveTime::MIN),
-                period_end: feb15.and_time(NaiveTime::MIN),
+                period_start: feb1.utc_and_time(NaiveTime::MIN),
+                period_end: feb15.utc_and_time(NaiveTime::MIN),
             },
             Decimal::new(50, 0), // 50 units
         ),
@@ -2086,8 +2087,8 @@ async fn test_immediate_plan_change_usage_temporal_split() {
         (
             MockUsageDataParams {
                 metric_id: METRIC_BANDWIDTH,
-                period_start: feb15.and_time(NaiveTime::MIN),
-                period_end: mar1.and_time(NaiveTime::MIN),
+                period_start: feb15.utc_and_time(NaiveTime::MIN),
+                period_end: mar1.utc_and_time(NaiveTime::MIN),
             },
             Decimal::new(200, 0), // 200 units
         ),
@@ -2095,8 +2096,8 @@ async fn test_immediate_plan_change_usage_temporal_split() {
         (
             MockUsageDataParams {
                 metric_id: METRIC_DATABASE_SIZE,
-                period_start: feb15.and_time(NaiveTime::MIN),
-                period_end: mar1.and_time(NaiveTime::MIN),
+                period_start: feb15.utc_and_time(NaiveTime::MIN),
+                period_end: mar1.utc_and_time(NaiveTime::MIN),
             },
             Decimal::new(100, 0), // 100 units
         ),
@@ -2335,8 +2336,8 @@ async fn test_immediate_plan_change_usage_upcoming_invoice() {
         (
             MockUsageDataParams {
                 metric_id: METRIC_BANDWIDTH,
-                period_start: jan1.and_time(NaiveTime::MIN),
-                period_end: feb1.and_time(NaiveTime::MIN),
+                period_start: jan1.utc_and_time(NaiveTime::MIN),
+                period_end: feb1.utc_and_time(NaiveTime::MIN),
             },
             Decimal::new(1000, 0),
         ),
@@ -2344,8 +2345,8 @@ async fn test_immediate_plan_change_usage_upcoming_invoice() {
         (
             MockUsageDataParams {
                 metric_id: METRIC_BANDWIDTH,
-                period_start: feb1.and_time(NaiveTime::MIN),
-                period_end: feb15.and_time(NaiveTime::MIN),
+                period_start: feb1.utc_and_time(NaiveTime::MIN),
+                period_end: feb15.utc_and_time(NaiveTime::MIN),
             },
             Decimal::new(50, 0),
         ),
@@ -2353,8 +2354,8 @@ async fn test_immediate_plan_change_usage_upcoming_invoice() {
         (
             MockUsageDataParams {
                 metric_id: METRIC_BANDWIDTH,
-                period_start: feb15.and_time(NaiveTime::MIN),
-                period_end: mar1.and_time(NaiveTime::MIN),
+                period_start: feb15.utc_and_time(NaiveTime::MIN),
+                period_end: mar1.utc_and_time(NaiveTime::MIN),
             },
             Decimal::new(200, 0),
         ),
@@ -2362,8 +2363,8 @@ async fn test_immediate_plan_change_usage_upcoming_invoice() {
         (
             MockUsageDataParams {
                 metric_id: METRIC_DATABASE_SIZE,
-                period_start: feb15.and_time(NaiveTime::MIN),
-                period_end: mar1.and_time(NaiveTime::MIN),
+                period_start: feb15.utc_and_time(NaiveTime::MIN),
+                period_end: mar1.utc_and_time(NaiveTime::MIN),
             },
             Decimal::new(100, 0),
         ),
@@ -3192,8 +3193,8 @@ async fn test_immediate_plan_change_capacity_tier_upgrade() {
     let usage_client = build_usage_mock(vec![(
         MockUsageDataParams {
             metric_id: METRIC_BANDWIDTH,
-            period_start: feb15.and_time(NaiveTime::MIN),
-            period_end: mar1.and_time(NaiveTime::MIN),
+            period_start: feb15.utc_and_time(NaiveTime::MIN),
+            period_end: mar1.utc_and_time(NaiveTime::MIN),
         },
         Decimal::new(600, 0),
     )]);
@@ -3362,8 +3363,8 @@ async fn test_immediate_plan_change_usage_price_only() {
         (
             MockUsageDataParams {
                 metric_id: METRIC_BANDWIDTH,
-                period_start: jan1.and_time(NaiveTime::MIN),
-                period_end: feb1.and_time(NaiveTime::MIN),
+                period_start: jan1.utc_and_time(NaiveTime::MIN),
+                period_end: feb1.utc_and_time(NaiveTime::MIN),
             },
             Decimal::new(1000, 0), // 1000 units
         ),
@@ -3371,8 +3372,8 @@ async fn test_immediate_plan_change_usage_price_only() {
         (
             MockUsageDataParams {
                 metric_id: METRIC_BANDWIDTH,
-                period_start: feb1.and_time(NaiveTime::MIN),
-                period_end: feb15.and_time(NaiveTime::MIN),
+                period_start: feb1.utc_and_time(NaiveTime::MIN),
+                period_end: feb15.utc_and_time(NaiveTime::MIN),
             },
             Decimal::new(500, 0), // 500 units
         ),
@@ -3380,8 +3381,8 @@ async fn test_immediate_plan_change_usage_price_only() {
         (
             MockUsageDataParams {
                 metric_id: METRIC_BANDWIDTH,
-                period_start: feb15.and_time(NaiveTime::MIN),
-                period_end: mar1.and_time(NaiveTime::MIN),
+                period_start: feb15.utc_and_time(NaiveTime::MIN),
+                period_end: mar1.utc_and_time(NaiveTime::MIN),
             },
             Decimal::new(800, 0), // 800 units
         ),
@@ -3701,7 +3702,7 @@ async fn a_plan_change_after_a_scheduled_cancellation_is_refused(#[future] test_
     env.set_now(
         NaiveDate::from_ymd_opt(2024, 1, 15)
             .unwrap()
-            .and_hms_opt(12, 0, 0)
+            .utc_and_hms_opt(12, 0, 0)
             .unwrap()
             .and_utc(),
     );
@@ -3745,7 +3746,7 @@ async fn a_plan_change_after_a_scheduled_cancellation_is_refused(#[future] test_
     env.set_now(
         NaiveDate::from_ymd_opt(2024, 2, 1)
             .unwrap()
-            .and_hms_opt(1, 0, 0)
+            .utc_and_hms_opt(1, 0, 0)
             .unwrap()
             .and_utc(),
     );
@@ -3778,7 +3779,7 @@ async fn an_immediate_plan_change_keeps_a_scheduled_cancellation(#[future] test_
     env.set_now(
         NaiveDate::from_ymd_opt(2024, 1, 15)
             .unwrap()
-            .and_hms_opt(12, 0, 0)
+            .utc_and_hms_opt(12, 0, 0)
             .unwrap()
             .and_utc(),
     );
@@ -3894,7 +3895,7 @@ async fn an_immediate_change_during_a_paid_trial_keeps_a_scheduled_cancellation(
     env.set_now(
         NaiveDate::from_ymd_opt(2024, 1, 5)
             .unwrap()
-            .and_hms_opt(12, 0, 0)
+            .utc_and_hms_opt(12, 0, 0)
             .unwrap()
             .and_utc(),
     );
@@ -4422,7 +4423,7 @@ async fn applied_option_change_leaves_no_pending_event(#[future] test_env: TestE
     let start = NaiveDate::from_ymd_opt(2027, 5, 17).unwrap();
     let renewal = NaiveDate::from_ymd_opt(2028, 5, 17).unwrap();
     let next_renewal = NaiveDate::from_ymd_opt(2028, 6, 17).unwrap();
-    env.set_now(start.and_hms_opt(12, 0, 0).unwrap().and_utc());
+    env.set_now(start.utc_and_hms_opt(12, 0, 0).unwrap().and_utc());
 
     let version = annual_basic_and_pro_by_option(&env).await.pro;
     let sub_id = subscription()
@@ -4455,7 +4456,7 @@ async fn applied_option_change_leaves_no_pending_event(#[future] test_env: TestE
         .schedule_plan_change(Actor::System, sub_id, TENANT_ID, monthly, vec![])
         .await
         .expect("schedule monthly billing at renewal");
-    assert_eq!(change.scheduled_time, renewal.and_time(NaiveTime::MIN));
+    assert_eq!(change.scheduled_time, renewal.utc_and_time(NaiveTime::MIN));
 
     let before = env
         .store()
@@ -4523,7 +4524,7 @@ async fn annual_pro_switched_to_monthly(env: &TestEnv) -> SwitchedToMonthly {
     env.seed_payments().await;
     env.set_consolidate_and_grace(false, 0).await;
     let (start, renewal) = (switch_day(0), switch_day(12));
-    env.set_now(start.and_hms_opt(12, 0, 0).unwrap().and_utc());
+    env.set_now(start.utc_and_hms_opt(12, 0, 0).unwrap().and_utc());
 
     let version = annual_basic_and_pro_by_option(env).await.pro;
     let sub_id = subscription()
@@ -4553,7 +4554,7 @@ async fn annual_pro_switched_to_monthly(env: &TestEnv) -> SwitchedToMonthly {
         )
         .await
         .expect("monthly billing from the renewal");
-    assert_eq!(change.scheduled_time, renewal.and_time(NaiveTime::MIN));
+    assert_eq!(change.scheduled_time, renewal.utc_and_time(NaiveTime::MIN));
 
     env.set_now(change.scheduled_time.and_utc() - chrono::Duration::hours(1));
     env.run_until(renewal.succ_opt().unwrap()).await;
@@ -4645,7 +4646,7 @@ async fn an_applied_option_change_is_never_withdrawn(#[future] test_env: TestEnv
         .expect("annual billing again from the next renewal");
     assert_eq!(
         back_to_annual.scheduled_time,
-        next_renewal.and_time(NaiveTime::MIN)
+        next_renewal.utc_and_time(NaiveTime::MIN)
     );
 
     let sub = env.get_subscription(sub_id).await;
@@ -4702,7 +4703,7 @@ async fn an_option_change_at_a_monthly_end_gives_back_the_rest_of_the_year(
     env.set_consolidate_and_grace(false, 0).await;
     let start = NaiveDate::from_ymd_opt(2025, 1, 1).unwrap();
     let switch = NaiveDate::from_ymd_opt(2025, 2, 1).unwrap();
-    env.set_now(start.and_hms_opt(12, 0, 0).unwrap().and_utc());
+    env.set_now(start.utc_and_hms_opt(12, 0, 0).unwrap().and_utc());
 
     let version = PlanVersionId::new();
     let mut platform = SeedComp::rate(
@@ -4773,7 +4774,7 @@ async fn an_option_change_at_a_monthly_end_gives_back_the_rest_of_the_year(
         )
         .await
         .expect("monthly billing from the period's end");
-    assert_eq!(change.scheduled_time, switch.and_time(NaiveTime::MIN));
+    assert_eq!(change.scheduled_time, switch.utc_and_time(NaiveTime::MIN));
 
     env.run_until(NaiveDate::from_ymd_opt(2025, 3, 2).unwrap())
         .await;

@@ -3,6 +3,7 @@ import { Fragment } from 'react'
 import { formatMetricQuantity } from '@/features/billing/metrics/units'
 import { rollsOver } from '@/features/credit/format'
 import { liveUpdatingLabel } from '@/features/credit/walletStatus'
+import { customerDay } from '@/lib/utils/customerDay'
 import { CreditSource, WalletStatus } from '@/rpc/portal/wallets/v1/models_pb'
 
 import { usePortalNav } from '../context'
@@ -117,7 +118,7 @@ const Projection = ({ overview }: { overview: LoadedOverview }) => {
   })
   return (
     <span>
-      Projected by {period?.end ? boundaryDay(period.end) : 'period end'}{' '}
+      Projected by {period?.end ? boundaryDay(customerDay(period.end)) : 'period end'}{' '}
       <Mono>≈ {approx(projectedUsage)}</Mono>
       {!wallet.creditUnit && ' incl. tax'}
       {outcomes}
@@ -130,7 +131,7 @@ const barLabel = (overview: LoadedOverview) => {
   const amount = amountFor(wallet)
   const used = `${amount(overview.periodUsage ?? 0n)} used this period of ${amount(wallet.available)}`
   return projectedUsage !== undefined
-    ? `${used}; projected ${approxFor(wallet)(projectedUsage)} by ${period?.end ? boundaryDay(period.end) : 'period end'}`
+    ? `${used}; projected ${approxFor(wallet)(projectedUsage)} by ${period?.end ? boundaryDay(customerDay(period.end)) : 'period end'}`
     : used
 }
 
@@ -190,7 +191,7 @@ const MoneyCreditCard = ({ overview }: { overview: LoadedOverview }) => {
 const grantLabel = (grant: CreditGrantView) =>
   grant.source === CreditSource.ROLLED_OVER
     ? grantKindLabel(grant)
-    : `${grantKindLabel(grant)} · ${boundaryDay(grant.effectiveAt)}`
+    : `${grantKindLabel(grant)} · ${boundaryDay(customerDay(grant.effectiveAt))}`
 
 const UnitCreditCard = ({ overview }: { overview: LoadedOverview }) => {
   const { goTo } = usePortalNav()
@@ -213,7 +214,7 @@ const UnitCreditCard = ({ overview }: { overview: LoadedOverview }) => {
         <Eyebrow>
           {unit.pluralName}
           {period?.start && period.end
-            ? ` · ${boundaryDay(period.start)} – ${boundaryDay(period.end)}`
+            ? ` · ${boundaryDay(customerDay(period.start))} – ${boundaryDay(customerDay(period.end))}`
             : ''}
         </Eyebrow>
         <LinkButton onClick={() => goTo('balance')}>View credit</LinkButton>
@@ -257,9 +258,9 @@ const UnitCreditCard = ({ overview }: { overview: LoadedOverview }) => {
             const until = grant.expiresAt
               ? grant.rollover
                 ? grant.rollover.maxAmount !== undefined
-                  ? `up to ${count(grant.rollover.maxAmount)} ${rollsOver(grant.rollover.maxAmount, unit)} on ${boundaryDay(grant.expiresAt)}`
-                  : `all of it rolls over on ${boundaryDay(grant.expiresAt)}`
-                : `expires ${boundaryDay(grant.expiresAt)}`
+                  ? `up to ${count(grant.rollover.maxAmount)} ${rollsOver(grant.rollover.maxAmount, unit)} on ${boundaryDay(customerDay(grant.expiresAt))}`
+                  : `all of it rolls over on ${boundaryDay(customerDay(grant.expiresAt))}`
+                : `expires ${boundaryDay(customerDay(grant.expiresAt))}`
               : 'never expires'
             return (
               <li

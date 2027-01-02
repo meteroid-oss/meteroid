@@ -81,16 +81,28 @@ enum ExecOutcome {
     Skipped,
 }
 
-/// What resolution and planning need for one entity: its send window, the `payment_reminder`
-/// toggle and its enabled live sequences in position order (disabled ones are absent).
+/// What resolution and planning need for one entity: its reminder send hour, the
+/// `payment_reminder` toggle and its enabled live sequences in position order (disabled ones are
+/// absent).
 pub(crate) struct EntityRules {
     pub tenant_id: TenantId,
-    pub window: SendWindow,
+    pub send_hour: u8,
     pub reminders_enabled: bool,
     pub sequences: Vec<PaymentReminderSequence>,
 }
 
 impl EntityRules {
+    /// The send hour in the timezone of the customer an invoice is for.
+    pub fn window_for(
+        &self,
+        customer: &common_domain::timezone_history::TimezoneHistory,
+    ) -> SendWindow {
+        SendWindow {
+            timezone_history: customer.clone(),
+            hour: self.send_hour,
+        }
+    }
+
     pub fn find(&self, id: PaymentReminderSequenceId) -> Option<&PaymentReminderSequence> {
         self.sequences.iter().find(|s| s.id == id)
     }
@@ -218,7 +230,7 @@ impl StoreInternal {
             .collect::<Result<Vec<_>, _>>()?;
         Ok(EntityRules {
             tenant_id,
-            window: settings.send_window(),
+            send_hour: settings.reminder_send_hour,
             reminders_enabled: settings.is_enabled(EmailKind::PaymentReminder),
             sequences,
         })
@@ -338,8 +350,9 @@ impl StoreInternal {
             ));
         };
         let steps = offsets(winner.sequence);
-        let anchor = anchor_date(due_at, finalized_at, &rules.window);
-        let mut plan = plan_restart(&steps, anchor, finalized_at, now, &rules.window);
+        let window = rules.window_for(&customer.timezone_history()?);
+        let anchor = anchor_date(due_at, finalized_at, &window);
+        let mut plan = plan_restart(&steps, anchor, finalized_at, now, &window);
         if let Some(floor) = floor
             && plan.cursor.is_none_or(|c| c < floor)
         {
@@ -351,7 +364,7 @@ impl StoreInternal {
                     finalized_at,
                     Some(floor),
                     now,
-                    &rules.window,
+                    &window,
                 ),
             };
         }
@@ -612,14 +625,14 @@ impl StoreInternal {
         }
     }
 
-    /// A timezone / send-hour change re-derives the next fire of every in-flight
-    /// invoice of the entity (an elapsed step lands on the next slot).
+    /// A send-hour change re-derives the next fire of every in-flight invoice of the entity, in
+    /// its customer's timezone (an elapsed step lands on the next slot).
     pub(crate) async fn restamp_reminders_for_entity(
         &self,
         conn: &mut PgConn,
         tenant_id: TenantId,
         invoicing_entity_id: InvoicingEntityId,
-        window: SendWindow,
+        send_hour: u8,
         now: NaiveDateTime,
     ) -> StoreResult<usize> {
         let rows = InvoicePaymentReminderRow::list_in_flight_for_entity(
@@ -652,6 +665,10 @@ impl StoreInternal {
         for row in rows {
             let Some(offsets) = steps.get(&row.sequence_id) else {
                 continue;
+            };
+            let window = SendWindow {
+                timezone_history: row.timezone_history()?,
+                hour: send_hour,
             };
             let anchor = anchor_date(row.due_at, row.finalized_at, &window);
             let Some(next) = plan_restamp(
@@ -892,15 +909,20 @@ impl Services {
                             .into_iter()
                             .map(|s| s.offset_days)
                             .collect();
+                    let customer_timezone =
+                        CustomerRow::timezone_history_of(conn, tenant_id, invoice.customer_id)
+                            .await
+                            .map_err(Into::<Report<StoreError>>::into)?;
                     let window = store
                         .internal
                         .get_email_settings_tx(conn, tenant_id, invoice.invoicing_entity_id)
                         .await?
-                        .send_window();
+                        .send_window(&customer_timezone);
                     let last_email = last_customer_email_at(conn, tenant_id, invoice_id)
                         .await
                         .map_err(Into::<Report<StoreError>>::into)?;
-                    let anchor = anchor_date(due_at, finalized_at, &window);
+                    let anchor =
+                        anchor_date(due_at, finalized_at, &window);
                     match plan_execution(
                         &steps,
                         anchor,
@@ -1038,8 +1060,9 @@ impl Services {
         if !rules.reminders_enabled || rules.sequences.is_empty() {
             return Ok(());
         }
-        // 24 h enrolment window plus timezone slack beyond the ladder's reach.
-        let anchor_bound = now - Duration::days(i64::from(entity.max_offset) + 2);
+        // Beyond the ladder's reach: the 24 h enrolment window, a send hour up to 23 h past the
+        // customer's midnight and a zone up to 12 h west of UTC, 59 h in all.
+        let anchor_bound = now - Duration::days(i64::from(entity.max_offset) + 3);
         let mut after = self.scan_resume_cursor(invoicing_entity_id);
         let mut scanned = 0usize;
         let resume = loop {
@@ -1121,8 +1144,9 @@ impl Services {
                 continue;
             };
             let steps = offsets(winner.sequence);
-            let anchor = anchor_date(row.due_at, row.finalized_at, &rules.window);
-            let plan = plan_enrollment(&steps, anchor, row.finalized_at, now, &rules.window);
+            let window = rules.window_for(&row.timezone_history()?);
+            let anchor = anchor_date(row.due_at, row.finalized_at, &window);
+            let plan = plan_enrollment(&steps, anchor, row.finalized_at, now, &window);
             let skipped: Vec<i32> = plan
                 .as_ref()
                 .and_then(|p| p.cursor)
@@ -1131,9 +1155,7 @@ impl Services {
                         .iter()
                         .copied()
                         .filter(|o| *o <= cursor)
-                        .filter(|o| {
-                            schedulable(fire_time(anchor, *o, &rules.window), row.finalized_at)
-                        })
+                        .filter(|o| schedulable(fire_time(anchor, *o, &window), row.finalized_at))
                         .collect()
                 })
                 .unwrap_or_default();

@@ -32,7 +32,7 @@ pub(super) async fn home_movers(
         .map_err(|e| Status::internal(format!("Failed to resolve reporting currency: {e}")))?;
     let code = reporting.code;
 
-    let today = common_clock::now().naive_utc().date();
+    let today = common_domain::timezone::Timezone::UTC.day_of(common_clock::now());
     let window = HomeWindow::resolve(range, today);
 
     let movers = c

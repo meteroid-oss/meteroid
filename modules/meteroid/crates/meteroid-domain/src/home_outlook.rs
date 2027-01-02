@@ -319,13 +319,14 @@ pub fn seats_at(changes: &[SeatChange], at: NaiveDateTime) -> Option<i64> {
 mod tests {
     use super::*;
     use common_domain::ids::BaseId;
+    use common_domain::timezone::UtcDay;
 
     fn d(y: i32, m: u32, day: u32) -> NaiveDate {
         NaiveDate::from_ymd_opt(y, m, day).unwrap()
     }
 
     fn at(y: i32, m: u32, day: u32) -> NaiveDateTime {
-        d(y, m, day).and_hms_opt(0, 0, 0).unwrap()
+        d(y, m, day).utc_and_hms_opt(0, 0, 0).unwrap()
     }
 
     #[test]

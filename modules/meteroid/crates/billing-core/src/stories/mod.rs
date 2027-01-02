@@ -6,6 +6,8 @@ mod events;
 mod reference;
 mod story;
 
+use common_domain::timezone::Timezone;
+use common_domain::timezone_history::TimezoneHistory;
 use std::collections::BTreeMap;
 
 use chrono::{Duration, NaiveDate};
@@ -16,7 +18,7 @@ use rust_decimal::prelude::ToPrimitive;
 
 use self::events::Events;
 use self::reference::Reference;
-use self::story::{At, Built, Kind, Price, Story, build, metric, midnight, story};
+use self::story::{At, Built, Kind, Price, Story, build, metric, story, when_text};
 use crate::charge::{ChargeKey, ChargeKind, Denomination, Fee};
 use crate::evaluate::{Charge, DocumentSlot, Evaluation, evaluate};
 use crate::facts::Facts;
@@ -136,8 +138,10 @@ fn config() -> Config {
 /// Whether a document of `slot` is issued by `now`.
 fn issued_by(slot: DocumentSlot, now: At, facts: &Facts<Price>) -> bool {
     match slot {
-        DocumentSlot::Recurring { period_start } => midnight(period_start) <= now,
-        DocumentSlot::Adjustment { on } => midnight(on) <= now,
+        DocumentSlot::Recurring { period_start } => {
+            facts.timezone_history.start_of(period_start) <= now
+        }
+        DocumentSlot::Adjustment { on } => facts.timezone_history.start_of(on) <= now,
         DocumentSlot::Final => facts
             .effective_ending()
             .is_some_and(|ending| ending.at <= now),
@@ -194,7 +198,9 @@ fn owners(lines: &[IssuedLine], expected: &[Expected], charges: &[Charge]) -> Ve
 
 impl<'a> Sim<'a> {
     fn new(built: &'a Built) -> Self {
-        let start = midnight(built.snapshots[0].1.start.date);
+        let start = built
+            .timezone_history
+            .start_of(built.snapshots[0].1.start.date);
         Sim {
             built,
             events: Events::new(start, built.until + Duration::days(2)),
@@ -283,7 +289,7 @@ impl<'a> Sim<'a> {
             }
         }
         let take_back = if self.built.unused_first {
-            TakeBack::Unused(now.date_naive())
+            TakeBack::Unused(facts.timezone_history.day_of(now))
         } else {
             TakeBack::LatestFirst
         };
@@ -310,7 +316,7 @@ impl<'a> Sim<'a> {
                         c.key == charge.key
                             && !c.is_commitment()
                             && issued_by(c.document, now, &facts)
-                            && c.due_at >= midnight(w)
+                            && c.due_at >= facts.timezone_history.start_of(w)
                     })
                     .map(|c| c.amount)
                     .sum();
@@ -392,7 +398,12 @@ impl<'a> Sim<'a> {
         let (evaluation, expected, adjustments, settled) = self.plan(now)?;
         self.settled = settled;
         let facts = self.facts(now);
-        self.apply(&adjustments, now.date_naive(), &evaluation.charges, &facts);
+        self.apply(
+            &adjustments,
+            facts.timezone_history.day_of(now),
+            &evaluation.charges,
+            &facts,
+        );
         self.steps.push(Step {
             at: now,
             adjustments,
@@ -540,7 +551,7 @@ impl<'a> Sim<'a> {
             let what: Vec<String> = step.adjustments.iter().map(|a| self.describe(a)).collect();
             out.push(format!(
                 "  {}: {}",
-                step.at.format("%Y-%m-%d %H:%M"),
+                when_text(&self.built.timezone_history, step.at),
                 what.join("; ")
             ));
         }
@@ -560,7 +571,7 @@ impl<'a> Sim<'a> {
                 built
                     .watermark
                     .iter()
-                    .flat_map(|(day, set)| [midnight(*day), *set]),
+                    .flat_map(|(day, set)| [built.timezone_history.start_of(*day), *set]),
             )
             .chain(std::iter::once(built.until))
             .collect();
@@ -805,7 +816,10 @@ proptest! {
         let mut bare = facts.clone();
         bare.coupons.clear();
         bare.minimums.clear();
-        let events = Events::new(midnight(facts.start.date), built.until + Duration::days(2));
+        let events = Events::new(
+            facts.timezone_history.start_of(facts.start.date),
+            built.until + Duration::days(2),
+        );
         let now = built.until;
         let reads = |facts: &Facts<Price>| {
             let first = evaluate(facts, now, None, &Book).expect("an evaluation");
@@ -820,13 +834,15 @@ proptest! {
 #[test]
 fn the_reference_bills_a_cancelled_month_by_its_days() {
     use crate::facts::{Billing, Ending, EndingKind, FeeFact, PlanWindow, Start};
+    let utc = Timezone::UTC;
     let start = NaiveDate::from_ymd_opt(2024, 1, 1).expect("a day");
     let facts = Facts {
+        timezone_history: TimezoneHistory::UTC,
         subscription: story::id(1),
         billing_day_anchor: 1,
         start: Start {
             date: start,
-            settled: Some(midnight(start)),
+            settled: Some(utc.start_of(start)),
             checkout: false,
             usage_from: None,
         },
@@ -855,10 +871,11 @@ fn the_reference_bills_a_cancelled_month_by_its_days() {
         seats: Vec::new(),
         coupons: Vec::new(),
         minimums: Vec::new(),
-        ending: Some(Ending {
-            at: midnight(NaiveDate::from_ymd_opt(2024, 2, 20).expect("a day")),
-            kind: EndingKind::Cancel,
-        }),
+        ending: Some(Ending::new(
+            &common_domain::timezone_history::TimezoneHistory::UTC,
+            utc.start_of(NaiveDate::from_ymd_opt(2024, 2, 20).expect("a day")),
+            EndingKind::Cancel,
+        )),
         end_date: None,
         reconcile_from: None,
         arrears_from: None,
@@ -867,7 +884,10 @@ fn the_reference_bills_a_cancelled_month_by_its_days() {
         ending_keeps_advance: false,
         ending_rows: Vec::new(),
     };
-    let events = Events::new(midnight(start), midnight(start) + Duration::days(90));
+    let events = Events::new(
+        utc.start_of(start),
+        utc.start_of(start) + Duration::days(90),
+    );
     let totals = Reference::new(&facts).totals(&events);
     // January whole, then February's 19 of 29 days: 3100 − round(3100 × 10/29) = 3100 − 1069.
     assert_eq!(
@@ -953,6 +973,7 @@ fn cancel(when: (u8, u8), how: story::How) -> story::End {
 #[test]
 fn a_line_is_dated_over_the_charges_its_document_carries() {
     let story = Story {
+        timezone_history: TimezoneHistory::UTC,
         setup: setup(3, vec![fixed(1, true, None)], None),
         ops: vec![
             plan_change((0, 1), 0, 1, true, 100),
@@ -978,6 +999,7 @@ fn a_line_is_dated_over_the_charges_its_document_carries() {
 #[test]
 fn a_charge_due_before_the_watermark_stays_settled_by_the_line_that_billed_it() {
     let story = Story {
+        timezone_history: TimezoneHistory::UTC,
         setup: setup(1, vec![fixed(90, false, None)], Some(2)),
         ops: vec![
             plan_change((0, 0), 1, 12, true, 103),
@@ -996,6 +1018,7 @@ fn a_charge_due_before_the_watermark_stays_settled_by_the_line_that_billed_it() 
 #[test]
 fn a_note_dated_from_the_watermark_counts_against_what_falls_due_from_it() {
     let story = Story {
+        timezone_history: TimezoneHistory::UTC,
         setup: setup(
             1,
             vec![fixed(36_500, false, Some(12)), fixed(0, false, None)],
@@ -1017,6 +1040,7 @@ fn a_note_dated_from_the_watermark_counts_against_what_falls_due_from_it() {
 #[test]
 fn a_pack_starting_inside_another_packs_period_bills_its_own_price() {
     let story = Story {
+        timezone_history: TimezoneHistory::UTC,
         setup: setup(
             1,
             vec![story::FeeSpec {
@@ -1045,4 +1069,113 @@ fn a_pack_starting_inside_another_packs_period_bills_its_own_price() {
     let built = build(&story);
     let bound: Vec<i64> = reference::packs_billed(&built).into_values().collect();
     assert_eq!(bound, vec![3]);
+}
+
+/// Havana's clocks jump from 00:00 to 01:00 each March: its stories, starting within 120 days of
+/// 2023-01-01 and running past it, cross days that start at 01:00.
+#[test]
+fn a_drawn_zone_skips_a_midnight_within_the_stories_span() {
+    let havana = story::zone("America/Havana");
+    let first = day(1, 1);
+    let skipped: Vec<NaiveDate> = (0..120 + 730)
+        .map(|n| first + chrono::Days::new(n))
+        .filter(|d| {
+            let start = havana.start_of(*d).with_timezone(&havana.zone());
+            start.time() != chrono::NaiveTime::MIN
+        })
+        .collect();
+    assert!(story::ZONES.contains(&havana.name()));
+    assert!(skipped.contains(&day(3, 12)), "{skipped:?}");
+}
+
+/// `story` run in `zone` issues its lines over the same dates as in UTC, its fixed fees billing
+/// the same; its usage counts other hours, checked against the reference by `lifetime`.
+fn same_dates_as_in_utc(story: &Story, zone: &str) {
+    let fixed = |billed: BTreeMap<String, i64>| -> BTreeMap<String, i64> {
+        billed
+            .into_iter()
+            .filter(|(name, _)| !name.ends_with("Usage"))
+            .collect()
+    };
+    let (utc_billed, utc_dated) = lifetime(&Story {
+        timezone_history: TimezoneHistory::UTC,
+        ..story.clone()
+    });
+    let (billed, dated) = lifetime(&Story {
+        timezone_history: common_domain::timezone_history::TimezoneHistory::from(story::zone(zone)),
+        ..story.clone()
+    });
+    assert_eq!(dated, utc_dated, "{zone}");
+    assert_eq!(fixed(billed), fixed(utc_billed), "{zone}");
+}
+
+fn fixed_and_usage() -> Vec<story::FeeSpec> {
+    vec![
+        fixed(3_100, false, None),
+        story::FeeSpec {
+            kind: Kind::Usage,
+            arrears: true,
+            cadence: None,
+            price: 7,
+        },
+    ]
+}
+
+/// In Kathmandu (+5:45) from Jan 31, anchored on the 31st: renewals on Feb 28 and Mar 31, a
+/// change to a quarter at 18:00 on Mar 3, usage by the hour, cancelled at the period's end.
+#[test]
+fn a_story_in_kathmandu_bills_on_the_dates_it_bills_in_utc() {
+    let story = Story {
+        timezone_history: common_domain::timezone_history::TimezoneHistory::from(story::zone(
+            "Asia/Kathmandu",
+        )),
+        setup: story::Setup {
+            start: 30,
+            anchor: 31,
+            ..setup(1, fixed_and_usage(), None)
+        },
+        ops: vec![plan_change((1, 3), 18, 3, true, 120)],
+        end: cancel((1, 10), story::How::PeriodEnd),
+    };
+    same_dates_as_in_utc(&story, "Asia/Kathmandu");
+}
+
+/// In St. John's (-3:30) from Mar 1: Mar 12 has 23 hours as its clocks go forward, a raise
+/// decided at its hour 23 still falls on it, the Apr 1 renewal bills a month that crossed the
+/// change, usage by the hour, cancelled at noon on Apr 12.
+#[test]
+fn a_story_in_st_johns_across_its_clock_change_bills_on_the_dates_it_bills_in_utc() {
+    let story = Story {
+        timezone_history: common_domain::timezone_history::TimezoneHistory::from(story::zone(
+            "America/St_Johns",
+        )),
+        setup: story::Setup {
+            start: 59,
+            ..setup(1, fixed_and_usage(), None)
+        },
+        ops: vec![story::Op::Amend {
+            fee: 0,
+            when: story::When {
+                periods: 0,
+                day: 11,
+            },
+            decided: story::Decided::Same(23),
+            price: 6_200,
+            cadence: None,
+            new_lineage: false,
+            overlap: false,
+        }],
+        end: story::End::Cancel {
+            when: story::When {
+                periods: 1,
+                day: 11,
+            },
+            decided: story::Decided::Same(12),
+            how: story::How::Immediate,
+        },
+    };
+    let built = build(&story);
+    let raised = built.snapshots[1].0;
+    assert_eq!(story.timezone_history.day_of(raised), day(3, 12));
+    same_dates_as_in_utc(&story, "America/St_Johns");
 }

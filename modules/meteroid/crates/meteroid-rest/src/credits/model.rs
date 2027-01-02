@@ -401,14 +401,14 @@ impl CreditGrant {
             remaining: grant.remaining_minor,
             expired_amount: grant.expired_minor,
             priority: grant.priority,
-            effective_at: grant.effective_at.into(),
-            expires_at: grant.expires_at.map(Into::into),
-            ended_at: grant.ends_at.map(Into::into),
+            effective_at: ApiDateTime::utc(grant.effective_at),
+            expires_at: grant.expires_at.map(ApiDateTime::utc),
+            ended_at: grant.ends_at.map(ApiDateTime::utc),
             invoice_id: grant.invoice_id,
             credit_note_id: grant.credit_note_id,
             reason: grant.reason.clone(),
             reference: grant.reference.clone(),
-            created_at: grant.created_at.into(),
+            created_at: ApiDateTime::utc(grant.created_at),
             cost: grant.cost.as_ref().map(CreditCost::new).transpose()?,
             cost_basis: grant
                 .cost
@@ -522,13 +522,13 @@ impl From<&domain::AutomaticTopUp> for AutoTopUp {
             daily_cap: config.daily_cap_minor,
             monthly_cap: config.monthly_cap_minor,
             payment_method_id: config.payment_method_id,
-            last_succeeded_at: config.last_succeeded_at.map(Into::into),
-            suspended_at: config.suspended_at.map(Into::into),
+            last_succeeded_at: config.last_succeeded_at.map(ApiDateTime::utc),
+            suspended_at: config.suspended_at.map(ApiDateTime::utc),
             last_error: config.last_error.clone(),
             customer_consent_attested_at: value
                 .consent_attestation
                 .as_ref()
-                .map(|attestation| attestation.attested_at.into()),
+                .map(|attestation| ApiDateTime::utc(attestation.attested_at)),
         }
     }
 }
@@ -632,7 +632,7 @@ impl Wallet {
     pub fn apply_live_balance(&mut self, balance: &domain::LiveCreditBalance) {
         self.balance = Some(balance.projected_minor);
         self.unbilled_usage = Some(balance.estimated_unbilled_minor);
-        self.as_of = Some(balance.as_of.into());
+        self.as_of = Some(ApiDateTime::utc(balance.as_of));
     }
 
     pub fn apply_subscription_balance(
@@ -645,7 +645,7 @@ impl Wallet {
         self.balance = Some(balance_minor);
         self.shared_balance = Some(shared_minor);
         self.unbilled_usage = Some(unbilled_minor);
-        self.as_of = Some(as_of.into());
+        self.as_of = Some(ApiDateTime::utc(as_of));
     }
 }
 
@@ -925,8 +925,8 @@ impl LedgerEntry {
             credit_note_id: entry.credit_note_id,
             reason: entry.reason.clone(),
             reference: entry.reference.clone(),
-            effective_at: entry.effective_at.into(),
-            recorded_at: entry.recorded_at.into(),
+            effective_at: ApiDateTime::utc(entry.effective_at),
+            recorded_at: ApiDateTime::utc(entry.recorded_at),
             cost: entry.cost.as_ref().map(CreditCost::new).transpose()?,
         })
     }

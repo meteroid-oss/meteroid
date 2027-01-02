@@ -199,7 +199,9 @@ fn validate_portal_jwt(
     let delegated = decoded.delegated
         || matches!(decoded.resource, ResourceAccess::Customer(_)) && decoded.scopes.is_none();
     if decoded.exp.is_none() {
-        if legacy_until.is_some_and(|until| now.date_naive() > until) {
+        if legacy_until
+            .is_some_and(|until| common_domain::timezone::Timezone::UTC.day_of(now) > until)
+        {
             return Err(Status::unauthenticated("JWT expired"));
         }
         log::info!(

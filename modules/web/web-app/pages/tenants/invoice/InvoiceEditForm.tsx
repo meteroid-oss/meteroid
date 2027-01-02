@@ -1,4 +1,4 @@
-import { create, type MessageInitShape } from '@bufbuild/protobuf';
+import { create, type MessageInitShape } from '@bufbuild/protobuf'
 import { createConnectQueryKey, useMutation } from '@connectrpc/connect-query'
 import {
   Button,
@@ -31,6 +31,7 @@ import { DeleteConfirmDialog } from '@/features/invoices/edit/DeleteConfirmDialo
 import { EditInvoicePreview } from '@/features/invoices/edit/EditInvoicePreview'
 import { LineItemDisplay } from '@/features/invoices/edit/LineItemDisplay'
 import { LineItemModal } from '@/features/invoices/edit/LineItemModal'
+import { useCustomerCalendar } from '@/hooks/useCustomerCalendar'
 import { useDebouncedCallback } from '@/hooks/useDebounce'
 import { useZodForm } from '@/hooks/useZodForm'
 import { useQuery } from '@/lib/connectrpc'
@@ -44,11 +45,11 @@ import {
   UpdateInvoiceLineSchemaWithSublines,
   UpdateInvoiceSchema,
 } from '@/lib/schemas/invoices'
-import { parseDate } from '@/lib/utils/date'
-import { percentToRate, rateToPercent , formatCurrency, minorToMajorUnit } from '@/lib/utils/numbers'
+import { parseCalendarDay } from '@/lib/utils/date'
+import { percentToRate, rateToPercent, formatCurrency, minorToMajorUnit } from '@/lib/utils/numbers'
 import { resizeSvgContent } from '@/pages/tenants/invoice/utils'
 import { getCustomerById } from '@/rpc/api/customers/v1/customers-CustomersService_connectquery'
-import { AddressSchema } from '@/rpc/api/customers/v1/models_pb';
+import { AddressSchema } from '@/rpc/api/customers/v1/models_pb'
 import { CustomPropertyEntityType } from '@/rpc/api/customproperties/v1/models_pb'
 import {
   getInvoice,
@@ -65,9 +66,9 @@ import {
   UpdateInvoiceRequestSchema,
   UpdateInvoiceRequest_UpdatedAnnexesSchema,
   UpdateInvoiceRequest_UpdatedLineItemsSchema,
-} from '@/rpc/api/invoices/v1/models_pb';
+} from '@/rpc/api/invoices/v1/models_pb'
 
-import type { Address } from '@/rpc/api/customers/v1/models_pb';
+import type { Address } from '@/rpc/api/customers/v1/models_pb'
 
 interface InvoiceEditFormProps {
   invoice: DetailedInvoice
@@ -94,7 +95,7 @@ const mapBillingInfoToAddress = (values: BillingInfoFormValues): Address | undef
     country: values.country || undefined,
     state: values.state || undefined,
     zipCode: values.zipCode || undefined,
-  });
+  })
 }
 
 const mapCustomerDetailsForApi = (
@@ -108,7 +109,9 @@ const mapCustomerDetailsForApi = (
   }
 }
 
-const mapSublinesForApi = (subLines: SubLineSchema[]): MessageInitShape<typeof SubLineItemSchema>[] =>
+const mapSublinesForApi = (
+  subLines: SubLineSchema[]
+): MessageInitShape<typeof SubLineItemSchema>[] =>
   subLines.map(sl => ({
     id: sl.id ?? '',
     name: sl.name,
@@ -183,8 +186,8 @@ export const InvoiceEditForm: React.FC<InvoiceEditFormProps> = ({
         return {
           lineItemId: item.id,
           name: item.name,
-          startDate: parseDate(item.startDate),
-          endDate: parseDate(item.endDate),
+          startDate: parseCalendarDay(item.startDate),
+          endDate: parseCalendarDay(item.endDate),
           taxRate: rateToPercent(item.taxRate),
           description: item.description,
           metricId: item.metricId,
@@ -199,8 +202,8 @@ export const InvoiceEditForm: React.FC<InvoiceEditFormProps> = ({
         return {
           lineItemId: item.id,
           name: item.name,
-          startDate: parseDate(item.startDate),
-          endDate: parseDate(item.endDate),
+          startDate: parseCalendarDay(item.startDate),
+          endDate: parseCalendarDay(item.endDate),
           quantity: parseFloat(item.quantity || '0'),
           unitPrice: parseFloat(item.unitPrice || '0'),
           taxRate: rateToPercent(item.taxRate),
@@ -218,7 +221,7 @@ export const InvoiceEditForm: React.FC<InvoiceEditFormProps> = ({
       memo: invoice.memo || '',
       reference: invoice.reference || '',
       purchaseOrder: invoice.purchaseOrder || '',
-      dueDate: invoice.dueAt ? parseDate(invoice.dueAt) : undefined,
+      dueDate: invoice.dueAt ? parseCalendarDay(invoice.dueAt) : undefined,
       discount: minorToMajorUnit(invoice.quotedDiscount ?? invoice.discount, invoice.currency),
       lines: convertLineItemsToForm(),
       customProperties: parseCustomProperties(invoice.customProperties),
@@ -232,10 +235,9 @@ export const InvoiceEditForm: React.FC<InvoiceEditFormProps> = ({
 
   // The prefilled due date is the projected value; only send it when the operator changed it, as a
   // sent date overrides the due date and no longer follows the issue day.
-  // Compare the yyyy-MM-dd strings that actually get sent (value-based and timezone-consistent),
-  // not the Date objects — parseDate yields UTC midnight while a picker emits local midnight.
+  // Compare the yyyy-MM-dd strings that actually get sent.
   const dueDateOverridden = (d?: Date) => {
-    const projected = invoice.dueAt ? mapDatev2(parseDate(invoice.dueAt)) : undefined
+    const projected = invoice.dueAt ? mapDatev2(parseCalendarDay(invoice.dueAt)) : undefined
     const current = d ? mapDatev2(d) : undefined
     return projected !== current
   }
@@ -247,7 +249,7 @@ export const InvoiceEditForm: React.FC<InvoiceEditFormProps> = ({
         queryKey: createConnectQueryKey({
           schema: getInvoice,
           input: { id: invoiceId },
-          cardinality: 'finite'
+          cardinality: 'finite',
         }),
       })
       onSuccess()
@@ -266,6 +268,7 @@ export const InvoiceEditForm: React.FC<InvoiceEditFormProps> = ({
       enabled: false,
     }
   )
+  const { timeZone } = useCustomerCalendar(invoice.customerId)
 
   const previewMutation = useMutation(previewInvoiceUpdate)
   const svgPreviewMutation = useMutation(previewNewInvoiceSvg)
@@ -317,7 +320,9 @@ export const InvoiceEditForm: React.FC<InvoiceEditFormProps> = ({
       setIsPreviewLoading(true)
       setIsSvgPreviewLoading(true)
 
-      const lineItems: MessageInitShape<typeof UpdateInvoiceLineItemSchema>[] = (formData.lines || []).map(line => {
+      const lineItems: MessageInitShape<typeof UpdateInvoiceLineItemSchema>[] = (
+        formData.lines || []
+      ).map(line => {
         const lineWithSublines = line as UpdateInvoiceLineSchemaWithSublines
         const hasSublines = !!lineWithSublines.subLines && lineWithSublines.subLines.length > 0
         const lineWithValues = line as UpdateInvoiceLineSchemaRegular
@@ -392,8 +397,7 @@ export const InvoiceEditForm: React.FC<InvoiceEditFormProps> = ({
           reference: formData.reference || undefined,
           lineItems: (formData.lines || []).map(line => {
             const lineWithSublines = line as UpdateInvoiceLineSchemaWithSublines
-            const hasSublines =
-              !!lineWithSublines.subLines && lineWithSublines.subLines.length > 0
+            const hasSublines = !!lineWithSublines.subLines && lineWithSublines.subLines.length > 0
             const lineWithValues = line as UpdateInvoiceLineSchemaRegular
 
             return {
@@ -444,24 +448,26 @@ export const InvoiceEditForm: React.FC<InvoiceEditFormProps> = ({
       })
 
       if (!billingLocked && data.lines && data.lines.length > 0) {
-        const lineItems: MessageInitShape<typeof UpdateInvoiceLineItemSchema>[] = data.lines.map(line => {
-          const lineWithSublines = line as UpdateInvoiceLineSchemaWithSublines
-          const hasSublines = !!lineWithSublines.subLines && lineWithSublines.subLines.length > 0
-          const lineWithValues = line as UpdateInvoiceLineSchemaRegular
+        const lineItems: MessageInitShape<typeof UpdateInvoiceLineItemSchema>[] = data.lines.map(
+          line => {
+            const lineWithSublines = line as UpdateInvoiceLineSchemaWithSublines
+            const hasSublines = !!lineWithSublines.subLines && lineWithSublines.subLines.length > 0
+            const lineWithValues = line as UpdateInvoiceLineSchemaRegular
 
-          return {
-            id: line.lineItemId,
-            name: line.name,
-            startDate: mapDatev2(line.startDate),
-            endDate: mapDatev2(line.endDate),
-            quantity: hasSublines ? undefined : lineWithValues.quantity?.toString(),
-            unitPrice: hasSublines ? undefined : lineWithValues.unitPrice?.toString(),
-            taxRate: percentToRate(line.taxRate || 0),
-            description: line.description,
-            metricId: line.metricId,
-            subLineItems: hasSublines ? mapSublinesForApi(lineWithSublines.subLines) : [],
+            return {
+              id: line.lineItemId,
+              name: line.name,
+              startDate: mapDatev2(line.startDate),
+              endDate: mapDatev2(line.endDate),
+              quantity: hasSublines ? undefined : lineWithValues.quantity?.toString(),
+              unitPrice: hasSublines ? undefined : lineWithValues.unitPrice?.toString(),
+              taxRate: percentToRate(line.taxRate || 0),
+              description: line.description,
+              metricId: line.metricId,
+              subLineItems: hasSublines ? mapSublinesForApi(lineWithSublines.subLines) : [],
+            }
           }
-        })
+        )
 
         updateRequest.lineItems = create(UpdateInvoiceRequest_UpdatedLineItemsSchema, {
           items: lineItems,
@@ -612,10 +618,10 @@ export const InvoiceEditForm: React.FC<InvoiceEditFormProps> = ({
                 )}
                 {billingLocked && (
                   <div className="text-xs text-muted-foreground">
-                    This draft bills usage priced in credits. What the credit balance covers is
-                    only settled when the invoice is finalized, so its lines and discount cannot
-                    be edited by hand. Change the subscription instead, or issue a credit note
-                    once it is finalized.
+                    This draft bills usage priced in credits. What the credit balance covers is only
+                    settled when the invoice is finalized, so its lines and discount cannot be
+                    edited by hand. Change the subscription instead, or issue a credit note once it
+                    is finalized.
                   </div>
                 )}
 
@@ -868,6 +874,7 @@ export const InvoiceEditForm: React.FC<InvoiceEditFormProps> = ({
         onSave={editingLineIndex !== null ? handleSaveEditedLine : handleAddLine}
         currency={invoice.currency}
         taxInclusive={invoice.taxInclusive}
+        timeZone={timeZone}
         initialData={
           editingLineIndex !== null
             ? (fields[editingLineIndex] as UpdateInvoiceLineSchema)

@@ -27,6 +27,7 @@
       "name": "Northwind Labs GmbH",
       "email": "billing@northwind.example",
       "currency": "EUR",
+      "timezone": "Europe/Berlin",
       "billing_address": {
         "line1": "Friedrichstraße 68",
         "city": "Berlin",
@@ -60,6 +61,7 @@
       "name": "Northwind Labs GmbH",
       "email": "billing@northwind.example",
       "currency": "EUR",
+      "timezone": "Europe/Berlin",
       "billing_address": {
         "line1": "Friedrichstraße 68",
         "city": "Berlin",
@@ -95,6 +97,7 @@
           "name": "Northwind Labs GmbH",
           "email": "billing@northwind.example",
           "currency": "EUR",
+          "timezone": "Europe/Berlin",
           "billing_address": {
             "line1": "Friedrichstraße 68",
             "city": "Berlin",
@@ -139,6 +142,7 @@
       "email": "billing@northwind.example",
       "phone": "+49 30 1234567",
       "currency": "EUR",
+      "timezone": "Europe/Berlin",
       "billing_address": {
         "line1": "Friedrichstraße 68",
         "city": "Berlin",
@@ -6501,6 +6505,7 @@
       "email": "billing@northwind.example",
       "phone": "+49 30 1234567",
       "currency": "EUR",
+      "timezone": "Europe/Berlin",
       "billing_address": {
         "line1": "Friedrichstraße 68",
         "city": "Berlin",
@@ -6537,6 +6542,7 @@
       "email": "billing@northwind.example",
       "phone": "+49 30 1234567",
       "currency": "EUR",
+      "timezone": "Europe/Berlin",
       "billing_address": {
         "line1": "Friedrichstraße 68",
         "city": "Berlin",
@@ -8156,7 +8162,8 @@
             "country": "FR"
           },
           "vat_number": "FR40123456789",
-          "net_terms": 30
+          "net_terms": 30,
+          "timezone": "Europe/Paris"
         }
       ],
       "next_cursor": null,
@@ -8177,7 +8184,8 @@
         "country": "FR"
       },
       "vat_number": "FR40123456789",
-      "net_terms": 30
+      "net_terms": 30,
+      "timezone": "Europe/Paris"
     }
   },
   "create_invoice_payment_link": {

@@ -6,6 +6,7 @@ use rust_decimal::Decimal;
 
 use super::kit::{Halyard, LITE, M, STANDARD, Tax, at, at_time, day, lines, money};
 use super::s10_two_subscriptions::keyed;
+use common_domain::timezone::UtcDay;
 
 /// A on Pay as you go with `api_key = key-A`, B with `b_key`, both from Sep 1; then E1 (key-A,
 /// standard 5M = 6000), E2 (key-Z, standard 2M = 2400), E3 (no key, lite 10M = 2000).
@@ -43,8 +44,8 @@ async fn unattributed(h: &Halyard, customer: CustomerId) -> Decimal {
         .unattributed_usage(
             h.tenant,
             customer,
-            day(9, 1).and_hms_opt(0, 0, 0).unwrap(),
-            day(10, 1).and_hms_opt(0, 0, 0).unwrap(),
+            day(9, 1).utc_and_hms_opt(0, 0, 0).unwrap(),
+            day(10, 1).utc_and_hms_opt(0, 0, 0).unwrap(),
         )
         .await
         .expect("unattributed usage")

@@ -27,6 +27,20 @@ use diesel::{
 use diesel::{ExpressionMethods, OptionalExtension, QueryDsl};
 use error_stack::ResultExt;
 
+/// Whole days an invoice is past due on its customer's calendar at the instant bound between
+/// the two parts: its due day is the date its `due_at` holds (`PaymentTerms::due_day_of`), never
+/// re-zoned.
+const OVERDUE_DAYS_FROM: &str = "((SELECT billing_day(customer_zone_at(\"customer\".\"timezone\", \
+     \"customer\".\"timezone_history\", a.at), a.at) FROM (SELECT ";
+const OVERDUE_DAYS_TO: &str = "::timestamptz AS at) a) - \"invoice\".\"due_at\"::date)";
+
+/// UTC midnight `offset_days` from `day`.
+fn midnight(day: chrono::NaiveDate, offset_days: i64) -> NaiveDateTime {
+    common_domain::timezone::Timezone::UTC
+        .start_of(day + chrono::Duration::days(offset_days))
+        .naive_utc()
+}
+
 /// The static merge key of recurring drafts consolidated together, besides the customer.
 #[derive(Debug, Clone, Copy)]
 pub struct ConsolidationKey<'a> {
@@ -398,7 +412,8 @@ impl InvoiceRow {
             query = query.filter(i_dsl::einvoicing_status.eq(param_einvoicing_status));
         }
 
-        // Overdue as the receivables count it: finalized, still owed, due before the day of `at`.
+        // Overdue as the receivables count it: finalized, still owed, due before the day of `at`
+        // on the invoice customer's calendar.
         if let Some(at) = flags.overdue_at {
             query = query
                 .filter(i_dsl::status.eq(InvoiceStatusEnum::Finalized))
@@ -411,15 +426,41 @@ impl InvoiceRow {
                 .filter(i_dsl::voided_at.is_null())
                 .filter(i_dsl::marked_as_uncollectible_at.is_null())
                 .filter(i_dsl::consolidated_into_invoice_id.is_null())
-                .filter(i_dsl::due_at.lt(at.date().and_time(chrono::NaiveTime::MIN)));
-            // floor((at - due_at) / 1 day) >= min, and <= max: due_at <= at - min, > at - (max + 1).
+                .filter(
+                    diesel::dsl::sql::<diesel::sql_types::Bool>(OVERDUE_DAYS_FROM)
+                        .bind::<diesel::sql_types::Timestamptz, _>(at.and_utc())
+                        .sql(OVERDUE_DAYS_TO)
+                        .sql(" > 0"),
+                );
+            // No customer's day is more than one day from the UTC day of `at`: these bounds on the
+            // column let its index narrow the rows before each customer's day is read.
+            let utc_day = common_domain::timezone::Timezone::UTC.day_of(at.and_utc());
+            let fewest_days = flags.overdue_min_days.unwrap_or(1);
+            query = query.filter(i_dsl::due_at.lt(midnight(utc_day, 2 - i64::from(fewest_days))));
+            if let Some(max_days) = flags.overdue_max_days {
+                query = query.filter(i_dsl::due_at.ge(midnight(utc_day, -1 - i64::from(max_days))));
+            }
             if let Some(min_days) = flags.overdue_min_days {
-                query = query
-                    .filter(i_dsl::due_at.le(at - chrono::Duration::days(i64::from(min_days))));
+                query = query.filter(
+                    diesel::dsl::sql::<diesel::sql_types::Bool>(OVERDUE_DAYS_FROM)
+                        .bind::<diesel::sql_types::Timestamptz, _>(at.and_utc())
+                        .sql(OVERDUE_DAYS_TO)
+                        .sql(" >= ")
+                        .bind::<diesel::sql_types::Integer, _>(
+                            i32::try_from(min_days).unwrap_or(i32::MAX),
+                        ),
+                );
             }
             if let Some(max_days) = flags.overdue_max_days {
-                query = query
-                    .filter(i_dsl::due_at.gt(at - chrono::Duration::days(i64::from(max_days) + 1)));
+                query = query.filter(
+                    diesel::dsl::sql::<diesel::sql_types::Bool>(OVERDUE_DAYS_FROM)
+                        .bind::<diesel::sql_types::Timestamptz, _>(at.and_utc())
+                        .sql(OVERDUE_DAYS_TO)
+                        .sql(" <= ")
+                        .bind::<diesel::sql_types::Integer, _>(
+                            i32::try_from(max_days).unwrap_or(i32::MAX),
+                        ),
+                );
             }
         }
 
@@ -1531,13 +1572,14 @@ impl InvoiceRow {
             .into_db_result()
     }
 
-    /// Those of `subscription_ids` past due on `today`: an open invoice billing them (a
-    /// consolidated one their invoices went into included) is overdue, or its last payment failed.
+    /// Those of `subscription_ids` past due at `now`: an open invoice billing them (a
+    /// consolidated one their invoices went into included) is overdue on its customer's calendar,
+    /// or its last payment failed.
     pub async fn list_past_due_subscription_ids(
         conn: &mut PgConn,
         tenant_id: TenantId,
         subscription_ids: &[SubscriptionId],
-        today: chrono::NaiveDate,
+        now: chrono::DateTime<chrono::Utc>,
     ) -> DbResult<Vec<SubscriptionId>> {
         use diesel::sql_types;
         use diesel_models_core::run::RunQueryDsl;
@@ -1559,6 +1601,7 @@ impl InvoiceRow {
               ON i.subscription_id IS NULL
              AND m.tenant_id = i.tenant_id
              AND m.consolidated_into_invoice_id = i.id
+            JOIN customer c ON c.id = i.customer_id
             WHERE i.tenant_id = $1
               AND COALESCE(m.subscription_id, i.subscription_id) = ANY($2)
               AND i.status = 'FINALIZED'
@@ -1567,7 +1610,7 @@ impl InvoiceRow {
               AND i.voided_at IS NULL
               AND i.marked_as_uncollectible_at IS NULL
               AND i.consolidated_into_invoice_id IS NULL
-              AND (i.due_at::date < $3
+              AND (i.due_at::date < billing_day(customer_zone_at(c.timezone, c.timezone_history, $3), $3)
                    OR EXISTS (SELECT 1 FROM payment_transaction t
                               WHERE t.tenant_id = $1 AND t.invoice_id = i.id
                                 AND t.status = 'FAILED'
@@ -1576,7 +1619,7 @@ impl InvoiceRow {
         )
         .bind::<sql_types::Uuid, _>(tenant_id)
         .bind::<sql_types::Array<sql_types::Uuid>, _>(subscription_ids)
-        .bind::<sql_types::Date, _>(today)
+        .bind::<sql_types::Timestamptz, _>(now)
         .load::<PastDue>(conn)
         .await
         .map(|rows| rows.into_iter().map(|row| row.subscription_id).collect())
@@ -1954,14 +1997,16 @@ impl InvoiceRow {
             .into_db_result()
     }
 
-    /// Whether the subscription changed within the period starting on `period_start` after its
-    /// invoice was issued at `since`: an adjustment invoice, a component, add-on or seat change
-    /// effective in the period, or a plan switch or update applying to it.
+    /// Whether the subscription changed within the period starting on `period_start` (at
+    /// `period_start_at`, its customer's midnight) after its invoice was issued at `since`: an
+    /// adjustment invoice, a component, add-on or seat change effective in the period, or a plan
+    /// switch or update applying to it.
     pub async fn subscription_changed_within_period(
         conn: &mut PgConn,
         param_tenant_id: TenantId,
         param_subscription_id: SubscriptionId,
         period_start: chrono::NaiveDate,
+        period_start_at: NaiveDateTime,
         since: NaiveDateTime,
     ) -> DbResult<bool> {
         use diesel::sql_types::{Bool, Date, Timestamp, Uuid};
@@ -1986,7 +2031,7 @@ impl InvoiceRow {
                       AND (effective_from > $3 OR effective_to > $3 OR created_at > $4))
                 OR EXISTS (SELECT 1 FROM slot_transaction
                     WHERE subscription_id = $2
-                      AND (effective_at > $3::timestamp OR transaction_at > $4))
+                      AND (effective_at > $5 OR transaction_at > $4))
                 OR EXISTS (SELECT 1 FROM subscription_event
                     WHERE subscription_id = $2 AND event_type IN ('SWITCH', 'UPDATED')
                       AND (applies_to > $3 OR (applies_to = $3 AND created_at > $4)))
@@ -1996,6 +2041,7 @@ impl InvoiceRow {
         .bind::<Uuid, _>(param_subscription_id)
         .bind::<Date, _>(period_start)
         .bind::<Timestamp, _>(since)
+        .bind::<Timestamp, _>(period_start_at)
         .get_result::<Changed>(conn)
         .await
         .map(|row| row.changed)
@@ -2554,17 +2600,31 @@ fn refreshable_drafts_filter(
         // Both bounds key on `billing_period_start`, the period this invoice settles and the same
         // anchor `schedule_invoice_finalization` gives the grace deadline. `invoice_date` became
         // the emission date at finalization, so it no longer describes the period being waited on.
+        // The period started at the customer's midnight, so each bound compares it with a day of
+        // the customer's calendar, as the controller's due times do. Scalar subqueries rather than
+        // joins, so the query source stays `invoice` alone; COALESCE keeps a 0-hour grace explicit.
         .filter(
-            i_dsl::billing_period_start
-                .gt((now - chrono::Duration::days(horizon_days)).date())
-                // Scalar subquery rather than a join, so the query source stays `invoice` alone.
-                // `invoicing_entity_id` is NOT NULL, but COALESCE keeps a 0-hour grace explicit.
-                .or(diesel::dsl::sql::<diesel::sql_types::Bool>(
-                    "\"invoice\".\"billing_period_start\" + (COALESCE((SELECT \"grace_period_hours\" \
-                     FROM \"invoicing_entity\" WHERE \"invoicing_entity\".\"id\" = \"invoice\".\"invoicing_entity_id\"), 0) \
-                     * INTERVAL '1 hour') > ",
-                )
-                .bind::<diesel::sql_types::Timestamp, _>(now)),
+            diesel::dsl::sql::<diesel::sql_types::Bool>(
+                "(\"invoice\".\"billing_period_start\" > (SELECT billing_day(customer_zone_at(\
+                 c.timezone, c.timezone_history, a.at), a.at) FROM (SELECT ",
+            )
+            .bind::<diesel::sql_types::Timestamptz, _>(now.and_utc())
+            .sql(
+                "::timestamptz AS at) a, \"customer\" c \
+                 WHERE c.id = \"invoice\".\"customer_id\") - CAST(",
+            )
+            .bind::<diesel::sql_types::BigInt, _>(horizon_days)
+            .sql(
+                " AS INTEGER) OR \"invoice\".\"billing_period_start\" > (SELECT billing_day(\
+                 customer_zone_at(c.timezone, c.timezone_history, a.at), a.at) FROM (SELECT ",
+            )
+            .bind::<diesel::sql_types::Timestamptz, _>(now.and_utc())
+            .sql(
+                " - COALESCE((SELECT \"grace_period_hours\" FROM \"invoicing_entity\" \
+                 WHERE \"invoicing_entity\".\"id\" = \"invoice\".\"invoicing_entity_id\"), 0) \
+                 * INTERVAL '1 hour' AS at) a, \"customer\" c \
+                 WHERE c.id = \"invoice\".\"customer_id\"))",
+            ),
         )
         .into_boxed()
 }
@@ -3027,12 +3087,13 @@ impl InvoiceRow {
 
 #[cfg(test)]
 mod refreshable_drafts_tests {
+    use common_domain::timezone::UtcDay;
     use diesel::debug_query;
 
     fn where_clause() -> String {
         let now = chrono::NaiveDate::from_ymd_opt(2026, 8, 25)
             .unwrap()
-            .and_hms_opt(12, 0, 0)
+            .utc_and_hms_opt(12, 0, 0)
             .unwrap();
         let sql = debug_query::<diesel::pg::Pg, _>(&super::refreshable_drafts_filter(1, 7, now))
             .to_string();
@@ -3118,5 +3179,51 @@ mod refreshable_drafts_tests {
         let sql = where_clause();
         assert!(sql.contains("!= ALL"), "{sql}");
         assert!(sql.contains("payment_transaction"), "{sql}");
+    }
+}
+
+/// When a draft finalizes.
+#[derive(Debug, Clone, diesel::Queryable)]
+pub struct DraftFinalization {
+    pub invoice_id: InvoiceId,
+    pub finalize_after: NaiveDateTime,
+}
+
+/// A customer's stored instants, read and moved when its zones change (ADR-0029).
+impl DraftFinalization {
+    /// The customer's invoices finalizing at or after `from`.
+    pub async fn of_customer_from(
+        conn: &mut PgConn,
+        customer_id: CustomerId,
+        from: NaiveDateTime,
+    ) -> DbResult<Vec<Self>> {
+        use crate::schema::invoice::dsl as i;
+        use diesel_models_core::run::RunQueryDsl;
+
+        i::invoice
+            .filter(i::customer_id.eq(customer_id))
+            .filter(i::finalize_after.ge(from))
+            .select((i::id, i::finalize_after.assume_not_null()))
+            .load(conn)
+            .await
+            .attach("Error while reading a customer's draft finalizations")
+            .into_db_result()
+    }
+
+    pub async fn move_to(
+        conn: &mut PgConn,
+        invoice_id: InvoiceId,
+        finalize_after: NaiveDateTime,
+    ) -> DbResult<()> {
+        use crate::schema::invoice::dsl as i;
+        use diesel_models_core::run::RunQueryDsl;
+
+        diesel::update(i::invoice.filter(i::id.eq(invoice_id)))
+            .set(i::finalize_after.eq(finalize_after))
+            .execute(conn)
+            .await
+            .attach("Error while moving a draft's finalization")
+            .into_db_result()
+            .map(drop)
     }
 }

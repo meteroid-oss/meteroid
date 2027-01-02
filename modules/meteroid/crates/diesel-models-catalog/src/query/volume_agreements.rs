@@ -1,8 +1,9 @@
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use common_domain::ids::{
     CustomerId, InvoiceId, QuoteId, SubscriptionId, TenantId, VolumeAgreementId,
 };
 use diesel::prelude::*;
+use diesel_models_core::calendar::{billing_day, customer_zone_at};
 use diesel_models_core::run::RunQueryDsl;
 
 use crate::schema::{
@@ -109,20 +110,28 @@ impl VolumeAgreementMemberRow {
             .map_err(Into::into)
     }
 
-    /// The customers of the agreement's members, theirs in force on `on`.
+    /// The customers of the agreement's members, theirs in force on the day holding `now` of
+    /// each member's own calendar.
     pub async fn member_customers(
         conn: &mut PgConn,
         tenant_id: TenantId,
         agreement_id: VolumeAgreementId,
-        on: NaiveDate,
+        now: DateTime<Utc>,
     ) -> DbResult<Vec<CustomerId>> {
-        use crate::schema::subscription as s;
+        use crate::schema::{customer as c, subscription as s};
         vam::table
             .inner_join(s::table.on(s::id.eq(vam::subscription_id)))
+            .inner_join(c::table.on(c::id.eq(s::customer_id)))
             .filter(vam::tenant_id.eq(tenant_id))
             .filter(s::tenant_id.eq(tenant_id))
             .filter(vam::agreement_id.eq(agreement_id))
-            .filter(vam::until_date.is_null().or(vam::until_date.gt(on)))
+            .filter(
+                vam::until_date.is_null().or(vam::until_date.gt(billing_day(
+                    customer_zone_at(c::timezone, c::timezone_history, now),
+                    now,
+                )
+                .nullable())),
+            )
             .select(s::customer_id)
             .distinct()
             .load(conn)
@@ -130,14 +139,15 @@ impl VolumeAgreementMemberRow {
             .map_err(Into::into)
     }
 
-    /// The other customers in force on `on` in an agreement one of `customer_ids` is a member of.
+    /// The other customers in an agreement one of `customer_ids` is a member of, in force on the
+    /// day holding `now` of each one's own calendar.
     pub async fn peer_customers(
         conn: &mut PgConn,
         tenant_id: TenantId,
         customer_ids: &[CustomerId],
-        on: NaiveDate,
+        now: DateTime<Utc>,
     ) -> DbResult<Vec<CustomerId>> {
-        use crate::schema::subscription as s;
+        use crate::schema::{customer as c, subscription as s};
         let agreements: Vec<VolumeAgreementId> = vam::table
             .inner_join(s::table.on(s::id.eq(vam::subscription_id)))
             .filter(vam::tenant_id.eq(tenant_id))
@@ -151,10 +161,17 @@ impl VolumeAgreementMemberRow {
         }
         vam::table
             .inner_join(s::table.on(s::id.eq(vam::subscription_id)))
+            .inner_join(c::table.on(c::id.eq(s::customer_id)))
             .filter(vam::tenant_id.eq(tenant_id))
             .filter(s::tenant_id.eq(tenant_id))
             .filter(vam::agreement_id.eq_any(&agreements))
-            .filter(vam::until_date.is_null().or(vam::until_date.gt(on)))
+            .filter(
+                vam::until_date.is_null().or(vam::until_date.gt(billing_day(
+                    customer_zone_at(c::timezone, c::timezone_history, now),
+                    now,
+                )
+                .nullable())),
+            )
             .filter(s::customer_id.ne_all(customer_ids))
             .select(s::customer_id)
             .distinct()

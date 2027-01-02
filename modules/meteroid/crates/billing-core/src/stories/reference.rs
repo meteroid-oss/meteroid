@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use chrono::{Days, NaiveDate};
 
 use super::events::Events;
-use super::story::{Built, Kind, Price, grid_for, midnight};
+use super::story::{Built, Kind, Price, grid_for};
 use crate::charge::Fee;
 use crate::facts::{Billing, Facts, FeeFact};
 use crate::timeline::{Grid, windows};
@@ -419,17 +419,18 @@ impl<'a> Reference<'a> {
     /// ending's instant (R-016), times that row's rate.
     fn usage(&self, lineage: &Fee, events: &Events) -> i64 {
         let ending = self.facts.effective_ending().expect("an ended story");
-        let from = midnight(self.start);
+        let timezone_history = &self.facts.timezone_history;
         let mut total = 0;
         let mut day = self.start;
-        while midnight(day) < ending.at {
+        while timezone_history.start_of(day) < ending.at {
+            let next = day + Days::new(1);
             if let Some(row) = self.row(lineage, day)
                 && row.fee.kind == Kind::Usage
             {
-                let until = (midnight(day) + chrono::Duration::days(1)).min(ending.at);
-                total += row.fee.amount * events.units(midnight(day).max(from), until);
+                let until = timezone_history.start_of(next).min(ending.at);
+                total += row.fee.amount * events.units(timezone_history.start_of(day), until);
             }
-            day = day + Days::new(1);
+            day = next;
         }
         total
     }
@@ -448,8 +449,8 @@ pub fn packs_billed(built: &Built) -> BTreeMap<Fee, i64> {
             continue;
         }
         let due = |day: NaiveDate| match next {
-            Some(next) => midnight(day) < next,
-            None => midnight(day) <= built.until,
+            Some(next) => built.timezone_history.start_of(day) < next,
+            None => built.timezone_history.start_of(day) <= built.until,
         };
         let mut owed: BTreeMap<(Fee, Period, NaiveDate), i64> = BTreeMap::new();
         for (lineage, key, day, amount) in Reference::until(facts, horizon).packs() {

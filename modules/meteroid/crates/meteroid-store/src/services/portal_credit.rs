@@ -16,6 +16,7 @@ use common_domain::ids::{
     BaseId, BillableMetricId, CreditGrantId, CustomerId, EntitlementEntityId, InvoiceId,
     SubscriptionAddOnId, SubscriptionId, SubscriptionPriceComponentId, TenantId,
 };
+use common_domain::timezone_history::TimezoneHistory;
 use diesel_models::billable_metrics::BillableMetricRow;
 use diesel_models::credit_units::CreditUnitRow;
 use diesel_models::customer_credit::PlanCreditRuleRow;
@@ -77,10 +78,6 @@ fn overflow() -> Report<StoreError> {
     ))
 }
 
-fn day_start(date: NaiveDate) -> DateTime<Utc> {
-    date.and_time(chrono::NaiveTime::MIN).and_utc()
-}
-
 /// Whether a subscription bills usage in the wallet's denomination: its currency, or a credit
 /// unit one of its components is priced or funded in.
 fn subscription_uses(
@@ -128,11 +125,15 @@ fn portal_source(grant: &CreditGrant, automatic_top_up: bool) -> PortalCreditSou
 
 /// `used` linearly extrapolated over the whole period, from what was used by `as_of`.
 fn project_usage(
+    timezone_history: &TimezoneHistory,
     used_minor: i64,
     period: (NaiveDate, NaiveDate),
     as_of: DateTime<Utc>,
 ) -> Option<i64> {
-    let (start, end) = (day_start(period.0), day_start(period.1));
+    let (start, end) = (
+        timezone_history.start_of(period.0),
+        timezone_history.start_of(period.1),
+    );
     let total = (end - start).num_seconds();
     if total <= 0 {
         return None;
@@ -274,6 +275,8 @@ fn wallet_metric(lines: &[&LineItem], wallet: &CreditWallet) -> Option<BillableM
 }
 
 struct ActiveSubscriptions {
+    /// The customer's billing calendar.
+    timezone_history: TimezoneHistory,
     subscriptions: Vec<Subscription>,
     components: HashMap<SubscriptionId, Vec<SubscriptionComponent>>,
     cancellations: HashMap<SubscriptionId, NaiveDate>,
@@ -407,7 +410,6 @@ impl ServicesEdge {
         tenant_id: TenantId,
         customer_id: CustomerId,
     ) -> StoreResult<ActiveSubscriptions> {
-        let today = common_clock::now().date_naive();
         let mut subscriptions = self
             .store
             .list_subscriptions(
@@ -440,8 +442,20 @@ impl ServicesEdge {
             .list_pending_cancellations(tenant_id, &ids)
             .await?;
         let mut conn = self.store.get_conn().await?;
+        let timezone_history = match subscriptions.first() {
+            Some(subscription) => subscription.timezone_history.clone(),
+            None => diesel_models::customers::CustomerRow::timezone_history_of(
+                &mut conn,
+                tenant_id,
+                customer_id,
+            )
+            .await
+            .map_err(Into::<Report<StoreError>>::into)?,
+        };
+        let today = timezone_history.day_of(common_clock::now());
         let components = components_in_effect(&mut conn, tenant_id, &ids, today).await?;
         Ok(ActiveSubscriptions {
+            timezone_history,
             subscriptions,
             components,
             cancellations,
@@ -717,7 +731,9 @@ impl ServicesEdge {
                 .then(|| {
                     usages
                         .iter()
-                        .map(|(used, period)| project_usage(*used, *period, now))
+                        .map(|(used, period)| {
+                            project_usage(&active.timezone_history, *used, *period, now)
+                        })
                         .try_fold(0_i64, |sum, projected| sum.checked_add(projected?))
                 })
                 .flatten();
@@ -866,10 +882,11 @@ impl ServicesEdge {
             });
         }
 
+        let timezone_history = &active.timezone_history;
         let quantities = join_all(quantity_reads.into_iter().map(|read| async move {
             let (metrics, start) = read?;
             let period = UsagePeriod {
-                start: day_start(start).naive_utc(),
+                start: timezone_history.start_of(start).naive_utc(),
                 end: now.naive_utc(),
             };
             let mut quantity = Decimal::ZERO;
@@ -1300,10 +1317,21 @@ impl ServicesEdge {
         tenant_id: TenantId,
         subscription_ids: &[SubscriptionId],
     ) -> StoreResult<PortalPlanInputsBySubscription> {
+        let Some(first) = subscription_ids.first() else {
+            return Ok(HashMap::new());
+        };
         let now = common_clock::now();
-        let today = now.date_naive();
         let (components, mut add_ons, minimums, seats) = {
             let mut conn = self.store.get_conn().await?;
+            // The portal shows one customer's subscriptions: they share that customer's calendar.
+            let timezone_history =
+                diesel_models::subscriptions::SubscriptionRow::get_subscription_by_id(
+                    &mut conn, &tenant_id, *first,
+                )
+                .await
+                .map_err(Into::<Report<StoreError>>::into)?
+                .timezone_history()?;
+            let today = timezone_history.day_of(now);
             let mut components =
                 components_in_effect(&mut conn, tenant_id, subscription_ids, today).await?;
             let mut add_ons =
@@ -1485,16 +1513,37 @@ mod tests {
 
     #[test]
     fn usage_is_projected_linearly_over_the_period() {
-        let as_of = day_start(date(11));
-        assert_eq!(project_usage(150, (date(1), date(21)), as_of), Some(300));
+        let as_of = common_domain::timezone::Timezone::UTC.start_of(date(11));
+        assert_eq!(
+            project_usage(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
+                150,
+                (date(1), date(21)),
+                as_of
+            ),
+            Some(300)
+        );
     }
 
     #[test]
     fn no_projection_right_after_the_period_starts_and_none_past_its_end() {
-        let start = day_start(date(1));
-        assert_eq!(project_usage(150, (date(1), date(21)), start), None);
+        let start = common_domain::timezone::Timezone::UTC.start_of(date(1));
         assert_eq!(
-            project_usage(150, (date(1), date(21)), day_start(date(25))),
+            project_usage(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
+                150,
+                (date(1), date(21)),
+                start
+            ),
+            None
+        );
+        assert_eq!(
+            project_usage(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
+                150,
+                (date(1), date(21)),
+                common_domain::timezone::Timezone::UTC.start_of(date(25))
+            ),
             Some(150)
         );
     }
@@ -1541,21 +1590,26 @@ mod tests {
     fn a_limit_is_reached_at_its_first_crossing_in_the_current_window() {
         let monitor = Uuid::new_v4();
         let other = Uuid::new_v4();
-        let window = day_start(date(1));
+        let window = common_domain::timezone::Timezone::UTC.start_of(date(1));
         let crossing = |monitor_id: Uuid, start: DateTime<Utc>, fired: u32| LimitCrossing {
             monitor_id,
             window_start: Some(start),
-            fired_at: day_start(date(fired)),
+            fired_at: common_domain::timezone::Timezone::UTC.start_of(date(fired)),
         };
         let crossings = vec![
-            crossing(monitor, day_start(date(1)) - chrono::Duration::days(30), 2),
+            crossing(
+                monitor,
+                common_domain::timezone::Timezone::UTC.start_of(date(1))
+                    - chrono::Duration::days(30),
+                2,
+            ),
             crossing(monitor, window, 9),
             crossing(monitor, window, 6),
             crossing(other, window, 3),
         ];
         assert_eq!(
             reached_at(&crossings, &[monitor], window),
-            Some(day_start(date(6)))
+            Some(common_domain::timezone::Timezone::UTC.start_of(date(6)))
         );
         assert_eq!(reached_at(&crossings, &[Uuid::new_v4()], window), None);
     }
@@ -1653,13 +1707,13 @@ mod tests {
             source_id: Uuid::now_v7(),
             invoice_id: None,
             credit_note_id: None,
-            effective_at: day_start(date(1)),
+            effective_at: common_domain::timezone::Timezone::UTC.start_of(date(1)),
             expires_at: None,
             state: CreditGrantState::Active,
             reason: reason.to_owned(),
             reference: None,
             created_by: None,
-            created_at: day_start(date(1)),
+            created_at: common_domain::timezone::Timezone::UTC.start_of(date(1)),
             cost: None,
             scope: meteroid_domain::credit::GrantScope::customer_wide(),
             ends_at: None,

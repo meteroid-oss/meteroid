@@ -14,6 +14,7 @@ use crate::harness::{TestEnv, test_env_with_seed};
 use crate::meteroid_it;
 use crate::meteroid_it::clients::AllClients;
 use crate::meteroid_it::container::SeedLevel;
+use common_domain::timezone::{UtcDay, UtcDayOf};
 
 async fn setup() -> (TestEnv, AllClients) {
     let env = test_env_with_seed(SeedLevel::PLANS).await;
@@ -28,7 +29,7 @@ async fn setup() -> (TestEnv, AllClients) {
 }
 
 fn next_first_of_month() -> NaiveDate {
-    let today = common_clock::now().date_naive();
+    let today = common_clock::now().utc_day();
     NaiveDate::from_ymd_opt(today.year(), today.month(), 1)
         .unwrap()
         .checked_add_months(Months::new(1))
@@ -272,7 +273,7 @@ async fn a_signed_payment_schedule_bills_each_milestone_once() {
     use meteroid_domain::subscription_phases::{MilestoneDue, MilestoneState, QuoteMilestone};
     let (env, clients) = setup().await;
     let setup = &env.setup;
-    let today = common_clock::now().date_naive();
+    let today = common_clock::now().utc_day();
     let quote_id = quote_starting(&clients, today, None).await;
     let later = today.checked_add_days(chrono::Days::new(40)).unwrap();
     setup
@@ -382,12 +383,9 @@ async fn a_signed_payment_schedule_bills_each_milestone_once() {
         }
     ));
 
+    env.set_now(later.utc_and_hms_opt(12, 0, 0).unwrap().and_utc());
     assert_eq!(
-        setup
-            .services
-            .bill_due_milestones(later)
-            .await
-            .expect("sweep"),
+        setup.services.bill_due_milestones().await.expect("sweep"),
         1
     );
     assert_eq!(billed("Training").await, vec![30_000]);

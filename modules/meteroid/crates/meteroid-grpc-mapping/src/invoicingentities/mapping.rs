@@ -62,6 +62,7 @@ pub mod invoicing_entities {
         proto: server::InvoicingEntityData,
     ) -> Result<domain::InvoicingEntityNew, tonic::Status> {
         Ok(domain::InvoicingEntityNew {
+            timezone: crate::utils::timezone_from_proto(proto.timezone)?,
             legal_name: proto.legal_name,
             invoice_number_pattern: proto.invoice_number_pattern,
             credit_note_number_pattern: proto.credit_note_number_pattern,
@@ -128,6 +129,7 @@ pub mod invoicing_entities {
     ) -> Result<domain::InvoicingEntityPatch, tonic::Status> {
         reject_unsupported_language(proto.invoicing_language.clone())?;
         Ok(domain::InvoicingEntityPatch {
+            timezone: crate::utils::timezone_from_proto(proto.timezone.clone())?,
             id,
             legal_name: proto.legal_name,
             invoice_number_pattern: proto.invoice_number_pattern,
@@ -227,6 +229,7 @@ pub mod invoicing_entities {
             id: domain.id.as_proto(),
             local_id: domain.id.as_proto(), // todo remove me
             is_default: domain.is_default,
+            timezone: domain.timezone.name().to_owned(),
             legal_name: domain.legal_name,
             invoice_number_pattern: domain.invoice_number_pattern,
             credit_note_number_pattern: domain.credit_note_number_pattern,

@@ -89,6 +89,7 @@ message ListWalletGrantsResponse {
   // How each of `grants` was consumed.
   repeated GrantActivity activity = 2;
   meteroid.common.v1.PaginationResponse pagination_meta = 3;
+  reserved 4;
 }
 
 message ListWalletSummariesRequest {
@@ -126,7 +127,8 @@ message GrantCreditRequest {
   string idempotency_key = 8;
   // Restricts the credit to charges of these products; empty pays every product.
   repeated string applicable_product_ids = 9;
-  // Instead of `expires_at`: months from now (1 to 120), computed in UTC and clamped to the
+  // Instead of `expires_at`: months (1 to 120). The credit expires at the customer's midnight
+  // starting the day that many months after today on the customer's calendar, clamped to the
   // month's last day.
   optional uint32 expires_in_months = 10;
   // The customer's live subscription the credit belongs to; unset pays any of them.
@@ -162,7 +164,9 @@ message SellCreditRequest {
   string customer_id = 1;
   string wallet_id = 2;
   int64 amount = 3;
-  // Months the credit stays spendable once the invoice is paid (1 to 120).
+  // Months the credit stays spendable once the invoice is paid (1 to 120): it expires at the
+  // customer's midnight starting the day that many months after the payment day on the
+  // customer's calendar, clamped to the month's last day.
   optional uint32 expires_in_months = 4;
   optional string note = 5;
   // A retry with the same key finishes issuing the same invoice.
@@ -195,8 +199,9 @@ message TopUpWalletRequest {
   // customer's currency, as a decimal string) instead of the customer's agreed price or the list
   // price.
   optional string unit_price = 7;
-  // Instead of `expires_at`: months (1 to 120) from the key's first request, computed in UTC
-  // and clamped to the month's last day; a retry under the key keeps that expiry.
+  // Instead of `expires_at`: months (1 to 120). The credit expires at the customer's midnight
+  // starting the day that many months after the key's first request on the customer's calendar,
+  // clamped to the month's last day; a retry under the key keeps that expiry.
   optional uint32 expires_in_months = 8;
   // Credit unit wallets: the price per credit the operator was shown; a top-up at another one is
   // refused before anything is charged.

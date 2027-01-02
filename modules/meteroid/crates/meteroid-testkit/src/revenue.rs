@@ -5,6 +5,7 @@ use std::sync::{Arc, OnceLock};
 
 use chrono::{NaiveDate, NaiveDateTime};
 use common_domain::ids::{CreditGrantId, CustomerId, InvoiceId, PlanId};
+use common_domain::timezone::Timezone;
 use meteroid_store::Store;
 
 #[derive(Debug, Clone)]
@@ -81,7 +82,7 @@ pub async fn revenue(store: &Store, customer: CustomerId, as_of: NaiveDate) -> O
             row.recognition_end,
             row.recognition_from
         );
-        if row.billed_at.date() <= as_of {
+        if Timezone::UTC.day_of(row.billed_at.and_utc()) <= as_of {
             revenue.billed += row.amount_subtotal_cents;
         }
         // A one-day window is recognized at an instant of its day (a draw, a lapse): it counts

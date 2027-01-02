@@ -1,8 +1,9 @@
 use crate::portal::pricing::cadence_to_proto;
 use crate::wallets::mapping::{product_name, timestamp};
-use chrono::NaiveTime;
 use common_domain::ids::{CreditGrantId, InvoiceId, ProductId};
+use common_domain::timezone_history::TimezoneHistory;
 use meteroid_app::conversions::ProtoConv;
+use meteroid_app::conversions::customer_timestamp;
 use meteroid_domain::credit::{
     AutomaticTopUp, CreditApplication, CreditGrant, CreditGrantSource, CreditGrantState,
     CreditLedgerEntry, CreditWallet, GrantClassification, LedgerEntryKind, WalletHealth,
@@ -56,7 +57,7 @@ fn grant_scope(
     }
 }
 
-fn credit_group(group: &CreditGroup) -> server::CreditGroup {
+fn credit_group(group: &CreditGroup, timezone_history: &TimezoneHistory) -> server::CreditGroup {
     server::CreditGroup {
         kind: grant_kind(group.kind).into(),
         label: group.label.clone(),
@@ -65,7 +66,9 @@ fn credit_group(group: &CreditGroup) -> server::CreditGroup {
         usage_only: group.application == CreditApplication::Usage,
         available: group.available_minor,
         upcoming: group.upcoming_minor,
-        next_lapse_at: group.next_lapse_at.map(timestamp),
+        next_lapse_at: group
+            .next_lapse_at
+            .map(|at| customer_timestamp(at, timezone_history)),
         next_lapse_amount: group.next_lapse_minor,
         rollover: group.rollover.map(|rollover| server::RolloverCap {
             max_amount: rollover.max_minor,
@@ -80,6 +83,7 @@ fn grant(
     credit_unit: bool,
     product_names: &HashMap<ProductId, String>,
     plans: &GrantPlans,
+    timezone_history: &TimezoneHistory,
 ) -> Result<server::CreditGrant, Status> {
     Ok(server::CreditGrant {
         id: grant.id.as_proto(),
@@ -93,8 +97,10 @@ fn grant(
         }
         .into(),
         promotional: grant.classification == GrantClassification::Promotional,
-        effective_at: Some(timestamp(grant.effective_at)),
-        expires_at: grant.expires_at.map(timestamp),
+        effective_at: customer_timestamp(grant.effective_at, timezone_history),
+        expires_at: grant
+            .expires_at
+            .map(|at| customer_timestamp(at, timezone_history)),
         expired_amount: grant.expired_minor,
         applicable_products: grant
             .scope
@@ -127,6 +133,7 @@ pub fn wallet(
     sale: Option<&meteroid_store::services::UnitSale>,
     product_names: &HashMap<ProductId, String>,
     plans: &GrantPlans,
+    timezone_history: &TimezoneHistory,
 ) -> Result<server::Wallet, Status> {
     let credit_unit = wallet.credit_unit.is_some();
     Ok(server::Wallet {
@@ -138,13 +145,13 @@ pub fn wallet(
             .grants
             .iter()
             .filter(|stored| !stored.used_up())
-            .map(|stored| grant(stored, credit_unit, product_names, plans))
+            .map(|stored| grant(stored, credit_unit, product_names, plans, timezone_history))
             .collect::<Result<_, _>>()?,
         groups: groups::credit_groups(&wallet.grants, credit_unit, plans, |id| {
             product_name(product_names, id)
         })
         .iter()
-        .map(credit_group)
+        .map(|group| credit_group(group, timezone_history))
         .collect(),
         auto_top_up: stored.map(|stored| auto_top_up(&stored.config, !stored.parked)),
         // A credit unit is bought only once it has a price in the customer's currency.
@@ -203,6 +210,7 @@ pub fn ledger_entry(
     wallet: &CreditWallet,
     automatic_top_up_grants: &HashSet<CreditGrantId>,
     invoice_numbers: &HashMap<InvoiceId, String>,
+    timezone_history: &TimezoneHistory,
 ) -> server::LedgerEntry {
     let grant = wallet
         .grants
@@ -241,7 +249,7 @@ pub fn ledger_entry(
         description: description(&movement, grant, invoice_number),
         invoice_id: entry.invoice_id.map(|id| id.as_proto()),
         credit_note_id: entry.credit_note_id.map(|id| id.as_proto()),
-        effective_at: Some(timestamp(entry.effective_at)),
+        effective_at: customer_timestamp(entry.effective_at, timezone_history),
         invoice_number: invoice_number.map(str::to_owned),
     }
 }
@@ -266,6 +274,7 @@ fn grant_view(
     credit_unit: bool,
     product_names: &HashMap<ProductId, String>,
     plans: &GrantPlans,
+    timezone_history: &TimezoneHistory,
 ) -> server::CreditGrantView {
     server::CreditGrantView {
         id: grant.grant.id.as_proto(),
@@ -273,8 +282,11 @@ fn grant_view(
         amount: grant.grant.amount_minor,
         remaining: grant.grant.remaining_minor,
         remaining_after_usage: grant.remaining_after_usage_minor,
-        effective_at: Some(timestamp(grant.grant.effective_at)),
-        expires_at: grant.grant.expires_at.map(timestamp),
+        effective_at: customer_timestamp(grant.grant.effective_at, timezone_history),
+        expires_at: grant
+            .grant
+            .expires_at
+            .map(|at| customer_timestamp(at, timezone_history)),
         scheduled: grant.grant.state == CreditGrantState::Pending,
         rollover: grant
             .rollover_max_minor
@@ -302,6 +314,7 @@ pub fn wallet_overview(
     product_names: &HashMap<ProductId, String>,
     plans: &GrantPlans,
     outlooks: &[CreditOutlook],
+    timezone_history: &TimezoneHistory,
 ) -> Result<server::WalletOverview, Status> {
     let credit_unit = overview.wallet.credit_unit.is_some();
     Ok(server::WalletOverview {
@@ -314,15 +327,16 @@ pub fn wallet_overview(
             sale,
             product_names,
             plans,
+            timezone_history,
         )?),
         grants: overview
             .grants
             .iter()
-            .map(|grant| grant_view(grant, credit_unit, product_names, plans))
+            .map(|grant| grant_view(grant, credit_unit, product_names, plans, timezone_history))
             .collect(),
         period: overview.period.map(|(start, end)| server::CreditPeriod {
-            start: Some(timestamp(start.and_time(NaiveTime::MIN).and_utc())),
-            end: Some(timestamp(end.and_time(NaiveTime::MIN).and_utc())),
+            start: customer_timestamp(timezone_history.start_of(start), timezone_history),
+            end: customer_timestamp(timezone_history.start_of(end), timezone_history),
         }),
         projected_usage: overview.projected_usage_minor,
         usage_quantity: overview
@@ -337,7 +351,10 @@ pub fn wallet_overview(
                 ),
             }),
         totals: Some(server::CreditTotals {
-            since: overview.totals.since.map(timestamp),
+            since: overview
+                .totals
+                .since
+                .map(|at| customer_timestamp(at, timezone_history)),
             added: overview.totals.added_minor,
             used: overview.totals.used_minor,
             expired: overview.totals.expired_minor,
@@ -354,7 +371,7 @@ pub fn wallet_overview(
                 price_excludes_tax: next.price_excludes_tax,
             }),
         next_expiry: overview.next_expiry.map(|next| server::ExpiringCredit {
-            expires_at: Some(timestamp(next.expires_at)),
+            expires_at: customer_timestamp(next.expires_at, timezone_history),
             remaining: next.remaining_minor,
             rollover_amount: next.rollover_minor,
         }),

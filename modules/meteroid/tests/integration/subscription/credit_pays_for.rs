@@ -23,6 +23,7 @@ use crate::data::ids::*;
 use crate::harness::TestEnv;
 use crate::harness::subscription;
 use common_domain::ids::{BaseId, ProductId};
+use common_domain::timezone::UtcDay;
 use meteroid_domain::enums::BillingPeriodEnum;
 use meteroid_domain::price_components::{PriceEntry, PriceInput};
 use meteroid_domain::subscription_components::{CreateSubscriptionComponents, ExtraComponent};
@@ -34,8 +35,8 @@ fn set(
     units: i64,
 ) {
     let (start, end) = (
-        date(2024, 1, 1).and_time(NaiveTime::MIN),
-        date(2024, 2, 1).and_time(NaiveTime::MIN),
+        date(2024, 1, 1).utc_and_time(NaiveTime::MIN),
+        date(2024, 2, 1).utc_and_time(NaiveTime::MIN),
     );
     usage.set_usage(
         MockUsageDataParams {

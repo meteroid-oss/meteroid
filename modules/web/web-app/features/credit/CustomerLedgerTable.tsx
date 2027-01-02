@@ -10,7 +10,7 @@ import { PanelEmptyState } from '@/components/empty-state/PanelEmptyState'
 import Pagination from '@/components/table/CustomTable/components/Pagination'
 import { SimpleTable } from '@/components/table/SimpleTable'
 import { formatWalletAmount, walletTitle } from '@/features/credit/format'
-import { formatDate, ledgerMovementLabel } from '@/features/credit/labels'
+import { ledgerMovementLabel } from '@/features/credit/labels'
 import { LEDGER_PAGE_SIZE, customerLedgerCsvUrl } from '@/features/credit/ledgerExport'
 import { FrameFooter, framedTable } from '@/features/customers/cards/ContainedTableSection'
 import { dashedLink } from '@/features/dashboard/cards/DashboardCard'
@@ -18,6 +18,8 @@ import { QUIET_BUTTON } from '@/features/pricing/lines/editorStyles'
 import { useBasePath } from '@/hooks/useBasePath'
 import { useQuery } from '@/lib/connectrpc'
 import { env } from '@/lib/env'
+import { customerDay } from '@/lib/utils/customerDay'
+import { formatDateOnly } from '@/lib/utils/date'
 import { CreditGrantSource, CreditGrantType, LedgerEntryType } from '@/rpc/api/wallets/v1/models_pb'
 import {
   exportCustomerLedger,
@@ -193,7 +195,11 @@ export const CustomerLedgerTable = ({
               Pending
             </Badge>
           ) : (
-            <span className="whitespace-nowrap">{formatDate(row.original.entry?.effectiveAt)}</span>
+            <span className="whitespace-nowrap">
+              {row.original.entry
+                ? formatDateOnly(customerDay(row.original.entry.effectiveAt))
+                : ''}
+            </span>
           ),
       },
       ...(scoped

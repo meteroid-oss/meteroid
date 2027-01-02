@@ -1,3 +1,5 @@
+import { customerDay } from '@/lib/utils/customerDay'
+
 import { compactNumber, decimalStr } from '../format'
 import {
   creditLimitReading,
@@ -17,10 +19,9 @@ import type { CreditLimitStatus, UsageLimitStatus } from '@/rpc/portal/customer/
 const Resets = ({ limit }: { limit: UsageLimitStatus }) =>
   limit.resetsAt ? (
     <span style={{ fontSize: 12.5, color: 'var(--mtp-text-2)', whiteSpace: 'nowrap' }}>
-      resets {boundaryDay(limit.resetsAt)}
+      resets {boundaryDay(customerDay(limit.resetsAt))}
     </span>
   ) : null
-
 
 const Unavailable = ({ limit }: { limit: UsageLimitStatus }) => (
   <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, fontSize: 13 }}>
@@ -142,7 +143,8 @@ export const LimitsCard = ({
 export const PlanLimitCard = ({ limit }: { limit: UsageLimitStatus }) => {
   const used = limit.groups[0]?.used ?? '0'
   const pct = limitPct(used, limit.limit)
-  const month = limitWindow(limit) === 'Monthly' ? boundaryMonth(limit.windowStart) : ''
+  const month =
+    limitWindow(limit) === 'Monthly' ? boundaryMonth(customerDay(limit.windowStart)) : ''
   return (
     <Card style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       <div

@@ -131,7 +131,6 @@ pub(in crate::services) async fn write_quote_milestones_tx(
         })
         .collect();
     db(SubscriptionMilestoneRow::insert_batch(conn, &written).await)?;
-    let today = common_clock::now().date_naive();
     let details = crate::repositories::SubscriptionInterface::get_subscription_details_with_conn(
         services.store.as_ref(),
         conn,
@@ -139,6 +138,10 @@ pub(in crate::services) async fn write_quote_milestones_tx(
         subscription_id,
     )
     .await?;
+    let today = details
+        .subscription
+        .timezone_history
+        .day_of(common_clock::now());
     for row in written {
         let due_now = match MilestoneDue::from_columns(&row.due, row.due_date) {
             MilestoneDue::Signature => true,
@@ -163,7 +166,13 @@ pub(in crate::services) async fn bill_milestone_tx(
 ) -> StoreResult<()> {
     use crate::services::evaluate::change::{Change, GiveBack};
     let sub = &details.subscription;
-    let today = common_clock::now().date_naive();
+    let today = sub.timezone_history.day_of(common_clock::now());
+    if let Some(due_date) = milestone.due_date.filter(|due_date| *due_date > today) {
+        return Err(invalid(format!(
+            "the milestone {} is due on {due_date}, after the customer's today {today}",
+            milestone.label
+        )));
+    }
     let id = milestone_row_id(milestone.id);
     let row = one_time_row(
         sub.id,
@@ -187,7 +196,13 @@ pub(in crate::services) async fn bill_milestone_tx(
                 actor,
                 sub,
                 &details.customer,
-                &Change::of_rows(today, GiveBack::LatestFirst, "milestone").without_packs(),
+                &Change::of_rows(
+                    &sub.timezone_history,
+                    today,
+                    GiveBack::LatestFirst,
+                    "milestone",
+                )
+                .without_packs(),
                 common_clock::now(),
                 "Contract milestone",
                 meteroid_domain::enums::CreditNoteOrigin::Amendment,
@@ -245,7 +260,16 @@ pub(crate) async fn replace_quote_milestones_tx(
     quote_id: QuoteId,
     milestones: &[QuoteMilestone],
 ) -> StoreResult<()> {
-    check_quote_milestones(milestones, common_clock::now().date_naive())?;
+    let customer_id =
+        db(diesel_models::quotes::QuoteRow::find_by_id(conn, tenant_id, quote_id).await)?
+            .customer_id;
+    let timezone_history = db(diesel_models::customers::CustomerRow::timezone_history_of(
+        conn,
+        tenant_id,
+        customer_id,
+    )
+    .await)?;
+    check_quote_milestones(milestones, timezone_history.day_of(common_clock::now()))?;
     let now = common_clock::now().naive_utc();
     let rows: Vec<QuoteMilestoneRow> = milestones
         .iter()
@@ -366,15 +390,12 @@ impl Services {
             .await
     }
 
-    /// Bills the milestones whose date has come, of live subscriptions, each in its own
-    /// transaction; returns how many were billed.
-    pub(in crate::services) async fn bill_due_milestones(
-        &self,
-        today: NaiveDate,
-    ) -> StoreResult<usize> {
+    /// Bills the milestones whose date has come on their customer's calendar, of live
+    /// subscriptions, each in its own transaction; returns how many were billed.
+    pub(in crate::services) async fn bill_due_milestones(&self) -> StoreResult<usize> {
         let due = {
             let mut conn = self.store.get_conn().await?;
-            db(SubscriptionMilestoneRow::list_due(&mut conn, today, 500).await)?
+            db(SubscriptionMilestoneRow::list_due(&mut conn, common_clock::now(), 500).await)?
         };
         let mut billed = 0;
         for (tenant_id, subscription_id, milestone_id) in due {
@@ -398,9 +419,9 @@ impl Services {
 }
 
 impl crate::services::ServicesEdge {
-    /// The milestones due by `today` billed (R-197).
-    pub async fn bill_due_milestones(&self, today: NaiveDate) -> StoreResult<usize> {
-        self.services.bill_due_milestones(today).await
+    /// The milestones due by their customer's today billed (R-197).
+    pub async fn bill_due_milestones(&self) -> StoreResult<usize> {
+        self.services.bill_due_milestones().await
     }
 }
 

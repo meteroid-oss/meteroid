@@ -6,6 +6,7 @@ use crate::invoice_lines::LineItem;
 use crate::payment_terms::PaymentTerms;
 use crate::payment_transactions::PaymentTransaction;
 use crate::{Address, CouponLineItem, Customer, InvoicingEntity, PlanVersionOverview};
+use common_domain::timezone_history::TimezoneHistory;
 
 use chrono::{NaiveDate, NaiveDateTime};
 use common_domain::einvoicing::ElectronicAddress;
@@ -204,9 +205,11 @@ fn emission_anchor(
     auto_advance: bool,
     grace_period_hours: i32,
 ) -> NaiveDate {
+    let timezone_history = &TimezoneHistory::UTC;
     emission_anchor_from(
+        timezone_history,
         today,
-        billing_period_start.and_time(chrono::NaiveTime::MIN),
+        timezone_history.start_of(billing_period_start).naive_utc(),
         auto_advance,
         grace_period_hours,
     )
@@ -214,14 +217,16 @@ fn emission_anchor(
 
 /// `emission_anchor` for a draft whose window ends at `window_end`.
 fn emission_anchor_from(
+    timezone_history: &TimezoneHistory,
     today: NaiveDate,
     window_end: NaiveDateTime,
     auto_advance: bool,
     grace_period_hours: i32,
 ) -> NaiveDate {
     if auto_advance {
-        let grace_end =
-            (window_end + chrono::Duration::hours(i64::from(grace_period_hours))).date();
+        let grace_end = timezone_history.day_of(
+            (window_end + chrono::Duration::hours(i64::from(grace_period_hours))).and_utc(),
+        );
         today.max(grace_end)
     } else {
         today
@@ -381,24 +386,37 @@ impl Invoice {
     /// manual, or backdated), so callers can label the emission date honestly.
     pub fn project_emission_dates(
         &mut self,
+        timezone_history: &TimezoneHistory,
         backdated: bool,
         auto_advance: bool,
         grace_period_hours: i32,
     ) -> bool {
-        self.project_emission_dates_ending(backdated, auto_advance, grace_period_hours, None)
+        self.project_emission_dates_ending(
+            timezone_history,
+            backdated,
+            auto_advance,
+            grace_period_hours,
+            None,
+        )
     }
 
     /// `project_emission_dates`; a draft created by the immediate termination at `terminated_at`
     /// bills up to that instant, and its grace starts there (`schedule_invoice_finalization`).
     fn project_emission_dates_ending(
         &mut self,
+        timezone_history: &TimezoneHistory,
         backdated: bool,
         auto_advance: bool,
         grace_period_hours: i32,
         terminated_at: Option<NaiveDateTime>,
     ) -> bool {
-        match self.projected_issue_date(backdated, auto_advance, grace_period_hours, terminated_at)
-        {
+        match self.projected_issue_date(
+            timezone_history,
+            backdated,
+            auto_advance,
+            grace_period_hours,
+            terminated_at,
+        ) {
             Some(issued_on) => {
                 self.issue_on(issued_on);
                 true
@@ -410,6 +428,7 @@ impl Invoice {
     /// The day a draft finalization will stamp as issued, `None` when it keeps its stored dates.
     fn projected_issue_date(
         &self,
+        timezone_history: &TimezoneHistory,
         backdated: bool,
         auto_advance: bool,
         grace_period_hours: i32,
@@ -418,21 +437,33 @@ impl Invoice {
         if !(self.can_edit() && !self.manual && !backdated) {
             return None;
         }
-        let opens = self.billing_period_start.and_time(chrono::NaiveTime::MIN);
+        let opens = timezone_history
+            .start_of(self.billing_period_start)
+            .naive_utc();
         let window_end = terminated_at
-            .filter(|at| at.date() == self.billing_period_start && self.created_at >= *at)
+            .filter(|at| {
+                timezone_history.day_of(at.and_utc()) == self.billing_period_start
+                    && self.created_at >= *at
+            })
             .map_or(opens, |at| at.max(opens));
         Some(emission_anchor_from(
-            common_clock::now().date_naive(),
+            timezone_history,
+            timezone_history.day_of(common_clock::now()),
             window_end,
             auto_advance,
             grace_period_hours,
         ))
     }
 
-    pub fn project_emission_dates_with(&mut self, ctx: Option<EmissionProjectionContext>) -> bool {
+    /// `calendar` is the invoice's customer's.
+    pub fn project_emission_dates_with(
+        &mut self,
+        timezone_history: &TimezoneHistory,
+        ctx: Option<EmissionProjectionContext>,
+    ) -> bool {
         let ctx = ctx.unwrap_or_default();
         self.project_emission_dates_ending(
+            timezone_history,
             ctx.backdated,
             ctx.auto_advance,
             ctx.grace_period_hours,
@@ -442,9 +473,14 @@ impl Invoice {
 
     /// The day it shows as issued: the day a draft's finalization will stamp, else its stored
     /// invoice date.
-    pub fn shown_issue_date(&self, ctx: Option<EmissionProjectionContext>) -> NaiveDate {
+    pub fn shown_issue_date(
+        &self,
+        timezone_history: &TimezoneHistory,
+        ctx: Option<EmissionProjectionContext>,
+    ) -> NaiveDate {
         let ctx = ctx.unwrap_or_default();
         self.projected_issue_date(
+            timezone_history,
             ctx.backdated,
             ctx.auto_advance,
             ctx.grace_period_hours,
@@ -983,6 +1019,7 @@ pub enum CustomerDetailsUpdate {
 mod emission_anchor_tests {
     use super::{emission_anchor, emission_anchor_from};
     use chrono::NaiveDate;
+    use common_domain::timezone::UtcDay;
 
     fn d(y: i32, m: u32, day: u32) -> NaiveDate {
         NaiveDate::from_ymd_opt(y, m, day).unwrap()
@@ -1025,9 +1062,15 @@ mod emission_anchor_tests {
     #[test]
     fn a_termination_s_grace_starts_at_its_instant() {
         let today = d(2026, 6, 1);
-        let cancelled = today.and_hms_opt(20, 0, 0).unwrap();
+        let cancelled = today.utc_and_hms_opt(20, 0, 0).unwrap();
         assert_eq!(
-            emission_anchor_from(today, cancelled, true, 12),
+            emission_anchor_from(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
+                today,
+                cancelled,
+                true,
+                12
+            ),
             d(2026, 6, 2)
         );
         assert_eq!(emission_anchor(today, today, true, 12), today);
@@ -1039,6 +1082,7 @@ mod identity_tests {
     use super::*;
     use crate::Address;
     use common_domain::country::CountryCode;
+    use common_domain::timezone::UtcDay;
 
     /// `tax_breakdown` is a jsonb column: rows written before `tax_kind` existed
     /// carry no such key, and must keep loading (and keep their stored label — the
@@ -1079,7 +1123,7 @@ mod identity_tests {
     fn at(day: u32) -> NaiveDateTime {
         NaiveDate::from_ymd_opt(2026, 8, day)
             .unwrap()
-            .and_hms_opt(0, 0, 0)
+            .utc_and_hms_opt(0, 0, 0)
             .unwrap()
     }
 
@@ -1358,6 +1402,7 @@ mod payment_terms_tests {
     use super::identity_tests::invoice;
     use super::*;
     use chrono::NaiveTime;
+    use common_domain::timezone::UtcDay;
 
     fn day(m: u32, d: u32) -> NaiveDate {
         NaiveDate::from_ymd_opt(2026, m, d).unwrap()
@@ -1371,13 +1416,20 @@ mod payment_terms_tests {
         draft.invoice_date = day(10, 1);
         draft.payment_terms = PaymentTerms::following(day(10, 1), 30);
 
-        let refused =
-            draft.override_due_date(day(9, 30), day(10, 1), day(10, 1).and_time(NaiveTime::MIN));
+        let refused = draft.override_due_date(
+            day(9, 30),
+            day(10, 1),
+            day(10, 1).utc_and_time(NaiveTime::MIN),
+        );
         assert!(refused.is_err());
         assert_eq!(draft.due_date(), day(10, 31));
 
         draft
-            .override_due_date(day(12, 1), day(10, 1), day(10, 1).and_time(NaiveTime::MIN))
+            .override_due_date(
+                day(12, 1),
+                day(10, 1),
+                day(10, 1).utc_and_time(NaiveTime::MIN),
+            )
             .unwrap();
         let mut issued = draft.clone();
         issued.issue_on(day(10, 11));

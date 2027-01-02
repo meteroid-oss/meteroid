@@ -19,6 +19,7 @@ import { SendQuoteDialog } from '@/features/quotes/SendQuoteDialog'
 import { useDuplicateQuote } from '@/features/quotes/detail/useQuoteActions'
 import { useBasePath } from '@/hooks/useBasePath'
 import { useQuery } from '@/lib/connectrpc'
+import { customerDay } from '@/lib/utils/customerDay'
 import { CustomPropertyEntityType } from '@/rpc/api/customproperties/v1/models_pb'
 import { Quote, QuoteStatus } from '@/rpc/api/quotes/v1/models_pb'
 import {
@@ -27,7 +28,7 @@ import {
   listQuotes,
   sendQuote,
 } from '@/rpc/api/quotes/v1/quotes-QuotesService_connectquery'
-import { parseAndFormatDate, parseAndFormatDateOptional } from '@/utils/date'
+import { formatDateOnlyOptional, parseAndFormatDate } from '@/utils/date'
 
 export interface QuotesTableProps {
   data: Quote[]
@@ -110,7 +111,7 @@ export const QuotesTable: FC<QuotesTableProps> = ({
         header: 'Expires',
         cell: ({ row }) => (
           <span className="text-muted-foreground">
-            {parseAndFormatDateOptional(row.original.expiresAt)}
+            {formatDateOnlyOptional(customerDay(row.original.expiresAt))}
           </span>
         ),
       },

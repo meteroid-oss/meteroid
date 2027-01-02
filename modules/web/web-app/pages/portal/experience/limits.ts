@@ -1,6 +1,5 @@
-import { timestampDate } from '@bufbuild/protobuf/wkt'
-
 import { productSections } from '@/features/entitlements/productGroups'
+import { customerDay } from '@/lib/utils/customerDay'
 import { LimitOrigin } from '@/rpc/portal/customer/v1/models_pb'
 
 import { clampPct, decimalStr } from './format'
@@ -19,7 +18,9 @@ const DAY_MS = 86_400_000
 export const limitWindow = (limit: UsageLimitStatus): Window | undefined => {
   if (!limit.windowStart || !limit.resetsAt) return undefined
   const days = Math.round(
-    (timestampDate(limit.resetsAt).getTime() - timestampDate(limit.windowStart).getTime()) / DAY_MS
+    (Date.parse(`${customerDay(limit.resetsAt)}T00:00:00Z`) -
+      Date.parse(`${customerDay(limit.windowStart)}T00:00:00Z`)) /
+      DAY_MS
   )
   if (days === 1) return 'Daily'
   if (days === 7) return 'Weekly'
@@ -85,11 +86,11 @@ export const limitReachedCopy = (limit: UsageLimitStatus, freePlan: boolean) => 
   const amount = `${decimalStr(limit.limit)}${freePlan ? ' free' : ''} ${limitNoun(limit)}`
   const span =
     window === 'Monthly'
-      ? ` for ${boundaryMonth(limit.windowStart)}`
+      ? ` for ${boundaryMonth(customerDay(limit.windowStart))}`
       : window === 'Daily'
         ? ' today'
         : ''
-  const resumes = limit.resetsAt ? boundaryDay(limit.resetsAt) : ''
+  const resumes = limit.resetsAt ? boundaryDay(customerDay(limit.resetsAt)) : ''
   const text = subject
     ? `${subject} has used all ${amount}${span}.${resumes ? ` Full access for it returns on ${resumes}.` : ''}`
     : `You've used all ${amount}${span}.${resumes ? ` Full access returns on ${resumes}.` : ''}`

@@ -263,7 +263,7 @@ impl Services {
     }
 
     /// The credit's expiry of a top-up asking it `months` after its key's first request: the one
-    /// that request resolved, else `months` from now.
+    /// that request resolved, else `months` after the customer's today.
     pub(crate) async fn top_up_expiry_in_months(
         &self,
         command: &TopUpWallet,
@@ -291,8 +291,14 @@ impl Services {
                 return Ok(at);
             }
         }
+        let timezone_history = diesel_models::customers::CustomerRow::timezone_history_of(
+            &mut conn,
+            command.tenant_id,
+            command.customer_id,
+        )
+        .await?;
         meteroid_domain::price_components::CreditExpiry::Month(months)
-            .resolve(common_clock::now())
+            .resolve(&timezone_history, common_clock::now())
             .ok_or_else(|| invalid("the credit expiry is out of range"))
     }
 

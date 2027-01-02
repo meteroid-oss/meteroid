@@ -9,6 +9,7 @@ use diesel_models_core::run::RunQueryDsl;
 
 use crate::errors::IntoDbResult;
 use common_domain::ids::TenantId;
+use common_domain::timezone::Timezone;
 use error_stack::ResultExt;
 
 impl NewSignupsTrend90DaysRow {
@@ -28,7 +29,7 @@ impl NewSignupsTrend90DaysRow {
 
         diesel::sql_query(raw_sql)
             .bind::<sql_types::Uuid, _>(tenant_id)
-            .bind::<sql_types::Date, _>(common_clock::now().date_naive())
+            .bind::<sql_types::Date, _>(Timezone::UTC.day_of(common_clock::now()))
             .get_result::<NewSignupsTrend90DaysRow>(conn)
             .await
             .attach("Error while fetching revenue trend")
@@ -85,7 +86,7 @@ impl DailyNewSignups90DaysRow {
 
         diesel::sql_query(raw_sql)
             .bind::<sql_types::Uuid, _>(tenant_id)
-            .bind::<sql_types::Date, _>(common_clock::now().date_naive())
+            .bind::<sql_types::Date, _>(Timezone::UTC.day_of(common_clock::now()))
             .get_results::<DailyNewSignups90DaysRow>(conn)
             .await
             .attach("Error while fetching daily new signups 90 days")
@@ -145,7 +146,7 @@ impl SubscriptionStateCountsRow {
 
         diesel::sql_query(raw_sql)
             .bind::<sql_types::Uuid, _>(tenant_id)
-            .bind::<sql_types::Date, _>(common_clock::now().date_naive())
+            .bind::<sql_types::Date, _>(Timezone::UTC.day_of(common_clock::now()))
             .get_result::<SubscriptionStateCountsRow>(conn)
             .await
             .attach("Error while counting subscriptions by state")
@@ -170,7 +171,7 @@ impl SubscriptionTrialConversionRateRow {
 
         diesel::sql_query(raw_sql)
             .bind::<sql_types::Uuid, _>(tenant_id)
-            .bind::<sql_types::Date, _>(common_clock::now().date_naive())
+            .bind::<sql_types::Date, _>(Timezone::UTC.day_of(common_clock::now()))
             .get_result::<SubscriptionTrialConversionRateRow>(conn)
             .await
             .attach("Error while fetching subscription trial conversion rate")
@@ -224,7 +225,7 @@ impl SubscriptionTrialToPaidConversionRow {
 
         diesel::sql_query(raw_sql)
             .bind::<sql_types::Uuid, _>(tenant_id)
-            .bind::<sql_types::Date, _>(common_clock::now().date_naive())
+            .bind::<sql_types::Date, _>(Timezone::UTC.day_of(common_clock::now()))
             .get_results::<SubscriptionTrialToPaidConversionRow>(conn)
             .await
             .attach("Error while fetching subscription trial to paid conversion")

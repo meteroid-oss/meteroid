@@ -8,6 +8,7 @@
 
 use chrono::{Datelike, NaiveDate, NaiveDateTime, Weekday};
 use common_domain::ids::{BaseId, CustomerId, TenantId};
+use common_domain::timezone::Timezone;
 use metering_grpc::meteroid::metering::v1::Event;
 use metering_grpc::meteroid::metering::v1::event::CustomerId as EventCustomerId;
 use meteroid_store::clients::usage::{IngestEventsRequest, UsageClient};
@@ -246,7 +247,7 @@ fn generate_window(stream: &UsageStream, c: &UsageCustomer, out: &mut Vec<Genera
                 };
                 let base = floor + (ceil - floor) * progress;
                 let value = (base * c.scale * growth * season * rng.range(0.9, 1.1)).max(0.0);
-                let ts = day.and_hms_opt(12, 0, 0).expect("valid midday");
+                let ts = Timezone::UTC.start_of(day).naive_utc() + chrono::Duration::hours(12);
                 out.push(GeneratedEvent {
                     id: event_id(&stream.metric_code, c.seed, epoch_day, 0),
                     code: stream.metric_code.clone(),
@@ -292,8 +293,10 @@ fn at_time(day: NaiveDate, rng: &mut Rng) -> NaiveDateTime {
     let hour = (7.0 + rng.range(0.0, 11.0) * rng.unit().powf(0.5)).min(23.0) as u32;
     let minute = (rng.unit() * 60.0) as u32;
     let second = (rng.unit() * 60.0) as u32;
-    day.and_hms_opt(hour.min(23), minute.min(59), second.min(59))
-        .expect("valid time")
+    Timezone::UTC.start_of(day).naive_utc()
+        + chrono::Duration::hours(i64::from(hour.min(23)))
+        + chrono::Duration::minutes(i64::from(minute.min(59)))
+        + chrono::Duration::seconds(i64::from(second.min(59)))
 }
 
 fn epoch_day(day: NaiveDate) -> i64 {
@@ -456,6 +459,7 @@ impl Rng {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use common_domain::timezone::UtcDayOf;
 
     fn cust(seed: u64, start: (i32, u32, u32), end: (i32, u32, u32)) -> UsageCustomer {
         UsageCustomer {
@@ -505,7 +509,8 @@ mod tests {
         let kept = generate_stream(&stream, std::slice::from_ref(&c));
         assert!(kept.len() <= MAX_EVENTS_PER_CUSTOMER);
         assert!(
-            kept.last().unwrap().timestamp.date() >= NaiveDate::from_ymd_opt(2025, 12, 1).unwrap()
+            kept.last().unwrap().timestamp.utc_day()
+                >= NaiveDate::from_ymd_opt(2025, 12, 1).unwrap()
         );
         let (before, after) = (total(&all), total(&kept));
         assert!(
@@ -540,7 +545,7 @@ mod tests {
         let events = generate_stream(&s, &[cust(7, (2025, 3, 1), (2025, 3, 10))]);
         assert!(!events.is_empty());
         for e in &events {
-            assert!(e.timestamp.date() >= start && e.timestamp.date() <= end);
+            assert!(e.timestamp.utc_day() >= start && e.timestamp.utc_day() <= end);
             assert!(e.properties.iter().any(|(k, _)| k == "value"));
             assert!(e.id.starts_with("sbx-api_calls-"));
         }
@@ -580,7 +585,7 @@ mod tests {
         let id_on = |events: &[GeneratedEvent], d: NaiveDate| {
             events
                 .iter()
-                .find(|e| e.timestamp.date() == d)
+                .find(|e| e.timestamp.utc_day() == d)
                 .map(|e| e.id.clone())
                 .unwrap()
         };

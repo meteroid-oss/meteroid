@@ -9,4 +9,12 @@ disallowed-methods = [
     { path = "reqwest::ClientBuilder::new", reason = "use http_client_tracing::client_builder, which installs the TLS crypto provider" },
     { path = "jsonwebtoken::encode", reason = "use meteroid_domain::jwt::encode, which installs the HS256 backend" },
     { path = "jsonwebtoken::decode", reason = "use meteroid_domain::jwt::decode, which installs the HS256 backend" },
+    # Instants and days convert in a billing calendar only.
+    { path = "chrono::DateTime::date_naive", reason = "a day starts at local midnight in a calendar: use common_domain::timezone::Timezone, the customer's for billing, Timezone::UTC for reports, UtcDay or UtcDayOf in tests (ADR-0029)" },
+    { path = "chrono::NaiveDateTime::date", reason = "a day starts at local midnight in a calendar: use common_domain::timezone::Timezone, the customer's for billing, Timezone::UTC for reports, UtcDay or UtcDayOf in tests (ADR-0029)" },
+    { path = "chrono::NaiveDate::and_time", reason = "a day starts at local midnight in a calendar: use common_domain::timezone::Timezone, the customer's for billing, Timezone::UTC for reports, UtcDay or UtcDayOf in tests (ADR-0029)" },
+    { path = "chrono::NaiveDate::and_hms_opt", reason = "a day starts at local midnight in a calendar: use common_domain::timezone::Timezone, the customer's for billing, Timezone::UTC for reports, UtcDay or UtcDayOf in tests (ADR-0029)" },
+    { path = "chrono::NaiveDate::and_hms_milli_opt", reason = "a day starts at local midnight in a calendar: use common_domain::timezone::Timezone, the customer's for billing, Timezone::UTC for reports, UtcDay or UtcDayOf in tests (ADR-0029)" },
+    { path = "chrono::NaiveDate::and_hms_micro_opt", reason = "a day starts at local midnight in a calendar: use common_domain::timezone::Timezone, the customer's for billing, Timezone::UTC for reports, UtcDay or UtcDayOf in tests (ADR-0029)" },
+    { path = "chrono::NaiveDate::and_hms_nano_opt", reason = "a day starts at local midnight in a calendar: use common_domain::timezone::Timezone, the customer's for billing, Timezone::UTC for reports, UtcDay or UtcDayOf in tests (ADR-0029)" },
 ]

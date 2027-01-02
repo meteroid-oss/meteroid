@@ -5,6 +5,7 @@ use backon::Retryable;
 use chrono::{Duration, NaiveDateTime, NaiveTime, Utc};
 use common_domain::actor::Actor;
 use common_domain::ids::CustomerId;
+use common_domain::timezone::{UtcDay, UtcDayOf};
 use metering_grpc::meteroid::metering::v1::{Event, IngestRequest, event};
 use meteroid::clients::usage::MeteringUsageClient;
 use meteroid_domain::enums::BillingMetricAggregateEnum;
@@ -139,7 +140,7 @@ async fn test_usage_series_and_event_paging_over_clickhouse() {
         .await
         .unwrap();
 
-    let day0 = (Utc::now().date_naive() - Duration::days(6)).and_time(NaiveTime::MIN);
+    let day0 = (Utc::now().utc_day() - Duration::days(6)).utc_and_time(NaiveTime::MIN);
     let at = |days: i64, hours: i64, minutes: i64| {
         day0 + Duration::days(days) + Duration::hours(hours) + Duration::minutes(minutes)
     };
@@ -196,6 +197,7 @@ async fn test_usage_series_and_event_paging_over_clickhouse() {
                     group_by,
                     grain,
                     period,
+                    &common_domain::timezone_history::TimezoneHistory::UTC,
                 )
                 .await
                 .unwrap()

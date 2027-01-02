@@ -1,6 +1,7 @@
 import { formatWalletAmount } from '@/features/credit/format'
 import { creditRuleLabels } from '@/features/plans/creditRule'
 import { periodUsageFor } from '@/features/subscriptions/subscriptionWallets'
+import { customerDay } from '@/lib/utils/customerDay'
 import { CreditExhaustedRule_Kind } from '@/rpc/api/plans/v1/models_pb'
 import {
   CreditGrantKind,
@@ -99,12 +100,13 @@ export const sourcesSummary = (sources: CreditSource[]): string | undefined => {
   return kinds.map((kind, i) => (i === 0 ? kind : kind.toLowerCase())).join(' + ')
 }
 
-/** The soonest reset of the plan credit paying the feature, which renews with the period. */
-export const refreshesAt = (groups: CreditGroup[]) =>
+/** The customer's day (yyyy-MM-dd) the plan credit paying the feature next resets, as it renews
+ * with the period. */
+export const refreshesOn = (groups: CreditGroup[]) =>
   groups
-    .filter(g => g.kind === CreditGrantKind.INCLUDED && g.nextLapseAt)
-    .map(g => g.nextLapseAt!)
-    .sort((a, b) => Number(a.seconds - b.seconds))[0]
+    .filter(g => g.kind === CreditGrantKind.INCLUDED && customerDay(g.nextLapseAt))
+    .map(g => customerDay(g.nextLapseAt)!)
+    .sort()[0]
 
 /**
  * The feature's usage this period in the wallet's denomination, as the paying subscriptions'

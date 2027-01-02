@@ -45,6 +45,7 @@ use crate::data::ids::*;
 use crate::data::plans::{PlanSeed, SeedComp};
 use crate::harness::{TestEnv, subscription, test_env_with_seed_and_usage};
 use crate::meteroid_it::container::SeedLevel;
+use common_domain::timezone::UtcDay;
 
 // ---------------------------------------------------------------------------------------------
 // Fixtures
@@ -57,7 +58,7 @@ fn day(m: u32, d: u32) -> NaiveDate {
 
 /// 09:00 UTC on `on`.
 fn at(on: NaiveDate) -> DateTime<Utc> {
-    on.and_hms_opt(9, 0, 0).unwrap().and_utc()
+    on.utc_and_hms_opt(9, 0, 0).unwrap().and_utc()
 }
 
 async fn usage_env() -> (TestEnv, MutableMockUsageClient) {
@@ -75,8 +76,8 @@ fn set_usage(
     units: Decimal,
 ) {
     let (start, end) = (
-        from.and_time(chrono::NaiveTime::MIN),
-        to.and_time(chrono::NaiveTime::MIN),
+        from.utc_and_time(chrono::NaiveTime::MIN),
+        to.utc_and_time(chrono::NaiveTime::MIN),
     );
     usage.set_usage(
         MockUsageDataParams {
@@ -449,6 +450,7 @@ async fn manual_tax(env: &TestEnv) {
 async fn customer_taxed_at_20_percent(env: &TestEnv) -> CustomerId {
     let customer_id = CustomerId::new();
     diesel_models::customers::CustomerRowNew {
+        timezone: common_domain::timezone::Timezone::UTC,
         id: customer_id,
         name: "Taxed at 20%".to_string(),
         created_at: Some(chrono::Utc::now().naive_utc()),

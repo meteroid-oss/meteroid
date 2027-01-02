@@ -82,7 +82,7 @@ impl Services {
 
         drop(conn);
 
-        let today = common_clock::now().date_naive();
+        let today = common_domain::timezone::Timezone::UTC.day_of(common_clock::now());
         let effective_on = update.effective_on.unwrap_or(today);
         if effective_on < today {
             return Err(Report::new(StoreError::InvalidArgument(format!(

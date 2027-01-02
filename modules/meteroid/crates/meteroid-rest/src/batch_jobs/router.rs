@@ -4,6 +4,7 @@ use axum::extract::State;
 use axum::response::IntoResponse;
 use common_domain::ids::BatchJobId;
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
+use meteroid_rest_common::datetime::ApiDateTime;
 use meteroid_rest_common::extract::{ApiPath, ApiValid};
 use meteroid_store::repositories::batch_jobs::BatchJobsInterface;
 
@@ -157,8 +158,8 @@ pub async fn get_batch_job(
         processed_items: detail.job.processed_items,
         failed_items: detail.job.failed_items,
         created_by: detail.job.created_by,
-        created_at: detail.job.created_at.into(),
-        completed_at: detail.job.completed_at.map(Into::into),
+        created_at: ApiDateTime::utc(detail.job.created_at),
+        completed_at: detail.job.completed_at.map(ApiDateTime::utc),
         failure_count: detail.failure_count,
         has_error_csv,
         error_csv_url,
@@ -250,8 +251,8 @@ fn map_job(job: meteroid_domain::batch_jobs::BatchJob) -> Option<BatchJobRespons
         processed_items: job.processed_items,
         failed_items: job.failed_items,
         created_by: job.created_by,
-        created_at: job.created_at.into(),
-        completed_at: job.completed_at.map(Into::into),
+        created_at: ApiDateTime::utc(job.created_at),
+        completed_at: job.completed_at.map(ApiDateTime::utc),
         input_file_name: job.input_file_name,
     })
 }

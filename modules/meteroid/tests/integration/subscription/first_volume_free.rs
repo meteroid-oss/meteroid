@@ -17,6 +17,7 @@ use super::credit_plan_change::{
 };
 use crate::data::ids::*;
 use crate::harness::TestEnv;
+use common_domain::timezone::UtcDay;
 
 /// Start: EUR 350 of credit once, paying the invoiced volume only, then 0.7% of the volume.
 async fn start_plan(env: &TestEnv) {
@@ -83,7 +84,7 @@ async fn volume_invoice(
 /// Every boundary due by `until`'s noon billed: each pass of the controller moves a subscription
 /// one boundary.
 async fn bill_until(env: &TestEnv, until: NaiveDate) {
-    env.set_now(until.and_hms_opt(12, 0, 0).unwrap().and_utc());
+    env.set_now(until.utc_and_hms_opt(12, 0, 0).unwrap().and_utc());
     for _ in 0..20 {
         if env.run_billing_controller().await == 0 {
             return;
@@ -109,7 +110,12 @@ async fn the_first_volume_free_is_drawn_until_spent_then_billed() {
     set_usage(&usage, date(2024, 1, 1), date(2024, 2, 1), 20_000);
     set_usage(&usage, date(2024, 2, 1), date(2024, 3, 1), 40_000);
     set_usage(&usage, date(2024, 3, 1), date(2024, 4, 1), 10_000);
-    env.set_now(date(2024, 1, 1).and_hms_opt(12, 0, 0).unwrap().and_utc());
+    env.set_now(
+        date(2024, 1, 1)
+            .utc_and_hms_opt(12, 0, 0)
+            .unwrap()
+            .and_utc(),
+    );
     let sub = start(&env, CUST_UBER_ID, LARGE, date(2024, 1, 1)).await;
     let opening = env.get_invoices(sub).await.remove(0);
     assert_eq!(opening.amount_due, 0, "nothing to pay to start");

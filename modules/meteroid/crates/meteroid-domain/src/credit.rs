@@ -7,6 +7,7 @@ use common_domain::ids::{
     BaseId, BillableMetricId, CreditGrantId, CreditNoteId, CustomerId, CustomerPaymentMethodId,
     InvoiceId, LedgerEntryId, ProductId, RateCardId, SubscriptionId, TenantId, WalletId,
 };
+use common_domain::timezone_history::TimezoneHistory;
 use error_stack::Report;
 use std::collections::BTreeSet;
 use uuid::Uuid;
@@ -636,11 +637,16 @@ impl GrantRollover {
             .map_or(remaining_minor, |max| remaining_minor.min(max.max(0)))
     }
 
-    /// When the rolled credit expires, for a grant that expired at `expired_at`.
-    pub fn rolled_expiry(&self, expired_at: DateTime<Utc>) -> Option<DateTime<Utc>> {
+    /// When the rolled credit expires, for a grant that expired at `expired_at`: the term after
+    /// it on the customer's calendar.
+    pub fn rolled_expiry(
+        &self,
+        timezone_history: &TimezoneHistory,
+        expired_at: DateTime<Utc>,
+    ) -> Option<DateTime<Utc>> {
         match self.expiry {
             super::price_components::CreditExpiry::BillingPeriod => None,
-            term => term.resolve(expired_at),
+            term => term.resolve(timezone_history, expired_at),
         }
     }
 
@@ -1573,6 +1579,38 @@ impl From<&GrantScope> for billing_core::credit::allocation::Scope {
     }
 }
 
+/// How long granted credit lasts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CreditTerm {
+    Days(u32),
+    Months(u32),
+}
+
+impl CreditTerm {
+    /// When credit granted at `at` lapses: the term later on the customer's calendar, rounded up
+    /// to the customer's next midnight. It never lasts less than the term, and lapses as one of the
+    /// customer's days starts. A grant made at midnight (a rollover from an expiry) gets the term
+    /// exactly. A month's day past the target month's end clamps to its last day. `None` on
+    /// overflow.
+    pub fn lapses_at(
+        self,
+        timezone_history: &TimezoneHistory,
+        at: DateTime<Utc>,
+    ) -> Option<DateTime<Utc>> {
+        let day = timezone_history.day_of(at);
+        let ends_on = match self {
+            Self::Days(days) => day.checked_add_days(chrono::Days::new(u64::from(days)))?,
+            Self::Months(months) => day.checked_add_months(chrono::Months::new(months))?,
+        };
+        let lapses_on = if at == timezone_history.start_of(day) {
+            ends_on
+        } else {
+            ends_on.succ_opt()?
+        };
+        Some(timezone_history.start_of(lapses_on))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1884,19 +1922,106 @@ mod tests {
             expiry: CreditExpiry::Day(10),
         };
         assert_eq!(uncapped.carried(5_000), 5_000);
+        let utc = common_domain::timezone::Timezone::UTC;
         let expired = Utc.with_ymd_and_hms(2026, 1, 31, 0, 0, 0).unwrap();
         assert_eq!(
-            capped.rolled_expiry(expired),
+            capped.rolled_expiry(
+                &common_domain::timezone_history::TimezoneHistory::from(utc),
+                expired
+            ),
             Some(Utc.with_ymd_and_hms(2026, 2, 28, 0, 0, 0).unwrap())
         );
         assert_eq!(
-            uncapped.rolled_expiry(expired),
+            uncapped.rolled_expiry(
+                &common_domain::timezone_history::TimezoneHistory::from(utc),
+                expired
+            ),
             Some(Utc.with_ymd_and_hms(2026, 2, 10, 0, 0, 0).unwrap())
+        );
+        // Expired at Istanbul's midnight starting Jan 31: rolls to its Feb 28, not to Mar 1.
+        let istanbul: common_domain::timezone::Timezone = "Europe/Istanbul".parse().unwrap();
+        let at_istanbul_midnight = Utc.with_ymd_and_hms(2026, 1, 30, 21, 0, 0).unwrap();
+        assert_eq!(
+            capped.rolled_expiry(
+                &common_domain::timezone_history::TimezoneHistory::from(istanbul),
+                at_istanbul_midnight
+            ),
+            Some(Utc.with_ymd_and_hms(2026, 2, 27, 21, 0, 0).unwrap())
+        );
+        // Ten days across New York's spring change still end at its midnight.
+        let new_york: common_domain::timezone::Timezone = "America/New_York".parse().unwrap();
+        let at_new_york_midnight = Utc.with_ymd_and_hms(2026, 3, 1, 5, 0, 0).unwrap();
+        assert_eq!(
+            uncapped.rolled_expiry(
+                &common_domain::timezone_history::TimezoneHistory::from(new_york),
+                at_new_york_midnight
+            ),
+            Some(Utc.with_ymd_and_hms(2026, 3, 11, 4, 0, 0).unwrap())
         );
         let unbounded = GrantRollover {
             max_minor: None,
             expiry: CreditExpiry::BillingPeriod,
         };
-        assert_eq!(unbounded.rolled_expiry(expired), None);
+        assert_eq!(
+            unbounded.rolled_expiry(
+                &common_domain::timezone_history::TimezoneHistory::from(utc),
+                expired
+            ),
+            None
+        );
+    }
+}
+
+#[cfg(test)]
+mod term_tests {
+    use super::CreditTerm;
+    use chrono::{DateTime, Utc};
+    use common_domain::timezone_history::TimezoneHistory;
+
+    fn utc(at: &str) -> DateTime<Utc> {
+        at.parse().unwrap()
+    }
+
+    /// Credit lasts at least its term and lapses as one of the customer's days starts: bought
+    /// at 23:00 Tokyo, 30 days of credit lapse at Tokyo's midnight ending the 30th day after.
+    #[test]
+    fn credit_lapses_at_the_first_midnight_after_its_term() {
+        let tokyo = TimezoneHistory::from(
+            "Asia/Tokyo"
+                .parse::<common_domain::timezone::Timezone>()
+                .unwrap(),
+        );
+        // 2027-03-01 23:00 in Tokyo.
+        let bought = utc("2027-03-01T14:00:00Z");
+        assert_eq!(
+            CreditTerm::Days(30).lapses_at(&tokyo, bought),
+            Some(utc("2027-03-31T15:00:00Z")),
+            "Apr 1 00:00 Tokyo, never Mar 31 00:00"
+        );
+        assert_eq!(
+            CreditTerm::Days(1).lapses_at(&tokyo, utc("2027-03-01T14:59:00Z")),
+            Some(utc("2027-03-02T15:00:00Z")),
+            "a day bought at 23:59 lasts a full day"
+        );
+        // Jan 31 + one month clamps to Feb 28; 23:00 rounds up to Mar 1.
+        assert_eq!(
+            CreditTerm::Months(1).lapses_at(&tokyo, utc("2027-01-31T14:00:00Z")),
+            Some(utc("2027-02-28T15:00:00Z"))
+        );
+    }
+
+    /// A grant made at midnight, as a rollover from an expiry, gets its term exactly.
+    #[test]
+    fn credit_granted_at_midnight_lapses_its_term_later() {
+        let tokyo = TimezoneHistory::from(
+            "Asia/Tokyo"
+                .parse::<common_domain::timezone::Timezone>()
+                .unwrap(),
+        );
+        assert_eq!(
+            CreditTerm::Months(1).lapses_at(&tokyo, utc("2027-02-28T15:00:00Z")),
+            Some(utc("2027-03-31T15:00:00Z")),
+            "Mar 1 00:00 to Apr 1 00:00 Tokyo"
+        );
     }
 }

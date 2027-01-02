@@ -81,9 +81,10 @@ pub fn read_parquet_bytes_to_exchange_rates(
                 bail!("Invalid base currency: {}. Expected USD", base);
             }
 
-            let date = chrono::DateTime::from_timestamp(timestamp as i64, 0)
-                .context("Failed to parse timestamp to date")?
-                .date_naive();
+            let date = common_domain::timezone::Timezone::UTC.day_of(
+                chrono::DateTime::from_timestamp(timestamp as i64, 0)
+                    .context("Failed to parse timestamp to date")?,
+            );
 
             let mut rates = BTreeMap::new();
 

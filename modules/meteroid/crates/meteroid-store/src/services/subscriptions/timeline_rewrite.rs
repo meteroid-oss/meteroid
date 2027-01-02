@@ -4,6 +4,7 @@
 use chrono::NaiveDate;
 use common_domain::actor::Actor;
 use common_domain::ids::{BaseId, ScheduledEventId, SubscriptionId, TenantId};
+use common_domain::timezone_history::TimezoneHistory;
 use diesel_models::PgConn;
 use diesel_models::enums::SubscriptionChangeKindEnum;
 use diesel_models::subscription_add_ons::SubscriptionAddOnRow;
@@ -40,6 +41,7 @@ struct LiftedItem {
 
 /// The timeline changes on or after `from`, withdrawn, with what is needed to write them again.
 pub(crate) struct Lifted {
+    timezone_history: TimezoneHistory,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
     phases: Vec<SubscriptionPhase>,
@@ -239,11 +241,12 @@ async fn refuse_past_next_renewal_tx(
 /// first; their phases, items and term stay, to be replayed by [`replay_tx`].
 pub(crate) async fn lift_tx(
     conn: &mut PgConn,
+    timezone_history: &TimezoneHistory,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
     from: NaiveDate,
 ) -> StoreResult<Lifted> {
-    let today = common_clock::now().date_naive();
+    let today = timezone_history.day_of(common_clock::now());
     let ahead = |day: NaiveDate| day >= from && day > today;
     let stored = db(SubscriptionTermRow::find(conn, &tenant_id, subscription_id).await)?;
     refuse_past_next_renewal_tx(conn, tenant_id, subscription_id, stored.as_ref(), from).await?;
@@ -330,12 +333,14 @@ pub(crate) async fn lift_tx(
     for change in &changes {
         crate::services::facts::pending::withdraw_pending_tx(
             conn,
+            timezone_history,
             change,
             "Rewritten over an earlier change",
         )
         .await?;
     }
     Ok(Lifted {
+        timezone_history: timezone_history.clone(),
         tenant_id,
         subscription_id,
         phases,
@@ -370,7 +375,11 @@ pub(in crate::services) async fn replay_with_tx(
     lifted: Lifted,
     authored: Vec<(u32, SubscriptionPhaseInput)>,
 ) -> StoreResult<Vec<RewriteEntry>> {
-    let (tenant_id, subscription_id) = (lifted.tenant_id, lifted.subscription_id);
+    let (timezone_history, tenant_id, subscription_id) = (
+        lifted.timezone_history.clone(),
+        lifted.tenant_id,
+        lifted.subscription_id,
+    );
     let mut boundaries: Vec<(NaiveDate, u8, Boundary)> = Vec::new();
     for (i, phase) in lifted.phases.iter().enumerate() {
         boundaries.push((phase.start_date, 1, Boundary::Phase(i)));
@@ -404,6 +413,7 @@ pub(in crate::services) async fn replay_with_tx(
                     services,
                     conn,
                     actor,
+                    &timezone_history,
                     tenant_id,
                     subscription_id,
                     *seq,
@@ -472,6 +482,7 @@ pub(in crate::services) async fn replay_with_tx(
                             services,
                             conn,
                             actor,
+                            &timezone_history,
                             tenant_id,
                             subscription_id,
                             item.row.id,
@@ -491,6 +502,7 @@ pub(in crate::services) async fn replay_with_tx(
                                 db(SubscriptionChangeRow::get_by_id(conn, id, &tenant_id).await)?;
                             crate::services::facts::pending::withdraw_pending_tx(
                                 conn,
+                                &timezone_history,
                                 &change,
                                 "Timeline item dropped",
                             )
@@ -590,8 +602,14 @@ pub(in crate::services) async fn replay_with_tx(
     }
     if let Some(term) = lifted.term {
         let on = term.term_end;
-        crate::services::subscriptions::terms::attach_renewal_tx(services, conn, actor, term)
-            .await?;
+        crate::services::subscriptions::terms::attach_renewal_tx(
+            services,
+            conn,
+            actor,
+            &timezone_history,
+            term,
+        )
+        .await?;
         entries.push(RewriteEntry {
             owner: TimelineOwner::Renewal,
             label: "Renewal".to_string(),
@@ -599,8 +617,15 @@ pub(in crate::services) async fn replay_with_tx(
             effect: RewriteEffect::Kept,
         });
     }
-    crate::services::phase_offers::sync_tx(services, conn, actor, tenant_id, subscription_id)
-        .await?;
+    crate::services::phase_offers::sync_tx(
+        services,
+        conn,
+        actor,
+        &timezone_history,
+        tenant_id,
+        subscription_id,
+    )
+    .await?;
     entries.sort_by_key(|entry| entry.on);
     Ok(entries)
 }
@@ -715,6 +740,7 @@ pub(in crate::services) async fn withdraw_one_offs_under_timeline_tx(
     services: &Services,
     conn: &mut PgConn,
     actor: &Actor,
+    timezone_history: &TimezoneHistory,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
     kinds: &[SubscriptionChangeKindEnum],
@@ -729,14 +755,15 @@ pub(in crate::services) async fn withdraw_one_offs_under_timeline_tx(
     .await?;
     let Some(from) = one_offs
         .iter()
-        .map(|change| change.effective_at.date())
+        .map(|change| timezone_history.day_of(change.effective_at.and_utc()))
         .min()
     else {
         return Ok(Vec::new());
     };
-    let lifted = lift_tx(conn, tenant_id, subscription_id, from).await?;
+    let lifted = lift_tx(conn, timezone_history, tenant_id, subscription_id, from).await?;
     crate::services::subscriptions::phases::withdraw_one_offs_tx(
         conn,
+        timezone_history,
         tenant_id,
         subscription_id,
         kinds,
@@ -751,9 +778,10 @@ pub(crate) async fn has_timeline_from(
     conn: &mut PgConn,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
+    timezone_history: &TimezoneHistory,
     from: NaiveDate,
 ) -> StoreResult<bool> {
-    let today = common_clock::now().date_naive();
+    let today = timezone_history.day_of(common_clock::now());
     let ahead = |day: NaiveDate| day >= from && day > today;
     if list_phases_tx(conn, tenant_id, subscription_id)
         .await?
@@ -774,9 +802,10 @@ async fn projection_months(
     conn: &mut PgConn,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
+    timezone_history: &TimezoneHistory,
 ) -> StoreResult<u32> {
     use chrono::Datelike;
-    let today = common_clock::now().date_naive();
+    let today = timezone_history.day_of(common_clock::now());
     Ok(
         match db(SubscriptionTermRow::find(conn, &tenant_id, subscription_id).await)? {
             Some(term) => {
@@ -795,8 +824,10 @@ async fn projection_months(
 /// transaction rolled back: each owner rewritten and the invoices ahead without and with it
 /// (from tomorrow for an immediate change, whose own documents are previewed apart). `None` when
 /// no timeline change comes on or after `on`.
+#[allow(clippy::too_many_arguments)]
 pub(in crate::services) async fn effect_of<'a, F>(
     services: &Services,
+    timezone_history: &TimezoneHistory,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
     on: NaiveDate,
@@ -813,11 +844,11 @@ where
 {
     use scoped_futures::ScopedFutureExt;
     let mut conn = services.store.get_conn().await?;
-    if !has_timeline_from(&mut conn, tenant_id, subscription_id, on).await? {
+    if !has_timeline_from(&mut conn, tenant_id, subscription_id, timezone_history, on).await? {
         return Ok(None);
     }
-    let months = projection_months(&mut conn, tenant_id, subscription_id).await?;
-    let today = common_clock::now().date_naive();
+    let months = projection_months(&mut conn, tenant_id, subscription_id, timezone_history).await?;
+    let today = timezone_history.day_of(common_clock::now());
     let from = if immediate {
         today.succ_opt().unwrap_or(today)
     } else {
@@ -825,6 +856,7 @@ where
     };
     let before = crate::services::timeline::project_from_tx(
         &mut conn,
+        timezone_history,
         tenant_id,
         subscription_id,
         months,
@@ -841,6 +873,7 @@ where
                 let entries = edit(conn).await?;
                 let after = crate::services::timeline::project_from_tx(
                     conn,
+                    timezone_history,
                     tenant_id,
                     subscription_id,
                     months,
@@ -884,63 +917,79 @@ impl Services {
     ) -> StoreResult<Option<meteroid_domain::subscription_phases::TimelineEffect>> {
         use crate::repositories::SubscriptionInterface;
         use scoped_futures::ScopedFutureExt;
-        let today = common_clock::now().date_naive();
+        let mut conn = self.store.get_conn().await?;
+        let timezone_history =
+            crate::services::subscriptions::utils::timezone_history_of_subscription(
+                &mut conn,
+                tenant_id,
+                subscription_id,
+            )
+            .await?;
+        let today = timezone_history.day_of(common_clock::now());
         let on = if immediate {
             today
         } else {
-            let mut conn = self.store.get_conn().await?;
             let details = self
                 .store
                 .get_subscription_details_with_conn(&mut conn, tenant_id, subscription_id)
                 .await?;
             details.subscription.current_period_end.unwrap_or(today)
         };
-        effect_of(self, tenant_id, subscription_id, on, immediate, |conn| {
-            let services = self;
-            let actor = &actor;
-            let component_params = &component_params;
-            async move {
-                if immediate {
-                    let version = target.version;
-                    let prepared = services
-                        .prepare_plan_change_tx(
-                            conn,
-                            subscription_id,
-                            tenant_id,
-                            target,
-                            component_params,
-                            today,
-                        )
-                        .await?
-                        .without_settlement();
-                    services
-                        .execute_plan_change_reporting_tx(
-                            conn,
-                            actor,
-                            &prepared,
-                            subscription_id,
-                            tenant_id,
-                            version,
-                            today,
-                        )
-                        .await
-                        .map(|(_, timeline)| timeline)
-                } else {
-                    services
-                        .schedule_plan_change_tx(
-                            conn,
-                            actor,
-                            subscription_id,
-                            tenant_id,
-                            target,
-                            component_params,
-                        )
-                        .await
-                        .map(|(_, timeline)| timeline)
+        drop(conn);
+        effect_of(
+            self,
+            &timezone_history,
+            tenant_id,
+            subscription_id,
+            on,
+            immediate,
+            |conn| {
+                let services = self;
+                let actor = &actor;
+                let component_params = &component_params;
+                async move {
+                    if immediate {
+                        let version = target.version;
+                        let prepared = services
+                            .prepare_plan_change_tx(
+                                conn,
+                                subscription_id,
+                                tenant_id,
+                                target,
+                                component_params,
+                                today,
+                            )
+                            .await?
+                            .without_settlement();
+                        services
+                            .execute_plan_change_reporting_tx(
+                                conn,
+                                actor,
+                                &prepared,
+                                subscription_id,
+                                tenant_id,
+                                version,
+                                today,
+                            )
+                            .await
+                            .map(|(_, timeline)| timeline)
+                    } else {
+                        services
+                            .schedule_plan_change_tx(
+                                conn,
+                                actor,
+                                subscription_id,
+                                tenant_id,
+                                target,
+                                component_params,
+                            )
+                            .await
+                            .map(|(_, timeline)| timeline)
+                    }
                 }
-            }
-            .scope_boxed()
-        })
+                .scope_boxed()
+            },
+        )
         .await
     }
 }
@@ -951,10 +1000,14 @@ impl Services {
 async fn written_as(
     conn: &mut PgConn,
     subscription_id: SubscriptionId,
+    timezone_history: &TimezoneHistory,
     change: &SubscriptionChangeRow,
 ) -> StoreResult<String> {
     let Some(record) = change.written_facts.clone() else {
-        return Ok(format!("{}: nothing written", change.effective_at.date()));
+        return Ok(format!(
+            "{}: nothing written",
+            timezone_history.day_of(change.effective_at.and_utc())
+        ));
     };
     let written: crate::services::facts::pending::WrittenFacts = serde_json::from_value(record)
         .map_err(|error| Report::new(StoreError::SerdeError("written facts".into(), error)))?;
@@ -1013,6 +1066,7 @@ async fn written_as(
 /// The pending timeline changes of the subscription, as their rows read, in date order.
 async fn timeline_as_written(
     conn: &mut PgConn,
+    timezone_history: &TimezoneHistory,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
 ) -> StoreResult<Vec<String>> {
@@ -1032,7 +1086,7 @@ async fn timeline_as_written(
     changes.sort_by_key(|change| change.effective_at);
     let mut out = Vec::new();
     for change in &changes {
-        out.push(written_as(conn, subscription_id, change).await?);
+        out.push(written_as(conn, subscription_id, timezone_history, change).await?);
     }
     out.sort();
     Ok(out)
@@ -1092,10 +1146,28 @@ pub(in crate::services) async fn timeline_drift(
                         }
                     }
                 }
-                let before = timeline_as_written(conn, tenant_id, subscription_id).await?;
-                let lifted = lift_tx(conn, tenant_id, subscription_id, NaiveDate::MIN).await?;
+                let timezone_history =
+                    crate::services::subscriptions::utils::timezone_history_of_subscription(
+                        conn,
+                        tenant_id,
+                        subscription_id,
+                    )
+                    .await?;
+                let before =
+                    timeline_as_written(conn, &timezone_history, tenant_id, subscription_id)
+                        .await?;
+                let lifted = lift_tx(
+                    conn,
+                    &timezone_history,
+                    tenant_id,
+                    subscription_id,
+                    NaiveDate::MIN,
+                )
+                .await?;
                 replay_tx(services, conn, actor, lifted).await?;
-                let after = timeline_as_written(conn, tenant_id, subscription_id).await?;
+                let after =
+                    timeline_as_written(conn, &timezone_history, tenant_id, subscription_id)
+                        .await?;
                 if before != after {
                     drift.push(format!("written {before:#?}, replayed {after:#?}"));
                 }

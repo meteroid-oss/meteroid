@@ -274,14 +274,14 @@ impl From<DomainAppCount> for AppCountExplain {
             last_set: match (a.last_set_value, a.last_set_at) {
                 (Some(count), Some(at)) => Some(LastSet {
                     count: count.normalize(),
-                    at: at.into(),
+                    at: ApiDateTime::utc(at),
                     key: a.last_set_key,
                 }),
                 _ => None,
             },
             adds_since: a.adds_since,
             adds_sum: a.adds_sum.normalize(),
-            last_add_at: a.last_add_at.map(Into::into),
+            last_add_at: a.last_add_at.map(ApiDateTime::utc),
         }
     }
 }
@@ -312,7 +312,7 @@ impl From<DomainCreditBalance> for CreditBalanceExplain {
         CreditBalanceExplain {
             wallet: c.wallet_id,
             balance: c.balance.normalize(),
-            as_of: c.as_of.into(),
+            as_of: ApiDateTime::utc(c.as_of),
             live: c.live,
         }
     }
@@ -511,7 +511,7 @@ fn level(l: DomainLevel, primary: bool, codes: &Codes) -> CheckLevel {
         remaining: l.remaining.map(|remaining| remaining.normalize()),
         near_limit: l.near_limit,
         in_overage: l.in_overage,
-        reset_at: l.reset_at.map(Into::into),
+        reset_at: l.reset_at.map(ApiDateTime::utc),
         deciding_subscription: l.deciding_subscription.map(|id| codes.subscription(id)),
         allowed: l.denial.is_none(),
         reason: l.denial.map(Into::into),
@@ -548,7 +548,7 @@ pub(crate) fn check_of(answer: CheckResponse, codes: &Codes) -> EntitlementCheck
         limit: limit.map(|l| l.normalize()),
         near_limit: answer.near_limit,
         in_overage: answer.levels.iter().any(|l| l.in_overage),
-        retry_at: answer.retry_after.map(Into::into),
+        retry_at: answer.retry_after.map(ApiDateTime::utc),
         levels: answer
             .levels
             .into_iter()
@@ -564,7 +564,7 @@ pub(crate) fn check_of(answer: CheckResponse, codes: &Codes) -> EntitlementCheck
             DomainSource::Read => UsageSource::Read,
             DomainSource::Monitor => UsageSource::Live,
         },
-        as_of: answer.usage_as_of.unwrap_or_else(common_clock::now).into(),
+        as_of: ApiDateTime::utc(answer.usage_as_of.unwrap_or_else(common_clock::now)),
         spend_limits_reached: Vec::new(),
     }
 }

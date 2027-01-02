@@ -56,6 +56,7 @@ use crate::data::plans::{PlanSeed, SeedComp};
 use crate::harness::{TestEnv, subscription, test_env_with_seed_and_usage};
 use crate::helpers::credit::{Grant, available, expire_grant, fixture_start, fund, fund_grant};
 use crate::meteroid_it::container::SeedLevel;
+use common_domain::timezone::UtcDay;
 use diesel_models::enums::BillingPeriodEnum as DieselBillingPeriodEnum;
 use meteroid::workers::pgmq::processors::run_once_invoice_orchestration;
 use meteroid_store::repositories::credit::CustomerCreditWalletsInterface;
@@ -68,10 +69,10 @@ fn start_date() -> NaiveDate {
 
 /// 3 credits per unit at precision 2: `units` units consume `units * 300` credit minor units.
 fn set_period_usage(usage: &MutableMockUsageClient, units: i64) {
-    let start = start_date().and_time(NaiveTime::MIN);
+    let start = start_date().utc_and_time(NaiveTime::MIN);
     let end = NaiveDate::from_ymd_opt(2024, 2, 1)
         .unwrap()
-        .and_time(NaiveTime::MIN);
+        .utc_and_time(NaiveTime::MIN);
     usage.set_usage(
         MockUsageDataParams {
             metric_id: METRIC_BANDWIDTH,
@@ -302,6 +303,7 @@ async fn create_french_b2b_customer(env: &TestEnv, customer_id: CustomerId) {
     };
     let mut conn = env.conn().await;
     CustomerRowNew {
+        timezone: common_domain::timezone::Timezone::UTC,
         id: customer_id,
         name: "Credit Units SAS".to_string(),
         created_at: Some(Utc::now().naive_utc()),
@@ -880,10 +882,10 @@ async fn voiding_the_invoice_gives_the_credits_back() {
 
 /// 1,000 DB storage units at EUR 0.10: EUR 100.
 fn set_period_storage(usage: &MutableMockUsageClient, units: i64) {
-    let start = start_date().and_time(NaiveTime::MIN);
+    let start = start_date().utc_and_time(NaiveTime::MIN);
     let end = NaiveDate::from_ymd_opt(2024, 2, 1)
         .unwrap()
-        .and_time(NaiveTime::MIN);
+        .utc_and_time(NaiveTime::MIN);
     usage.set_usage(
         MockUsageDataParams {
             metric_id: METRIC_DATABASE_SIZE,

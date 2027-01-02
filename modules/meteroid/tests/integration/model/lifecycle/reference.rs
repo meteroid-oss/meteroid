@@ -4,6 +4,7 @@
 //! its actions write, nothing shared with the engine. USD, no tax or credit: the documents'
 //! subtotals are what the fees bill, coupons and minimums checked against them.
 use chrono::{DateTime, Datelike, Duration, Months, NaiveDate, NaiveTime, Utc};
+use common_domain::timezone::{UtcDay, UtcDayOf};
 
 pub type At = DateTime<Utc>;
 
@@ -11,7 +12,7 @@ pub type At = DateTime<Utc>;
 pub const DOCUMENTS: Duration = Duration::hours(13);
 
 pub fn midnight(day: NaiveDate) -> At {
-    day.and_time(NaiveTime::MIN).and_utc()
+    day.utc_and_time(NaiveTime::MIN).and_utc()
 }
 
 /// The last period end renewed.
@@ -434,7 +435,7 @@ impl Model {
 
     /// The cadence in force now: the plan's, or the one an amendment moved its fees to.
     pub fn months(&self) -> u32 {
-        self.months_on(self.now().date_naive())
+        self.months_on(self.now().utc_day())
     }
 
     fn lineage(&mut self) -> usize {
@@ -873,7 +874,7 @@ impl Model {
             }
             Action::Usage { at, units } => self.usage.push((*at, *units)),
             Action::Advance { at } => {
-                let end = at.date_naive();
+                let end = at.utc_day();
                 let trial = self.catalog().trial.filter(|trial| trial.end == end);
                 let term = self.catalog().term_end == Some(end);
                 let cancel = match self.sub().scheduled {
@@ -923,7 +924,7 @@ impl Model {
             } => {
                 // Under a minimum an immediate amendment only raises; anything else waits for the
                 // period's end.
-                let day = at.date_naive();
+                let day = at.utc_day();
                 let fixed = self.sub().fixed;
                 let raises = self
                     .row_on(fixed, day)
@@ -954,7 +955,7 @@ impl Model {
                     self.now = Some(action.done());
                     return Err(Refused("a minimum commitment"));
                 }
-                let day = at.date_naive();
+                let day = at.utc_day();
                 if self.trialing(day) {
                     self.end_trial(day);
                 }
@@ -982,19 +983,19 @@ impl Model {
                     return Err(Refused("a plan change is scheduled"));
                 }
                 let lineage = self.lineage();
-                let months = self.months_on(at.date_naive());
-                self.open(lineage, RowKind::OneTime, at.date_naive(), *price, months);
+                let months = self.months_on(at.utc_day());
+                self.open(lineage, RowKind::OneTime, at.utc_day(), *price, months);
             }
-            Action::CancelNow { at } => self.end(at.date_naive(), midnight(at.date_naive())),
-            Action::CancelImmediately { at } => self.end(at.date_naive(), *at),
+            Action::CancelNow { at } => self.end(at.utc_day(), midnight(at.utc_day())),
+            Action::CancelImmediately { at } => self.end(at.utc_day(), *at),
             Action::CancelBackdated { day, .. } => self.end(*day, midnight(*day)),
             Action::BuySeats { at, seats } => {
                 let count = self.sub().seat_count + seats;
-                self.seat(at.date_naive(), count);
+                self.seat(at.utc_day(), count);
             }
             Action::RemoveSeats { at, seats } => {
                 // For the end of the seats' own period, on their run's grid (R-108, R-084).
-                let day = at.date_naive();
+                let day = at.utc_day();
                 let seats_row = self.sub().seats;
                 let on = match self.run_period_end(seats_row, day) {
                     Some(on) => on,
@@ -1031,12 +1032,12 @@ impl Model {
                 return Err(Refused("a minimum commitment"));
             }
             Action::AttachAddOn { at, quantity } | Action::AddOnQuantity { at, quantity } => {
-                self.add_on_rows(at.date_naive(), Some(*quantity));
-                self.realign(at.date_naive());
+                self.add_on_rows(at.utc_day(), Some(*quantity));
+                self.realign(at.utc_day());
             }
             Action::DetachAddOn { at } => {
-                self.add_on_rows(at.date_naive(), None);
-                self.realign(at.date_naive());
+                self.add_on_rows(at.utc_day(), None);
+                self.realign(at.utc_day());
             }
             Action::CancelAtEnd { end, .. } => {
                 self.sub_mut().scheduled = Some(Scheduled::Cancel(*end));
@@ -1170,7 +1171,7 @@ impl Model {
             if *at >= cutoff || *at < midnight(billing_start) {
                 continue;
             }
-            let day = at.date_naive();
+            let day = at.utc_day();
             let rate = self
                 .rows
                 .iter()

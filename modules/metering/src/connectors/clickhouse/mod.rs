@@ -152,7 +152,10 @@ impl Connector for ClickhouseConnector {
             }
         };
 
+        // A window is cut on the customer's calendar, and ClickHouse prints it in that zone:
+        // ISO output prints every time as a UTC instant instead.
         let mut lines = ch_query
+            .with_setting("date_time_output_format", "iso")
             .fetch_bytes("JSONEachRow")
             .change_context(ConnectorError::QueryError)
             .attach("Failed to execute query with JSONEachRow")?
@@ -170,12 +173,12 @@ impl Connector for ClickhouseConnector {
                 .attach("Failed to parse JSON row")?;
 
             let window_start = row
-                .get_timestamp_utc("window_start")
+                .get_instant("window_start")
                 .ok_or(ConnectorError::QueryError)
                 .attach("Missing window_start field")?;
 
             let window_end = row
-                .get_timestamp_utc("window_end")
+                .get_instant("window_end")
                 .ok_or(ConnectorError::QueryError)
                 .attach("Missing window_end field")?;
             let (value, decimal_fallbacks) = sql::meter_value::parse_meter_value(&row)

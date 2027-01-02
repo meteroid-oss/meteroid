@@ -10,6 +10,7 @@ use meteroid_store::store::PgPool;
 use crate::helpers;
 use crate::meteroid_it;
 use crate::meteroid_it::container::SeedLevel;
+use common_domain::timezone::UtcDayOf;
 
 async fn scalar(pool: &PgPool, sql: &str) -> i64 {
     let mut conn = pool.get().await.unwrap();
@@ -62,7 +63,7 @@ async fn test_instance_telemetry_identity_and_usage() {
 
     execute(pool, "UPDATE tenant SET environment = 'SANDBOX'").await;
     let sandbox_only = store
-        .instance_usage(chrono::Utc::now().date_naive())
+        .instance_usage(chrono::Utc::now().utc_day())
         .await
         .unwrap();
     assert_eq!(sandbox_only.tenants_live, 0);
@@ -76,7 +77,7 @@ async fn test_instance_telemetry_identity_and_usage() {
 
     execute(pool, "UPDATE tenant SET environment = 'PRODUCTION'").await;
     let usage = store
-        .instance_usage(chrono::Utc::now().date_naive())
+        .instance_usage(chrono::Utc::now().utc_day())
         .await
         .unwrap();
     let customers = scalar(
@@ -138,7 +139,7 @@ async fn a_voided_invoice_leaves_production_revenue_whether_or_not_a_note_revers
     )
     .await;
 
-    let today = common_clock::now().date_naive();
+    let today = common_clock::now().utc_day();
     let days = setup
         .store
         .daily_production_revenue(today, today.succ_opt().unwrap())
@@ -221,7 +222,7 @@ async fn a_void_after_a_partial_note_nets_the_invoice_to_zero() {
         execute(&setup.store.pool, &sql).await;
     }
 
-    let today = common_clock::now().date_naive();
+    let today = common_clock::now().utc_day();
     let days = setup
         .store
         .daily_production_revenue(today, today.succ_opt().unwrap())
@@ -258,7 +259,7 @@ async fn a_voided_note_gives_back_on_its_void_day_and_a_later_void_nets_to_zero(
     let setup = setup().await;
     in_production(&setup).await;
     let pool = &setup.store.pool;
-    let d1 = common_clock::now().date_naive() - chrono::Days::new(10);
+    let d1 = common_clock::now().utc_day() - chrono::Days::new(10);
     let day = |n: u64| d1 + chrono::Days::new(n - 1);
     let mut documents = Vec::new();
     for name in ["Note voided first", "Invoice voided first"] {

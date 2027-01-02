@@ -13,6 +13,7 @@ use common_domain::ids::{
     CustomerPaymentMethodId, EntitlementEntityId, FeatureId, InvoiceId, SubscriptionId, TenantId,
     WalletId,
 };
+use common_domain::timezone::Timezone;
 use common_utils::decimals::ToSubunit;
 use meteroid_domain::StoreResult;
 use meteroid_domain::credit::{
@@ -636,8 +637,8 @@ impl<'r, 'a> Replayer<'r, 'a> {
                 plan_version_id: plan.version.id,
                 net_terms: None,
                 invoice_memo: None,
-                start_date: at.date(),
-                end_date: ends.map(|when| clock.resolve(when).date()),
+                start_date: Timezone::UTC.day_of(at.and_utc()),
+                end_date: ends.map(|when| Timezone::UTC.day_of(clock.resolve(when).and_utc())),
                 billing_start_date: None,
                 activation_condition: SubscriptionActivationCondition::OnStart,
                 offer: Default::default(),
@@ -1287,7 +1288,10 @@ pub(super) async fn attach_card(
 }
 
 fn card_expiry(as_of: NaiveDateTime, months: i32) -> (i32, i32) {
-    let month = as_of.date().with_day(1).expect("the first of a month");
+    let month = Timezone::UTC
+        .day_of(as_of.and_utc())
+        .with_day(1)
+        .expect("the first of a month");
     let at = if months >= 0 {
         month + Months::new(months.unsigned_abs())
     } else {
@@ -1308,6 +1312,7 @@ pub async fn set_default_payment_method(
             Actor::System,
             tenant_id,
             CustomerPatch {
+                scheduled_timezone_change: None,
                 id: customer_id,
                 name: None,
                 alias: None,
@@ -1455,12 +1460,13 @@ pub(super) fn spend_limit(
 mod tests {
     use super::*;
     use chrono::NaiveDate;
+    use common_domain::timezone::UtcDay;
 
     #[test]
     fn card_expiry_counts_months_from_the_seed() {
         let as_of = NaiveDate::from_ymd_opt(2026, 10, 8)
             .unwrap()
-            .and_hms_opt(9, 0, 0)
+            .utc_and_hms_opt(9, 0, 0)
             .unwrap();
         assert_eq!(card_expiry(as_of, -3), (7, 2026));
         assert_eq!(card_expiry(as_of, 36), (10, 2029));

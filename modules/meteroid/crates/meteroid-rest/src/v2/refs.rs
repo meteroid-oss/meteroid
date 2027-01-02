@@ -9,6 +9,7 @@ use common_domain::ids::{
     InvoiceId, PlanId, ProductFamilyId, ProductId, ResourceId, ResourceTypeId, SubscriptionId,
     TenantId,
 };
+use common_domain::timezone_history::TimezoneHistory;
 use meteroid_store::Store;
 use meteroid_store::repositories::CatalogCodesInterface;
 pub use meteroid_store::repositories::catalog_codes::ReferenceIds;
@@ -160,6 +161,11 @@ impl Refs {
                 name: id.to_string(),
             },
         }
+    }
+
+    /// The zones of a customer read with the references; absent when it was not read.
+    pub fn customer_timezone_history(&self, id: CustomerId) -> Option<&TimezoneHistory> {
+        self.0.customers.get(&id).map(|keys| &keys.timezone_history)
     }
 
     /// The customer of `id` as it reads now, else (not read) with the external id and name given,

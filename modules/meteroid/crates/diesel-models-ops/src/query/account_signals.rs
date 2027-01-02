@@ -101,6 +101,10 @@ pub struct SignalSubscriptionRow {
     pub free_plan: bool,
     #[diesel(sql_type = sql_types::Nullable<sql_types::Uuid>)]
     pub resource_id: Option<ResourceId>,
+    #[diesel(sql_type = sql_types::Text)]
+    timezone: common_domain::timezone::Timezone,
+    #[diesel(sql_type = sql_types::Nullable<sql_types::Jsonb>)]
+    timezone_history: Option<serde_json::Value>,
 }
 
 /// Billing-active subscriptions of `customer_ids`, ordered by customer, start date, id.
@@ -141,13 +145,13 @@ pub async fn list_subscriptions_in_status(
                s.current_period_start, s.current_period_end, s.end_date, s.activated_at,
                p.name AS plan_name, cancel.at AS pending_cancel_date,
                {HAS_MINIMUM} AS has_minimum, s.plan_version_id,
-               p.plan_type = 'FREE' AS free_plan, s.resource_id
+               p.plan_type = 'FREE' AS free_plan, s.resource_id, c.timezone, c.timezone_history
         FROM subscription s
         JOIN customer c ON c.id = s.customer_id AND c.tenant_id = $1
         JOIN plan_version pv ON pv.id = s.plan_version_id
         JOIN plan p ON p.id = pv.plan_id
         LEFT JOIN LATERAL (
-            SELECT MIN(e.at)::date AS at
+            SELECT billing_day(customer_zone_at(c.timezone, c.timezone_history, MIN(e.at) AT TIME ZONE 'UTC'), MIN(e.at) AT TIME ZONE 'UTC') AS at
             FROM subscription_ending e
             WHERE e.tenant_id = $1
               AND e.subscription_id = s.id
@@ -333,4 +337,13 @@ pub async fn pending_cancellation_event(
     .map(|row| row.map(|r| r.id))
     .attach("Error while reading the pending cancellation")
     .into_db_result()
+}
+
+impl SignalSubscriptionRow {
+    /// Its customer's zones (ADR-0029).
+    pub fn timezone_history(
+        &self,
+    ) -> diesel_models_core::DbResult<common_domain::timezone_history::TimezoneHistory> {
+        diesel_models_core::customers::stored_history(self.timezone, self.timezone_history.clone())
+    }
 }

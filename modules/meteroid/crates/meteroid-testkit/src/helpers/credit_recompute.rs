@@ -6,13 +6,15 @@ use crate::data::ids::{
 use crate::helpers::credit::fund;
 use crate::mailer::MockMailerService;
 use crate::meteroid_it::container::{MeteroidSetup, SeedLevel};
-use chrono::{DateTime, Days, NaiveDateTime, NaiveTime, Utc};
+use chrono::{DateTime, Days, NaiveDateTime, Utc};
 use common_domain::actor::Actor;
 use common_domain::ids::{
     BillableMetricId, CustomerId, EntitlementEntityId, FeatureId, PlanVersionId, SubscriptionId,
     TenantId,
 };
 use common_domain::pgmq::{MessageReadQty, MessageReadVtSec};
+use common_domain::timezone::Timezone;
+use common_domain::timezone_history::TimezoneHistory;
 use error_stack::bail;
 use meteroid::module::Modules;
 use meteroid_domain::StoreResult;
@@ -67,7 +69,7 @@ pub struct Event {
 
 /// Every customer consumed the same events; the metric's filters and aggregation are honoured
 /// and reads are recorded.
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct Events {
     pub events: Arc<Mutex<Vec<Event>>>,
     pub calls: Arc<Mutex<Vec<Call>>>,
@@ -78,6 +80,12 @@ pub struct Events {
 }
 
 impl Events {
+    /// A usage client answering from these events: a window counts those at or after its start
+    /// and before its end.
+    pub fn usage_client(&self) -> Arc<dyn UsageClient> {
+        Arc::new(EventsUsage(self.clone()))
+    }
+
     fn readable(&self) -> StoreResult<()> {
         if AtomicBool::load(&self.unavailable, Ordering::SeqCst) {
             bail!(StoreError::MeteringServiceError);
@@ -293,6 +301,7 @@ impl UsageClient for EventsUsage {
         _customer_id: &CustomerId,
         _metric: &BillableMetric,
         _period: UsagePeriod,
+        _timezone_history: &TimezoneHistory,
     ) -> StoreResult<WindowedUsageData> {
         bail!(StoreError::InvalidArgument("not read here".to_owned()))
     }
@@ -364,7 +373,7 @@ pub fn metric_component(
 }
 
 pub fn started_on() -> chrono::NaiveDate {
-    common_clock::now().date_naive() - Days::new(3)
+    Timezone::UTC.day_of(common_clock::now()) - Days::new(3)
 }
 
 pub async fn subscribe(
@@ -546,14 +555,9 @@ async fn build_fixture(over_events: bool, modules: Modules) -> Fixture {
     crate::helpers::init::logging();
     let database = crate::meteroid_it::container::create_test_database().await;
     let usage = MutableMockUsageClient::new();
-    let events = Events {
-        events: Arc::default(),
-        calls: Arc::default(),
-        unavailable: Arc::default(),
-        stalled: Arc::default(),
-    };
+    let events = Events::default();
     let services_usage: Arc<dyn UsageClient> = if over_events {
-        Arc::new(EventsUsage(events.clone()))
+        events.usage_client()
     } else {
         Arc::new(usage.clone())
     };
@@ -565,7 +569,7 @@ async fn build_fixture(over_events: bool, modules: Modules) -> Fixture {
         modules,
     )
     .await;
-    let at = started_on().and_time(NaiveTime::from_hms_opt(1, 0, 0).unwrap());
+    let at = Timezone::UTC.start_of(started_on()).naive_utc() + chrono::Duration::hours(1);
     usage.set_usage_for_any_nonempty_window(
         METRIC_BANDWIDTH,
         UsageData {
@@ -747,7 +751,7 @@ pub fn set_metering_total(f: &Fixture, total: i64) {
 }
 
 pub fn set_metering_groups(f: &Fixture, groups: Vec<GroupedUsageData>) {
-    let at = started_on().and_time(NaiveTime::MIN);
+    let at = Timezone::UTC.start_of(started_on()).naive_utc();
     f.usage
         .set_usage_for_any_nonempty_window(METRIC_BANDWIDTH, usage_of(at, groups));
 }
@@ -782,7 +786,7 @@ pub async fn clear_of_midnight(margin_secs: i64) {
 
 fn midnight_wait(now: DateTime<Utc>, margin_secs: i64) -> Option<chrono::Duration> {
     let margin = chrono::Duration::seconds(margin_secs);
-    let midnight = now.date_naive().and_time(NaiveTime::MIN).and_utc();
+    let midnight = Timezone::UTC.start_of(Timezone::UTC.day_of(now));
     let next = midnight + chrono::Duration::days(1);
     let clear_from = if next - now < margin {
         next + margin

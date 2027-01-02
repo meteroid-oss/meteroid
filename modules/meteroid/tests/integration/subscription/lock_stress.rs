@@ -42,6 +42,7 @@ use crate::data::payment;
 use crate::harness::{TestEnv, subscription, test_env};
 use crate::helpers::credit::{Grant, assert_ledger_balances, fund_subscription_grant};
 use crate::helpers::credit_recompute::clear_of_midnight;
+use common_domain::timezone::{UtcDay, UtcDayOf};
 
 const ITERATIONS: usize = 2 * OP_COUNT;
 const OP_TIMEOUT: Duration = Duration::from_secs(60);
@@ -357,7 +358,7 @@ fn lock_failure(error: &str) -> Option<&'static str> {
 async fn prepare(env: &TestEnv, iteration: usize) -> Race {
     // A checkout starts today: an iteration crossing midnight would start it yesterday.
     clear_of_midnight(60).await;
-    let today = Utc::now().date_naive();
+    let today = Utc::now().utc_day();
     let customer_id = env
         .store()
         .insert_customer(Actor::System, customer(iteration), TENANT_ID)
@@ -484,7 +485,8 @@ async fn prepare(env: &TestEnv, iteration: usize) -> Race {
     // Dated inside the period so both move money; the seats come first so a seat upgrade landing
     // after the change is refused rather than dated before it.
     let change_date = sub.current_period_start + chrono::Duration::days(10);
-    let seats_at = (sub.current_period_start + chrono::Duration::days(8)).and_time(NaiveTime::MIN);
+    let seats_at =
+        (sub.current_period_start + chrono::Duration::days(8)).utc_and_time(NaiveTime::MIN);
     assert!(change_date < period_end);
 
     // Scoped to the subscription, so its draft and the change move the ledger while the checkout's
@@ -559,6 +561,7 @@ async fn prepare(env: &TestEnv, iteration: usize) -> Race {
 // Mirrors the seeded Uber customer, so its invoices bill and tax the same way.
 fn customer(iteration: usize) -> CustomerNew {
     CustomerNew {
+        timezone: None,
         name: format!("Lock stress {iteration}"),
         customer_type: CustomerType::Company,
         first_name: None,

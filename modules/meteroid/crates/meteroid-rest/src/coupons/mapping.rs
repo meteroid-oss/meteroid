@@ -1,4 +1,5 @@
 use meteroid_domain as domain;
+use meteroid_rest_common::datetime::ApiDateTime;
 use rust_decimal::Decimal;
 use std::str::FromStr;
 
@@ -17,14 +18,14 @@ pub fn coupon_to_rest(coupon: domain::coupons::Coupon) -> Option<Coupon> {
             Some(coupon.description)
         },
         discount,
-        expires_at: coupon.expires_at.map(Into::into),
+        expires_at: coupon.expires_at.map(ApiDateTime::utc),
         redemption_limit: coupon.redemption_limit,
         recurring_value: coupon.recurring_value,
         duration_months: coupon.duration_months,
         reusable: coupon.reusable,
         disabled: coupon.disabled,
-        created_at: coupon.created_at.into(),
-        archived_at: coupon.archived_at.map(Into::into),
+        created_at: ApiDateTime::utc(coupon.created_at),
+        archived_at: coupon.archived_at.map(ApiDateTime::utc),
         redemption_count: coupon.redemption_count,
         plan_ids: coupon.plan_ids,
     })

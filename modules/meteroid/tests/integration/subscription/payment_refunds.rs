@@ -19,6 +19,7 @@ use crate::harness::{InvoicesAssertExt, TestEnv, test_env};
 
 use common_domain::actor::Actor;
 use common_domain::ids::{BaseId, InvoiceId, PaymentTransactionId, SubscriptionId};
+use common_domain::timezone::UtcDay;
 use meteroid_domain::PaymentStatusEnum;
 use meteroid_domain::connectors::MockRefundBehavior;
 use meteroid_domain::credit_notes::CreditNote;
@@ -409,7 +410,7 @@ async fn test_offline_refund_on_a_manual_payment(#[future] test_env: TestEnv) {
 
     let refund_date = NaiveDate::from_ymd_opt(2024, 2, 5)
         .unwrap()
-        .and_hms_opt(9, 30, 0)
+        .utc_and_hms_opt(9, 30, 0)
         .unwrap();
 
     let refund = env

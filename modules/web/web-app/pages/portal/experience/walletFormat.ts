@@ -3,10 +3,9 @@ import { Code, ConnectError } from '@connectrpc/connect'
 
 import { rollsOver } from '@/features/credit/format'
 import { currencyPrecision } from '@/lib/data/currency-precision'
+import { customerDay } from '@/lib/utils/customerDay'
 import { formatCurrency } from '@/lib/utils/numbers'
 import { CreditGrantKind, CreditSource } from '@/rpc/portal/wallets/v1/models_pb'
-
-import { date } from './format'
 
 import type {
   CreditGrantView,
@@ -32,9 +31,6 @@ export const customerError = (cause: unknown, fallback: string) => {
   const error = ConnectError.from(cause)
   return GENERIC_FAILURES.has(error.code) || !error.rawMessage ? fallback : error.rawMessage
 }
-
-export const day = (timestamp?: Timestamp) =>
-  timestamp ? date(timestampDate(timestamp).toISOString()) : ''
 
 type Unit = Pick<CreditUnitLabel, 'precision' | 'name' | 'pluralName'>
 
@@ -83,13 +79,12 @@ const FULL_UTC = new Intl.DateTimeFormat('en-US', {
 })
 const MONTH_UTC = new Intl.DateTimeFormat('en-US', { month: 'long', timeZone: 'UTC' })
 
-// Period, window and expiry boundaries are calendar dates at UTC midnight: print them in UTC so
-// they match the invoice and subscription dates instead of drifting a day in western time zones.
-const utcDate = (value: Timestamp | string) =>
-  typeof value === 'string' ? new Date(`${value}T00:00:00Z`) : timestampDate(value)
+// Period, window and expiry boundaries arrive as the customer's own days (YYYY-MM-DD), dated by
+// the server on the customer's calendar: printed as they are, never moved into the viewer's zone.
+const utcDate = (value: string) => new Date(`${value}T00:00:00Z`)
 
 /** "Oct 15" within the current year, "Oct 15, 2027" otherwise. */
-export const boundaryDay = (value?: Timestamp | string) => {
+export const boundaryDay = (value?: string) => {
   if (!value) return ''
   const d = utcDate(value)
   return d.getUTCFullYear() === new Date().getUTCFullYear()
@@ -98,11 +93,10 @@ export const boundaryDay = (value?: Timestamp | string) => {
 }
 
 /** "Oct 15, 2026". */
-export const boundaryDate = (value?: Timestamp | string) =>
-  value ? FULL_UTC.format(utcDate(value)) : ''
+export const boundaryDate = (value?: string) => (value ? FULL_UTC.format(utcDate(value)) : '')
 
 /** "October". */
-export const boundaryMonth = (value?: Timestamp) => (value ? MONTH_UTC.format(utcDate(value)) : '')
+export const boundaryMonth = (value?: string) => (value ? MONTH_UTC.format(utcDate(value)) : '')
 
 const DAY_TIME = new Intl.DateTimeFormat('en-US', {
   month: 'short',
@@ -114,8 +108,7 @@ const DAY_TIME = new Intl.DateTimeFormat('en-US', {
 
 const dayTimeParts = (timestamp: Timestamp) => {
   const parts = DAY_TIME.formatToParts(timestampDate(timestamp))
-  const part = (type: Intl.DateTimeFormatPartTypes) =>
-    parts.find(p => p.type === type)?.value ?? ''
+  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find(p => p.type === type)?.value ?? ''
   return {
     day: `${part('month')} ${part('day')}`,
     time: `${part('hour')}:${part('minute')}`,
@@ -193,7 +186,7 @@ export const creditGroupDetail = (
 ) => {
   const fmt = (minor: bigint) => walletAmount(minor, wallet.currency, wallet.creditUnit)
   const lapse = group.nextLapseAt
-    ? `${group.kind === CreditGrantKind.INCLUDED ? 'Resets' : 'Expires'} ${boundaryDay(group.nextLapseAt)}`
+    ? `${group.kind === CreditGrantKind.INCLUDED ? 'Resets' : 'Expires'} ${boundaryDay(customerDay(group.nextLapseAt))}`
     : undefined
   const rollover =
     group.rollover && group.rolloverTerm

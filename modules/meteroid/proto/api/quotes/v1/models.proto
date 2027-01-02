@@ -100,6 +100,7 @@ message Quote {
 
   // Quote-specific fields
   optional string valid_until = 16;
+  // When it can no longer be signed, in the customer's timezone (RFC 3339).
   optional string expires_at = 17;
   optional string accepted_at = 18;
   optional string declined_at = 19;
@@ -167,6 +168,7 @@ message Quote {
   // Why converting the accepted quote failed, and when; cleared once converted.
   optional string conversion_error = 62;
   optional string conversion_failed_at = 63;
+  reserved 64, 65;
 }
 
 enum QuoteTrialEndAction {

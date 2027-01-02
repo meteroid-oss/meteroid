@@ -8,6 +8,7 @@ use crate::helpers::rest_v2::{
     Answer, Fixture, fixture, open_fixture, publish, seed, seed_seat_add_on, version,
 };
 use common_domain::ids::{BaseId, SubscriptionId};
+use common_domain::timezone::UtcDayOf;
 use meteroid_domain::subscription_phases::{Cancellation, TerminationFee};
 use meteroid_testkit::schedules::ScheduleFixtures;
 use reqwest::StatusCode;
@@ -923,7 +924,7 @@ async fn test_rest_v2_unknown_bank_account_refused_at_its_field() {
 async fn test_rest_v2_subscription_skips_its_past_invoices() {
     let f = fixture().await;
     seed(&f).await;
-    let start = common_clock::now().date_naive() - chrono::Days::new(500);
+    let start = common_clock::now().utc_day() - chrono::Days::new(500);
 
     let refused = create(&f, "past-billed", json!({"start_date": start})).await;
     assert_eq!(

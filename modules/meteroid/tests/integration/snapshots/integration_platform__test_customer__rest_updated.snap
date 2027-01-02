@@ -24,6 +24,7 @@ expression: "&updated"
     "same_as_billing": true
   },
   "currency": "USD",
+  "timezone": "UTC",
   "invoicing_entity_id": "ive_xxx",
   "vat_number": "VAT123456",
   "legal_number": null,

@@ -1,6 +1,7 @@
 //! The schedule kernel, re-exported by `crate::schedule_support` for writers outside the store.
 //! Billing, renewals, plan changes and quote conversion write schedules through the same
 //! functions, inside the store.
+use common_domain::timezone_history::TimezoneHistory;
 use std::sync::Arc;
 
 use chrono::NaiveDate;
@@ -51,6 +52,7 @@ impl ScheduleKernel {
         F: for<'r> FnOnce(
                 &'r ScheduleKernel,
                 &'r mut PgConn,
+                TimezoneHistory,
             ) -> scoped_futures::ScopedBoxFuture<'a, 'r, StoreResult<T>>
             + Send
             + 'a,
@@ -65,7 +67,7 @@ impl ScheduleKernel {
                     )
                     .await?;
                     diesel_models::query::credit_inputs::bump_customer(conn, &lock).await?;
-                    let written = write(self, conn).await?;
+                    let written = write(self, conn, lock.timezone_history().clone()).await?;
                     self.derive_state_tx(conn, actor, tenant_id, subscription_id)
                         .await?;
                     Ok(written)
@@ -75,58 +77,99 @@ impl ScheduleKernel {
             .await
     }
 
-    /// Sets the phases starting after today, under the caller's lock (R-146).
+    /// Sets the phases starting after today, under the caller's lock (R-146); `calendar` is the
+    /// customer's, as the lock reads it.
     pub async fn set_phases_tx(
         &self,
         conn: &mut PgConn,
         actor: &Actor,
+        timezone_history: &TimezoneHistory,
         tenant_id: TenantId,
         subscription_id: SubscriptionId,
         input: &[SubscriptionPhaseInput],
     ) -> StoreResult<()> {
-        phases::set_phases_tx(&self.0, conn, actor, tenant_id, subscription_id, input).await
+        phases::set_phases_tx(
+            &self.0,
+            conn,
+            actor,
+            timezone_history,
+            tenant_id,
+            subscription_id,
+            input,
+        )
+        .await
     }
 
     pub async fn write_item_tx(
         &self,
         conn: &mut PgConn,
         actor: &Actor,
+        timezone_history: &TimezoneHistory,
         tenant_id: TenantId,
         subscription_id: SubscriptionId,
         input: &TimelineItemInput,
     ) -> StoreResult<TimelineItem> {
-        timeline_items::write_item_tx(&self.0, conn, actor, tenant_id, subscription_id, input).await
+        timeline_items::write_item_tx(
+            &self.0,
+            conn,
+            actor,
+            timezone_history,
+            tenant_id,
+            subscription_id,
+            input,
+        )
+        .await
     }
 
     pub async fn write_discount_tx(
         &self,
         conn: &mut PgConn,
         actor: &Actor,
+        timezone_history: &TimezoneHistory,
         tenant_id: TenantId,
         subscription_id: SubscriptionId,
         input: &DatedDiscountInput,
     ) -> StoreResult<DatedDiscount> {
-        timeline_items::write_discount_tx(&self.0, conn, actor, tenant_id, subscription_id, input)
-            .await
+        timeline_items::write_discount_tx(
+            &self.0,
+            conn,
+            actor,
+            timezone_history,
+            tenant_id,
+            subscription_id,
+            input,
+        )
+        .await
     }
 
     pub async fn remove_item_tx(
         &self,
         conn: &mut PgConn,
         actor: &Actor,
+        timezone_history: &TimezoneHistory,
         tenant_id: TenantId,
         subscription_id: SubscriptionId,
         item_id: uuid::Uuid,
     ) -> StoreResult<()> {
-        timeline_items::remove_item_tx(&self.0, conn, actor, tenant_id, subscription_id, item_id)
-            .await
+        timeline_items::remove_item_tx(
+            &self.0,
+            conn,
+            actor,
+            timezone_history,
+            tenant_id,
+            subscription_id,
+            item_id,
+        )
+        .await
     }
 
     /// Writes the term as its facts; a late opt-out takes the operator's `waiver` (R-152).
+    #[allow(clippy::too_many_arguments)]
     pub async fn set_term_tx(
         &self,
         conn: &mut PgConn,
         actor: &Actor,
+        timezone_history: &TimezoneHistory,
         tenant_id: TenantId,
         subscription_id: SubscriptionId,
         input: &meteroid_domain::subscription_phases::SubscriptionTermInput,
@@ -145,7 +188,7 @@ impl ScheduleKernel {
         let anchor = terms::anchor_of(conn, tenant_id, subscription_id).await?;
         Ok(terms::to_domain(
             &row,
-            common_clock::now().date_naive(),
+            timezone_history.day_of(common_clock::now()),
             anchor,
         ))
     }

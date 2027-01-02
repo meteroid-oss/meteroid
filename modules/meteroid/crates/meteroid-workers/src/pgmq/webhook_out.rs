@@ -710,7 +710,7 @@ impl WebhookOut {
                                 webhook_payloads::envelope(
                                     message.id,
                                     &message.event_type,
-                                    ApiDateTime::from(recorded_at),
+                                    ApiDateTime::utc(recorded_at),
                                     match api_versions::resolved(version) {
                                         Some(published) => published,
                                         None => version,
@@ -918,6 +918,7 @@ impl PgmqHandler for WebhookOut {
 mod tests {
     use super::*;
     use common_domain::ids::{BaseId, InvoiceId, PaymentTransactionId};
+    use common_domain::timezone::UtcDay;
     use meteroid_domain::enums::DeclineKind;
     use meteroid_domain::{PaymentStatusEnum, PaymentTypeEnum};
 
@@ -1016,7 +1017,7 @@ mod tests {
 
         let start = chrono::NaiveDate::from_ymd_opt(2026, 3, 1)
             .unwrap()
-            .and_time(chrono::NaiveTime::MIN);
+            .utc_and_time(chrono::NaiveTime::MIN);
         let end = start + chrono::Duration::days(1);
         let as_of = chrono::Utc.with_ymd_and_hms(2026, 3, 1, 10, 30, 0).unwrap();
         let reading = |pct: u32, used: i64, limit: i64, group: Option<(&str, &str)>| AlertReading {

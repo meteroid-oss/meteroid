@@ -1,4 +1,5 @@
 use common_domain::ids::{OrganizationId, TenantId};
+use common_domain::timezone_history::TimezoneHistory;
 use meteroid_domain::billable_metrics::normalize_usage_breakdown_key;
 use meteroid_domain::enums::TenantEnvironmentEnum;
 use meteroid_domain::subscription_phases::{PhaseTerms, introduces_minimum};
@@ -777,25 +778,32 @@ pub async fn check_count(
     }
 }
 
+/// A subscription to create, with its customer's calendar, whose today its start is checked on.
+pub struct StartToCheck<'a> {
+    pub subscription: &'a meteroid_domain::subscriptions::SubscriptionNew,
+    pub timezone_history: TimezoneHistory,
+}
+
 /// Refuses subscriptions starting too far from today, or billing a past longer than the tenant's
 /// `subscription_backdate_days` (`meteroid_domain::subscription_start`).
 pub async fn check_subscription_starts<'a>(
     resolver: &dyn Entitlements,
     org_id: OrganizationId,
     tenant_id: TenantId,
-    subscriptions: impl IntoIterator<Item = &'a meteroid_domain::subscriptions::SubscriptionNew>,
+    starts: impl IntoIterator<Item = StartToCheck<'a>>,
 ) -> Result<(), String> {
     let backdate_days = resolver
         .resolve_tenant(org_id, tenant_id)
         .await
         .subscription_backdate_days();
-    let today = common_clock::now().date_naive();
-    subscriptions.into_iter().try_for_each(|sub| {
+    let now = common_clock::now();
+    starts.into_iter().try_for_each(|start| {
+        let sub = start.subscription;
         meteroid_domain::subscription_start::check_start(
             sub.start_date,
             sub.billing_start_date,
             sub.skip_past_invoices,
-            today,
+            start.timezone_history.day_of(now),
             backdate_days,
         )
     })

@@ -23,6 +23,7 @@ import {
 } from '@md/ui'
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
+import { useWatch } from 'react-hook-form'
 import { useNavigate } from 'react-router'
 
 import { Combobox } from '@/components/Combobox'
@@ -105,6 +106,15 @@ export const CustomersCreatePanel = ({ visible, closePanel }: CustomersCreatePan
     }
   }, [listInvoicingEntitiesQuery.data?.entities, setValue])
 
+  // The customer starts with its invoicing entity's timezone, editable before it is created.
+  const selectedEntityId = useWatch({ control: methods.control, name: 'invoicingEntity' })
+  useEffect(() => {
+    const entity = listInvoicingEntitiesQuery.data?.entities?.find(e => e.id === selectedEntityId)
+    if (entity) {
+      setValue('timezone', entity.timezone || 'UTC')
+    }
+  }, [selectedEntityId, listInvoicingEntitiesQuery.data?.entities, setValue])
+
   // Closing (asked first by the panel when there are changes) starts the next one afresh.
   const close = () => {
     methods.reset()
@@ -129,6 +139,7 @@ export const CustomersCreatePanel = ({ visible, closePanel }: CustomersCreatePan
         vatNumber: values.vatNumber || undefined,
         legalNumber: values.legalNumber || undefined,
         buyerReference: values.buyerReference || undefined,
+        timezone: values.timezone || undefined,
         electronicAddress:
           values.electronicAddressScheme || values.electronicAddress
             ? {

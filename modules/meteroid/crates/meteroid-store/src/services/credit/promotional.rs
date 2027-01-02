@@ -16,6 +16,7 @@ use billing_core::credit::Grants;
 use billing_core::credit::settle as core;
 use billing_core::document::{Document, Header};
 use common_domain::ids::SubscriptionId;
+use common_domain::timezone_history::TimezoneHistory;
 use meteroid_domain::StoreResult;
 use meteroid_domain::{LineItem, TaxBreakdownItem};
 
@@ -257,16 +258,23 @@ impl Services {
             subscription_id: scope.subscription_id,
         });
         let rates = document::rates(document.lines.as_slice());
+        let timezone_history = diesel_models::customers::CustomerRow::timezone_history_of(
+            conn,
+            scope.tenant_id,
+            scope.customer_id,
+        )
+        .await?;
         // Nothing to ask of the grants reads none, as an estimate of nothing draws nothing.
         let unread = Grants {
             drawable: Vec::new(),
             settled: Vec::new(),
             at: scope.at,
+            timezone_history: timezone_history.clone(),
         };
         let asked = core::settle(&settling, &unread, &rates, &cash).map_err(settle_error)?;
         let requests = [&asked.promotional.request, &asked.paid.request];
         let settlement = if requests.iter().any(|request| request.requested_minor > 0) {
-            let grants = scope.grants_tx(conn, &requests).await?;
+            let grants = scope.grants_tx(conn, &timezone_history, &requests).await?;
             core::settle(&settling, &grants, &rates, &cash).map_err(settle_error)?
         } else {
             asked
@@ -295,6 +303,7 @@ impl EstimateContext<'_> {
     pub(crate) async fn grants_tx(
         &self,
         conn: &mut PgConn,
+        timezone_history: &TimezoneHistory,
         requests: &[&billing_core::credit::allocation::Request],
     ) -> StoreResult<Grants> {
         let settled = customer_credit::estimate_settled_tx(
@@ -328,6 +337,7 @@ impl EstimateContext<'_> {
             drawable: drawable.iter().map(Into::into).collect(),
             settled: customer_credit::core_settled(&settled),
             at: self.at,
+            timezone_history: timezone_history.clone(),
         })
     }
 }

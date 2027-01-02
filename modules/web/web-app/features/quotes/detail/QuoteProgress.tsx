@@ -2,8 +2,9 @@ import { cn } from '@md/ui'
 import { Check, X } from 'lucide-react'
 import { Fragment } from 'react'
 
-import { fromNow, shortDate } from '@/features/quotes/detail/quoteFormat'
+import { fromNow, shortDate, shortDay } from '@/features/quotes/detail/quoteFormat'
 import { hasSignedAs } from '@/features/quotes/detail/signers'
+import { customerDay } from '@/lib/utils/customerDay'
 import {
   DetailedQuote,
   QuoteApprovalStatus,
@@ -28,15 +29,20 @@ const latestSignedAt = (quote: DetailedQuote, role: QuoteSignerRole) =>
     .sort()
     .at(-1)
 
-const terminal = (quote: DetailedQuote): { label: string; at?: string } | undefined => {
+// An expiry is the customer's day, written in their timezone; the others are moments.
+const terminal = (quote: DetailedQuote): { label: string; detail?: string } | undefined => {
   const q = quote.quote
+  const on = (at?: string) => (at ? shortDate(at) : undefined)
   switch (q?.status) {
     case QuoteStatus.DECLINED:
-      return { label: 'Declined', at: q.declinedAt }
+      return { label: 'Declined', detail: on(q.declinedAt) }
     case QuoteStatus.EXPIRED:
-      return { label: 'Expired', at: q.expiresAt }
+      return {
+        label: 'Expired',
+        detail: q.expiresAt ? shortDay(customerDay(q.expiresAt)) : undefined,
+      }
     case QuoteStatus.CANCELLED:
-      return { label: 'Cancelled', at: q.updatedAt }
+      return { label: 'Cancelled', detail: on(q.updatedAt) }
     default:
       return undefined
   }
@@ -156,7 +162,7 @@ export const quoteProgressSteps = (
       ? {
           ...step,
           label: stop.label,
-          detail: stop.at ? shortDate(stop.at) : undefined,
+          detail: stop.detail,
           state: 'stopped',
         }
       : { ...step, state: 'current' }

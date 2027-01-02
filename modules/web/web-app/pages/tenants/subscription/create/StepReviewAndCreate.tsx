@@ -2,7 +2,7 @@ import { createConnectQueryKey, useMutation } from '@connectrpc/connect-query'
 import { Alert, AlertDescription, Skeleton, cn } from '@md/ui'
 import { useQueryClient } from '@tanstack/react-query'
 import { Button } from '@ui/components'
-import { addDays, addMonths, differenceInCalendarDays, format } from 'date-fns'
+import { addDays, addMonths, format } from 'date-fns'
 import { useAtomValue } from 'jotai'
 import { useNavigate } from 'react-router'
 import { useWizard } from 'react-use-wizard'
@@ -186,7 +186,7 @@ export const StepReviewAndCreate = () => {
   const billingStart = onDate ? addDays(state.startDate, trialDays) : undefined
   const firstOn = billingStart ? day(billingStart) : 'when billing starts'
   const netTerms = state.netTerms ?? netTermsDefault?.netTerms ?? 0
-  const today = differenceInCalendarDays(state.startDate, new Date()) === 0
+  const today = state.startsToday
   const offline =
     state.paymentMethodsType === 'bankTransfer' || state.paymentMethodsType === 'external'
   const onlineMethods =

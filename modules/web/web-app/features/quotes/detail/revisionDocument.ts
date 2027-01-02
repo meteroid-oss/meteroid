@@ -45,6 +45,9 @@ export interface RevisionSummary {
   seller?: string
   startDate?: string
   endDate?: string
+  /** The customer's day it expires on; absent from documents recorded before billing
+   * timezones, whose `expiresAt` is a UTC day. */
+  expiresOn?: string
   expiresAt?: string
   trialDays?: number
   trialFree?: boolean
@@ -265,6 +268,7 @@ export const parseRevisionDocument = (document: string): RevisionSummary | undef
     seller: str(obj(doc.seller).name),
     startDate: str(doc.billing_start_date),
     endDate: str(doc.billing_end_date),
+    expiresOn: str(doc.expires_on),
     expiresAt: str(doc.expires_at),
     trialDays: typeof doc.trial_duration_days === 'number' ? doc.trial_duration_days : undefined,
     trialFree: typeof doc.trial_free === 'boolean' ? doc.trial_free : undefined,

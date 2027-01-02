@@ -1,6 +1,8 @@
 use chrono::{DateTime, Utc};
 use common_domain::actor::{Actor, ActorType};
 use common_domain::ids::{BillableMetricId, CustomerPaymentMethodId, ProductId, RateCardId};
+use common_domain::timezone_history::TimezoneHistory;
+use meteroid_app::conversions::customer_timestamp;
 use meteroid_domain::credit::{
     AutoTopUpMonthSpend, AutoTopUpStopReason, AutomaticTopUp, AutomaticTopUpConfig,
     AutomaticTopUpMethod, CreditApplication, CreditGrant, CreditGrantSource, CreditGrantState,
@@ -150,7 +152,10 @@ pub fn grant_kind(kind: CreditGrantKind) -> server::CreditGrantKind {
     }
 }
 
-pub fn credit_group(group: &CreditGroup) -> server::CreditGroup {
+pub fn credit_group(
+    group: &CreditGroup,
+    timezone_history: &TimezoneHistory,
+) -> server::CreditGroup {
     server::CreditGroup {
         kind: grant_kind(group.kind).into(),
         subscription_id: group.subscription_id.map(|id| id.as_proto()),
@@ -159,7 +164,9 @@ pub fn credit_group(group: &CreditGroup) -> server::CreditGroup {
         pays_for: group.pays_for.clone(),
         available: group.available_minor,
         upcoming: group.upcoming_minor,
-        next_lapse_at: group.next_lapse_at.map(timestamp),
+        next_lapse_at: group
+            .next_lapse_at
+            .map(|at| customer_timestamp(at, timezone_history)),
         next_lapse_amount: group.next_lapse_minor,
         rollover: group
             .rollover
@@ -179,6 +186,7 @@ pub(crate) fn grant(
     credit_unit: bool,
     product_names: &HashMap<ProductId, String>,
     plans: &GrantPlans,
+    timezone_history: &TimezoneHistory,
 ) -> Result<server::CreditGrant, Status> {
     let subscription_id = grant.scope.subscription_id;
     Ok(server::CreditGrant {
@@ -194,8 +202,10 @@ pub(crate) fn grant(
         remaining: grant.remaining_minor,
         expired_amount: grant.expired_minor,
         priority: grant.priority,
-        effective_at: Some(timestamp(grant.effective_at)),
-        expires_at: grant.expires_at.map(timestamp),
+        effective_at: customer_timestamp(grant.effective_at, timezone_history),
+        expires_at: grant
+            .expires_at
+            .map(|at| customer_timestamp(at, timezone_history)),
         invoice_id: grant.invoice_id.map(|id| id.as_proto()),
         credit_note_id: grant.credit_note_id.map(|id| id.as_proto()),
         reason: grant.reason.clone(),
@@ -385,6 +395,7 @@ pub fn wallet(
     plans: &GrantPlans,
     attesters: &AttesterNames,
     period_start: Option<DateTime<Utc>>,
+    timezone_history: &TimezoneHistory,
 ) -> Result<server::Wallet, Status> {
     let credit_unit = wallet.credit_unit.is_some();
     let now = common_clock::now();
@@ -425,6 +436,7 @@ pub fn wallet(
                     credit_unit,
                     product_names,
                     plans,
+                    timezone_history,
                 )
             })
             .collect::<Result<Vec<_>, _>>()?,
@@ -450,7 +462,7 @@ pub fn wallet(
             product_name(product_names, id)
         })
         .iter()
-        .map(credit_group)
+        .map(|group| credit_group(group, timezone_history))
         .collect(),
         unit_price: wallet
             .unit_price
@@ -473,7 +485,10 @@ pub fn credit_unit_label(unit: &CreditUnit) -> server::CreditUnitLabel {
     }
 }
 
-pub fn ledger_entry(entry: &CreditLedgerEntry) -> server::LedgerEntry {
+pub fn ledger_entry(
+    entry: &CreditLedgerEntry,
+    timezone_history: &TimezoneHistory,
+) -> server::LedgerEntry {
     server::LedgerEntry {
         id: entry.id.as_proto(),
         wallet_id: entry.wallet_id.as_proto(),
@@ -492,7 +507,7 @@ pub fn ledger_entry(entry: &CreditLedgerEntry) -> server::LedgerEntry {
         credit_note_id: entry.credit_note_id.map(|id| id.as_proto()),
         reason: entry.reason.clone(),
         reference: entry.reference.clone(),
-        effective_at: Some(timestamp(entry.effective_at)),
+        effective_at: customer_timestamp(entry.effective_at, timezone_history),
         recorded_at: Some(timestamp(entry.recorded_at)),
         cost: entry.cost.as_ref().map(|cost| cost.amount_minor),
         cost_currency: entry.cost.as_ref().map(|cost| cost.currency.clone()),

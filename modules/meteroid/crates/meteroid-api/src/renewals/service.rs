@@ -12,6 +12,7 @@ use meteroid_grpc::meteroid::api::renewals::v1::{
 use meteroid_grpc_mapping::renewals::{
     lock_to_proto, notice_to_proto, renewal_to_proto, settings_to_proto,
 };
+use meteroid_store::repositories::SubscriptionInterface;
 use meteroid_store::services::renewals;
 use tonic::{Request, Response, Status};
 
@@ -64,13 +65,19 @@ impl RenewalsService for RenewalsServiceComponents {
     ) -> Result<Response<GetSubscriptionRenewalResponse>, Status> {
         let tenant_id = request.tenant()?;
         let subscription_id = SubscriptionId::from_proto(request.into_inner().subscription_id)?;
-        let today = common_clock::now().date_naive();
+        let today = self
+            .store
+            .get_subscription(tenant_id, subscription_id)
+            .await
+            .map_err(store_status)?
+            .timezone_history
+            .day_of(common_clock::now());
         let (renewal, notices) =
             renewals::subscription_renewal(&self.store, tenant_id, subscription_id, today)
                 .await
                 .map_err(store_status)?;
         Ok(Response::new(GetSubscriptionRenewalResponse {
-            renewal: renewal.map(|renewal| renewal_to_proto(renewal, today)),
+            renewal: renewal.map(renewal_to_proto),
             notices: notices.into_iter().map(notice_to_proto).collect(),
         }))
     }
@@ -85,19 +92,22 @@ impl RenewalsService for RenewalsServiceComponents {
             0 => 90,
             days => days.min(365),
         };
-        let today = common_clock::now().date_naive();
-        let upcoming = renewals::list_upcoming(&self.store, tenant_id, within, today, false)
-            .await
-            .map_err(store_status)?;
-        let ids: Vec<SubscriptionId> = upcoming.iter().map(|r| r.subscription_id).collect();
-        let terms = renewals::list_contract_terms(&self.store, tenant_id, &ids, today)
+        let upcoming =
+            renewals::list_upcoming(&self.store, tenant_id, within, common_clock::now(), false)
+                .await
+                .map_err(store_status)?;
+        let days = upcoming
+            .iter()
+            .map(|renewal| (renewal.subscription_id, renewal.as_of))
+            .collect();
+        let terms = renewals::list_contract_terms_on(&self.store, tenant_id, &days)
             .await
             .map_err(store_status)?;
         let renewals = upcoming
             .into_iter()
             .filter_map(|renewal| {
                 let lock = lock_to_proto(&terms.get(&renewal.subscription_id)?.cancellation);
-                let mut proto = renewal_to_proto(renewal, today);
+                let mut proto = renewal_to_proto(renewal);
                 if let Some(term) = proto.term.as_mut() {
                     term.lock = lock.into();
                 }

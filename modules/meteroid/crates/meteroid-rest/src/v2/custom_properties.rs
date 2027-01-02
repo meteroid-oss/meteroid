@@ -247,9 +247,9 @@ pub fn to_api(definition: domain::CustomPropertyDefinition) -> CustomPropertyDef
         default_value: definition.default_value,
         display_order: definition.display_order,
         archived: definition.archived_at.is_some(),
-        archived_at: definition.archived_at.map(Into::into),
-        created_at: definition.created_at.into(),
-        updated_at: definition.updated_at.map(Into::into),
+        archived_at: definition.archived_at.map(ApiDateTime::utc),
+        created_at: ApiDateTime::utc(definition.created_at),
+        updated_at: definition.updated_at.map(ApiDateTime::utc),
     }
 }
 

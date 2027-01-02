@@ -40,6 +40,7 @@ import {
   pricingTransitions,
 } from '@/features/subscriptions/pricecomponents/PriceComponentsLogic'
 import { useBasePath } from '@/hooks/useBasePath'
+import { useCustomerCalendar } from '@/hooks/useCustomerCalendar'
 import { entitlementCodes, useEntitlement, useListed } from '@/hooks/useEntitlement'
 import { useZodForm } from '@/hooks/useZodForm'
 import { useQuery } from '@/lib/connectrpc'
@@ -48,6 +49,7 @@ import {
   createSubscriptionAtom,
   phaseFiguresAtom,
   resourceFor,
+  withCustomerToday,
   withStart,
 } from '@/pages/tenants/subscription/create/state'
 import { useSubscriptionSale } from '@/pages/tenants/subscription/create/useSubscriptionSale'
@@ -127,6 +129,11 @@ export const StepPlanAndCustomer = () => {
     )
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [customerId, planVersionId])
+
+  const { today } = useCustomerCalendar(customerId)
+  useEffect(() => {
+    if (today) setState(prev => withCustomerToday(prev, today))
+  }, [today, setState])
 
   // Picking a customer or a plan starts the subscription: leaving then asks first.
   const setStarted = useSetAtom(subscriptionStartedAtom)
@@ -605,9 +612,10 @@ export const StepPlanAndCustomer = () => {
   const startControl = (
     <StartSegment
       startDate={state.startDate}
+      today={today}
       activation={state.activationCondition}
       checkoutAvailable={checkoutAvailable}
-      onChange={patch => setState(prev => withStart(prev, patch))}
+      onChange={patch => setState(prev => withStart(prev, patch, today))}
     />
   )
 

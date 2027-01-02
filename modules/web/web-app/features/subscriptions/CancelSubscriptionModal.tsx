@@ -11,14 +11,15 @@ import {
   RadioGroupItem,
   Textarea,
 } from '@md/ui'
-import { addDays, format } from 'date-fns'
 import { AlertTriangle, XCircle } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 
 import { slotItems } from '@/edition'
 import { planChangeItem } from '@/features/subscriptions/planChange/scheduledPlanChange'
+import { useCustomerCalendar } from '@/hooks/useCustomerCalendar'
 import { useQuery } from '@/lib/connectrpc'
+import { addDaysToDay } from '@/lib/utils/customerDay'
 import { ScheduledEventType } from '@/rpc/api/subscriptions/v1/models_pb'
 import {
   cancelSubscription,
@@ -58,8 +59,6 @@ export const CancelSubscriptionModal = ({
   const [reason, setReason] = useState('')
   const [timing, setTiming] = useState<CancellationTiming>('billing_period_end')
   const [specificDate, setSpecificDate] = useState('')
-  // Calendar days, in the user's own: a date's UTC midnight can be before now on its own day.
-  const firstDay = format(addDays(new Date(), 1), 'yyyy-MM-dd')
   const [override, setOverride] = useState<CancelOverride>()
 
   const subscriptionQuery = useQuery(
@@ -85,6 +84,9 @@ export const CancelSubscriptionModal = ({
   })
 
   const subscription = subscriptionQuery.data?.subscription
+  // A cancellation date is a day of the customer's billing calendar, so tomorrow is theirs.
+  const { today } = useCustomerCalendar(subscription?.customerId)
+  const firstDay = today ? addDaysToDay(today, 1) : undefined
   const endsOn =
     timing === 'specific_date'
       ? specificDate || undefined
@@ -124,7 +126,7 @@ export const CancelSubscriptionModal = ({
           }
           break
         case 'specific_date':
-          if (!specificDate || specificDate < firstDay) {
+          if (!specificDate || !firstDay || specificDate < firstDay) {
             toast.error('Please select a cancellation date in the future')
             return
           }

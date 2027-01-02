@@ -5,8 +5,9 @@
 
 use std::cmp::Ordering;
 
-use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
+use chrono::{NaiveDate, NaiveDateTime};
 use common_domain::ids::{CreditNoteId, InvoiceId};
+use common_domain::timezone::Timezone;
 use rust_decimal::Decimal;
 
 use crate::credit_notes::CreditNote;
@@ -48,7 +49,7 @@ impl TaxDocumentKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TaxDocumentKey {
     Invoice { date: NaiveDate, id: InvoiceId },
-    CreditNote { at: NaiveDateTime, id: CreditNoteId },
+    CreditNote { date: NaiveDate, id: CreditNoteId },
     InvoiceVoid { at: NaiveDateTime, id: InvoiceId },
     CreditNoteVoid { at: NaiveDateTime, id: CreditNoteId },
 }
@@ -66,20 +67,22 @@ impl TaxDocumentKey {
     /// The day the document counts in.
     pub fn day(&self) -> NaiveDate {
         match self {
-            TaxDocumentKey::Invoice { date, .. } => *date,
-            TaxDocumentKey::CreditNote { at, .. }
-            | TaxDocumentKey::InvoiceVoid { at, .. }
-            | TaxDocumentKey::CreditNoteVoid { at, .. } => at.date(),
+            TaxDocumentKey::Invoice { date, .. } | TaxDocumentKey::CreditNote { date, .. } => *date,
+            TaxDocumentKey::InvoiceVoid { at, .. } | TaxDocumentKey::CreditNoteVoid { at, .. } => {
+                Timezone::UTC.day_of(at.and_utc())
+            }
         }
     }
 
-    /// The moment it counts from: an invoice's is the start of its invoice date.
+    /// The moment it counts from: an invoice's or a credit note's is the start of its date.
     pub fn at(&self) -> NaiveDateTime {
         match self {
-            TaxDocumentKey::Invoice { date, .. } => date.and_time(NaiveTime::MIN),
-            TaxDocumentKey::CreditNote { at, .. }
-            | TaxDocumentKey::InvoiceVoid { at, .. }
-            | TaxDocumentKey::CreditNoteVoid { at, .. } => *at,
+            TaxDocumentKey::Invoice { date, .. } | TaxDocumentKey::CreditNote { date, .. } => {
+                Timezone::UTC.start_of(*date).naive_utc()
+            }
+            TaxDocumentKey::InvoiceVoid { at, .. } | TaxDocumentKey::CreditNoteVoid { at, .. } => {
+                *at
+            }
         }
     }
 }
@@ -208,14 +211,14 @@ impl TaxDocument {
         })
     }
 
-    /// A finalized credit note, negative, on the day it was finalized. `invoice_date` is the
-    /// credited invoice's.
+    /// A finalized credit note, negative, on its issue date. `invoice_date` is the credited
+    /// invoice's.
     pub fn credit_note(note: &CreditNote, invoice_date: NaiveDate) -> Option<Self> {
-        let at = note.finalized_at?;
+        let date = note.issue_date?;
         Some(Self::of_note(
             note,
             invoice_date,
-            TaxDocumentKey::CreditNote { at, id: note.id },
+            TaxDocumentKey::CreditNote { date, id: note.id },
             -1,
         ))
     }
@@ -389,11 +392,12 @@ pub fn transaction_row(doc: &TaxDocument) -> TaxTransactionRow {
 mod tests {
     use super::*;
     use common_domain::ids::BaseId;
+    use common_domain::timezone::{UtcDay, UtcDayOf};
 
     fn at(month: u32, day: u32, hour: u32) -> NaiveDateTime {
         NaiveDate::from_ymd_opt(2026, month, day)
             .unwrap()
-            .and_hms_opt(hour, 0, 0)
+            .utc_and_hms_opt(hour, 0, 0)
             .unwrap()
     }
 
@@ -401,11 +405,11 @@ mod tests {
     #[test]
     fn the_trail_orders_by_day_then_kind() {
         let invoice = TaxDocumentKey::Invoice {
-            date: at(3, 2, 0).date(),
+            date: at(3, 2, 0).utc_day(),
             id: InvoiceId::new(),
         };
         let note = TaxDocumentKey::CreditNote {
-            at: at(3, 1, 23),
+            date: at(3, 1, 23).utc_day(),
             id: CreditNoteId::new(),
         };
         let void = TaxDocumentKey::InvoiceVoid {
@@ -413,7 +417,7 @@ mod tests {
             id: InvoiceId::new(),
         };
         let later_note = TaxDocumentKey::CreditNote {
-            at: at(3, 2, 8),
+            date: at(3, 2, 8).utc_day(),
             id: CreditNoteId::new(),
         };
         let mut keys = vec![void, later_note, invoice, note];

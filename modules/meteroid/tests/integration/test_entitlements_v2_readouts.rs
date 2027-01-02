@@ -11,6 +11,7 @@ use common_domain::actor::Actor;
 use common_domain::ids::{
     AliasOr, BaseId, EntitlementEntityId, PlanId, PlanVersionId, ResourceId, SubscriptionId,
 };
+use common_domain::timezone::UtcDayOf;
 use diesel_models::run::RunQueryDsl;
 use meteroid_domain::entitlement_fold::{GrantValue, LimitValue};
 use meteroid_domain::entitlements::{
@@ -32,7 +33,7 @@ fn limit(n: i64) -> GrantValue {
 }
 
 fn days_ago(days: u64) -> NaiveDate {
-    Utc::now().date_naive() - Days::new(days)
+    Utc::now().utc_day() - Days::new(days)
 }
 
 impl Env {
@@ -255,7 +256,7 @@ async fn a_subscription_not_started_yet_reads_what_its_plan_includes() {
     let pending = env
         .subscribe(
             PLAN_VERSION_NOTION_ID,
-            Utc::now().date_naive() + Days::new(10),
+            Utc::now().utc_day() + Days::new(10),
             None,
         )
         .await;

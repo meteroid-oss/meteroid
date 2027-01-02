@@ -789,3 +789,53 @@ impl CouponRow {
         .into_db_result()
     }
 }
+
+/// A customer's stored instants, read and moved when its zones change (ADR-0029).
+impl OfferApplicationItemRow {
+    /// The items of the customer's offer applications ending at or after `from`.
+    pub async fn ending_of_customer_from(
+        conn: &mut PgConn,
+        customer_id: common_domain::ids::CustomerId,
+        from: chrono::NaiveDateTime,
+    ) -> DbResult<Vec<Self>> {
+        use crate::schema::offer_application::dsl as a;
+        use crate::schema::offer_application_item::dsl as i;
+        use diesel::SelectableHelper;
+
+        i::offer_application_item
+            .filter(
+                i::application_id.eq_any(
+                    a::offer_application
+                        .filter(a::customer_id.eq(customer_id))
+                        .select(a::id),
+                ),
+            )
+            .filter(i::ends_at.ge(from))
+            .select(Self::as_select())
+            .load(conn)
+            .await
+            .attach("Error while reading a customer's ending offer items")
+            .into_db_result()
+    }
+
+    pub async fn move_end(
+        conn: &mut PgConn,
+        kind: &str,
+        target_id: uuid::Uuid,
+        ends_at: chrono::NaiveDateTime,
+    ) -> DbResult<()> {
+        use crate::schema::offer_application_item::dsl as i;
+
+        diesel::update(
+            i::offer_application_item
+                .filter(i::kind.eq(kind))
+                .filter(i::target_id.eq(target_id)),
+        )
+        .set(i::ends_at.eq(ends_at))
+        .execute(conn)
+        .await
+        .attach("Error while moving an offer item's end")
+        .into_db_result()
+        .map(drop)
+    }
+}

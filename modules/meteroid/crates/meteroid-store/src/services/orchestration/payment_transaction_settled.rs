@@ -207,6 +207,7 @@ impl Services {
                 .await
                 .map_err(Into::<Report<StoreError>>::into)?;
             let lock = &invoice.lock;
+            let timezone_history = lock.timezone_history();
             // A redelivered settlement finds the invoice paid: what its first delivery did stands.
             let was_paid = invoice.invoice.payment_status
                 == diesel_models::enums::InvoicePaymentStatus::Paid;
@@ -383,7 +384,7 @@ impl Services {
 
                     // Use current date instead of invoice_date: async payments
                     // (SEPA) can settle days later, after the billing period rolls over.
-                    let change_date = common_clock::now().date_naive();
+                    let change_date = timezone_history.day_of(common_clock::now());
                     // A savepoint: a change that can no longer apply never rolls the payment back;
                     // the invoice it paid is credited to the customer's balance instead.
                     let legacy = invoice;
@@ -475,7 +476,7 @@ impl Services {
                         let billing_start_date = subscription
                             .subscription
                             .billing_start_date
-                            .unwrap_or(common_clock::now().date_naive());
+                            .unwrap_or(timezone_history.day_of(common_clock::now()));
 
                         let current_period_start;
                         let current_period_end;
@@ -706,6 +707,7 @@ impl Services {
                     .await
                     .map_err(Into::<Report<StoreError>>::into)?;
                     diesel_models::query::credit_inputs::bump_customer(conn, &lock).await?;
+                    let timezone_history = lock.timezone_history();
                     let session: meteroid_domain::checkout_sessions::CheckoutSession =
                         session_row.into();
 
@@ -721,7 +723,7 @@ impl Services {
                     )
                     .await
                     .map_err(Into::<Report<StoreError>>::into)?;
-                    let priced_on = payment.created_at.date_naive();
+                    let priced_on = timezone_history.day_of(payment.created_at);
 
                     if session.is_completed() {
                         // Completed by this payment, it pays an invoice. A capture that pays none
@@ -1121,7 +1123,7 @@ impl Services {
                                 let billing_start_date = subscription
                                     .subscription
                                     .billing_start_date
-                                    .unwrap_or_else(|| common_clock::now().date_naive());
+                                    .unwrap_or_else(|| timezone_history.day_of(common_clock::now()));
 
                                 let is_paid_trial_flag =
                                     is_paid_trial(conn, subscription.subscription.id).await?;
@@ -1183,7 +1185,7 @@ impl Services {
                             let today = match session.change_date {
                                 Some(d) if d >= current_period_start => d,
                                 other => {
-                                    let now = common_clock::now().date_naive();
+                                    let now = timezone_history.day_of(common_clock::now());
                                     log::warn!(
                                         "Plan-change checkout {} priced at {other:?} but the period rolled over (starts {current_period_start}); applying at {now}",
                                         checkout_session_id

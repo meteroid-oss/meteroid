@@ -7,6 +7,7 @@ use crate::helpers;
 use crate::meteroid_it;
 use crate::meteroid_it::container::SeedLevel;
 use common_domain::ids::BaseId;
+use common_domain::timezone::UtcDayOf;
 use meteroid_grpc::meteroid::api;
 
 async fn json_or_panic(res: reqwest::Response) -> Value {
@@ -123,7 +124,7 @@ async fn test_rest_public_api_gaps() {
         .json(&json!({
             "plan_id": PLAN_LEETCODE_ID.as_base62(),
             "customer_id_or_alias": CUST_UBER_ID.as_base62(),
-            "start_date": chrono::Utc::now().date_naive(),
+            "start_date": chrono::Utc::now().utc_day(),
             "activation_condition": "ON_START",
             "auto_advance_invoices": false,
             "charge_automatically": false,

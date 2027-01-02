@@ -62,6 +62,10 @@ pub struct CustomerRow {
     /// BT-49 — set together with `electronic_address`, or both null.
     pub electronic_address_scheme: Option<String>,
     pub electronic_address: Option<String>,
+    /// The zone from the last switch onward (ADR-0029): read with `timezone_history` through
+    /// `CustomerRow::timezone_history`, never alone.
+    timezone: common_domain::timezone::Timezone,
+    timezone_history: Option<serde_json::Value>,
 }
 
 /// A `CustomerRow` plus the derived list metrics (MRR + lifecycle_state) computed
@@ -153,6 +157,7 @@ pub struct CustomerRowNew {
     pub buyer_reference: Option<String>,
     pub electronic_address_scheme: Option<String>,
     pub electronic_address: Option<String>,
+    pub timezone: common_domain::timezone::Timezone,
 }
 
 #[derive(Debug, AsChangeset)]
@@ -192,6 +197,7 @@ pub struct CustomerRowPatch {
     pub electronic_address: Option<Option<String>>,
     // owner_user_id is intentionally absent: as an AsChangeset it is never in the SET
     // clause, so a patch preserves the owner. Owner mutation goes through assign_owner.
+    // The timezone is absent too: it changes only through a scheduled switch (ADR-0029).
 }
 
 #[derive(Debug, AsChangeset)]
@@ -229,5 +235,27 @@ pub struct CustomerRowUpdate {
     pub electronic_address_scheme: Option<String>,
     pub electronic_address: Option<String>,
     // owner_user_id intentionally absent: a replace-update never touches the owner column,
-    // so ownership is preserved. Owner mutation goes through assign_owner only.
+    // so ownership is preserved. Owner mutation goes through assign_owner only. The timezone
+    // changes only through a scheduled switch (ADR-0029).
+}
+
+/// A stored history breaking its rules fails the read: billing on guessed zones is never
+/// right.
+pub fn stored_history(
+    latest: common_domain::timezone::Timezone,
+    earlier: Option<serde_json::Value>,
+) -> crate::DbResult<common_domain::timezone_history::TimezoneHistory> {
+    common_domain::timezone_history::TimezoneHistory::stored(latest, earlier).map_err(|invalid| {
+        crate::errors::DatabaseError::Others(format!("a customer's timezone history: {invalid}"))
+            .into()
+    })
+}
+
+impl CustomerRow {
+    /// The zones its billing days are counted in.
+    pub fn timezone_history(
+        &self,
+    ) -> crate::DbResult<common_domain::timezone_history::TimezoneHistory> {
+        stored_history(self.timezone, self.timezone_history.clone())
+    }
 }

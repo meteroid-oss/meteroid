@@ -1,9 +1,10 @@
 //! Offers (ADR 0019): what a subscription is given beside its plan, a trial and grants. Each grant
 //! writes into its own engine's rows: a discount or credit grant owns a coupon row, an
 //! entitlement grant writes an entitlement row, an add-on grant a dated add-on.
+use common_domain::timezone_history::TimezoneHistory;
 use std::collections::BTreeMap;
 
-use chrono::{DateTime, Days, Months, NaiveDate, NaiveDateTime, NaiveTime, Utc};
+use chrono::{DateTime, Days, Months, NaiveDate, NaiveDateTime, Utc};
 use common_domain::actor::Actor;
 use common_domain::ids::{
     AddOnId, AppliedCouponId, CouponId, CreditGrantId, CustomerId, EntitlementId, FeatureId,
@@ -134,6 +135,15 @@ pub enum GrantDuration {
 }
 
 impl GrantDuration {
+    /// The term of credit granted for this long; `None` when it never lapses on its own.
+    pub fn credit_term(&self) -> Option<crate::credit::CreditTerm> {
+        match self {
+            Self::Days(days) => Some(crate::credit::CreditTerm::Days(*days)),
+            Self::Months(months) => Some(crate::credit::CreditTerm::Months(*months)),
+            Self::Forever | Self::UntilBillingStarts | Self::Invoices(_) => None,
+        }
+    }
+
     fn columns(&self) -> (&'static str, Option<i32>) {
         let value = |n: u32| Some(i32::try_from(n).unwrap_or(i32::MAX));
         match self {
@@ -198,9 +208,10 @@ impl GrantWindow {
 
     /// When the row a grant of `kind` wrote ends on its own (R-178), `None` never: credit when its
     /// funded grant expires (`funded_expires_at`, `None` for its applied coupon), the others at
-    /// their window's end, midnight UTC.
+    /// their window's end, at its start in the customer's `calendar`.
     pub fn ends_at(
         &self,
+        timezone_history: &TimezoneHistory,
         kind: GrantKind,
         start: NaiveDate,
         billing_start: NaiveDate,
@@ -217,7 +228,7 @@ impl GrantWindow {
             _ => self
                 .dates(start, billing_start)
                 .1
-                .map(|until| until.and_time(NaiveTime::MIN)),
+                .map(|until| timezone_history.start_of(until).naive_utc()),
         }
     }
 
@@ -919,6 +930,7 @@ pub struct SubscriptionGrant {
 #[cfg(test)]
 mod tests {
     use chrono::{NaiveDate, NaiveDateTime, TimeZone, Utc};
+    use common_domain::timezone::UtcDay;
 
     use super::{GrantAnchor, GrantDuration, GrantKind, GrantWindow};
 
@@ -985,7 +997,7 @@ mod tests {
     }
 
     fn midnight(y: i32, m: u32, d: u32) -> Option<NaiveDateTime> {
-        day(y, m, d).and_hms_opt(0, 0, 0)
+        day(y, m, d).utc_and_hms_opt(0, 0, 0)
     }
 
     fn window(anchor: GrantAnchor, duration: GrantDuration) -> GrantWindow {
@@ -998,7 +1010,13 @@ mod tests {
     fn ends_at(window: GrantWindow, kind: GrantKind) -> Option<NaiveDateTime> {
         let (sy, sm, sd) = START;
         let (by, bm, bd) = BILLING_START;
-        window.ends_at(kind, day(sy, sm, sd), day(by, bm, bd), None)
+        window.ends_at(
+            &common_domain::timezone_history::TimezoneHistory::UTC,
+            kind,
+            day(sy, sm, sd),
+            day(by, bm, bd),
+            None,
+        )
     }
 
     #[test]
@@ -1074,6 +1092,7 @@ mod tests {
         let expires = Utc.with_ymd_and_hms(2026, 6, 1, 12, 0, 0).unwrap();
         assert_eq!(
             window(GrantAnchor::Start, GrantDuration::Forever).ends_at(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
                 GrantKind::Credit,
                 day(2026, 1, 10),
                 day(2026, 1, 31),
@@ -1089,6 +1108,7 @@ mod tests {
         let credit = window(GrantAnchor::BillingStart, GrantDuration::Days(30));
         assert_eq!(
             credit.ends_at(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
                 GrantKind::Credit,
                 day(2026, 1, 10),
                 day(2026, 1, 31),
@@ -1097,7 +1117,13 @@ mod tests {
             Some(expires.naive_utc())
         );
         assert_eq!(
-            credit.ends_at(GrantKind::Credit, day(2026, 1, 10), day(2026, 1, 31), None),
+            credit.ends_at(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
+                GrantKind::Credit,
+                day(2026, 1, 10),
+                day(2026, 1, 31),
+                None
+            ),
             None
         );
     }

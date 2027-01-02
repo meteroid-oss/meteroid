@@ -16,13 +16,14 @@ use meteroid_store::repositories::portal_tokens::PortalTokensInterface;
 use crate::data::ids::*;
 use crate::harness::{TestEnv, subscription, test_env};
 use crate::test_customer_emails::{enable_emails, set_recipients};
+use common_domain::timezone::UtcDay;
 
 const SUBJECT: &str = "Your payment method for ACME_UK expires soon";
 
 fn at(y: i32, m: u32, d: u32) -> chrono::NaiveDateTime {
     NaiveDate::from_ymd_opt(y, m, d)
         .unwrap()
-        .and_hms_opt(10, 0, 0)
+        .utc_and_hms_opt(10, 0, 0)
         .unwrap()
 }
 

@@ -1,5 +1,4 @@
 import { create } from '@bufbuild/protobuf'
-import { timestampFromDate } from '@bufbuild/protobuf/wkt'
 import { Code, ConnectError } from '@connectrpc/connect'
 import { describe, expect, it } from 'vitest'
 
@@ -105,7 +104,7 @@ describe('credit groups', () => {
         paysFor: 'Pays Studio usage',
         available: 5000n,
         upcoming: 1000n,
-        nextLapseAt: timestampFromDate(new Date('2026-11-01T00:00:00Z')),
+        nextLapseAt: '2026-11-01T00:00:00+03:00',
         rollover: create(RolloverCapSchema, { maxAmount: 1000n }),
         rolloverTerm: '1 month',
       }),

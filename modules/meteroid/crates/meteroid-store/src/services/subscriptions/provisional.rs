@@ -5,11 +5,12 @@ use crate::repositories::plans::version_bills_nothing_tx;
 use crate::services::subscriptions::currency::{SubscriptionCurrency, plan_options_of};
 use crate::services::subscriptions::timeline_items::ChangeRows;
 use crate::store::PgConn;
-use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
+use chrono::{NaiveDate, NaiveDateTime};
 use common_domain::ids::{
     AddOnId, BaseId, CustomerId, PlanOptionId, PlanVersionId, PriceComponentId, PriceId,
     SubscriptionId, SubscriptionPriceComponentId, TenantId,
 };
+use common_domain::timezone_history::TimezoneHistory;
 use diesel_models::customers::CustomerRow;
 use diesel_models::enums::SubscriptionChangeKindEnum;
 use diesel_models::lock::CustomerLock;
@@ -429,6 +430,7 @@ impl Repricing {
 /// The option a subscription holds on each day: the one the last pending switch on or before it
 /// names, else its own (as `phases::option_in_force_tx` reads it).
 struct Options {
+    timezone_history: TimezoneHistory,
     current: Option<PlanOptionId>,
     switches: Vec<(NaiveDateTime, Option<PlanOptionId>)>,
 }
@@ -441,12 +443,10 @@ impl Options {
         id: SubscriptionId,
         pending: &[(SubscriptionChangeRow, ScheduledEventData)],
     ) -> StoreResult<Self> {
-        let current = SubscriptionRow::get_subscription_by_id(conn, &tenant_id, id)
-            .await?
-            .subscription
-            .plan_option_id;
+        let held = SubscriptionRow::get_subscription_by_id(conn, &tenant_id, id).await?;
         Ok(Self {
-            current,
+            timezone_history: held.timezone_history()?,
+            current: held.subscription.plan_option_id,
             switches: pending
                 .iter()
                 .filter_map(|(row, data)| match data {
@@ -460,7 +460,7 @@ impl Options {
     }
 
     fn on(&self, day: NaiveDate) -> Option<PlanOptionId> {
-        let at = day.and_time(NaiveTime::MIN);
+        let at = self.timezone_history.start_of(day).naive_utc();
         self.switches
             .iter()
             .filter(|(from, _)| *from <= at)
@@ -991,7 +991,7 @@ impl CurrencyMove {
         let mut pending: Vec<PendingChange> = recorded
             .into_iter()
             .map(|(row, data)| PendingChange {
-                held: options.on(row.effective_at.date()),
+                held: options.on(options.timezone_history.day_of(row.effective_at.and_utc())),
                 row,
                 data,
             })
@@ -1082,7 +1082,9 @@ impl CurrencyMove {
                     return Ok(Some(format!(
                         "subscription {id62} has a {} on {} ({}) {why}",
                         change_kind(&change.row.kind),
-                        change.row.effective_at.date(),
+                        self.options
+                            .timezone_history
+                            .day_of(change.row.effective_at.and_utc()),
                         change.row.id.as_base62()
                     )));
                 }

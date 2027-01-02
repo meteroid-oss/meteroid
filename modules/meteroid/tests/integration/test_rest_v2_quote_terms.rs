@@ -7,6 +7,7 @@ use crate::data::ids::TENANT_ID;
 use crate::helpers::rest_v2::{Fixture, fixture, open_fixture, seed, seed_seat_add_on};
 use common_domain::actor::Actor;
 use common_domain::ids::{BaseId, ProductId, QuoteId, VolumeAgreementId};
+use common_domain::timezone::UtcDay;
 use meteroid_domain::SubscriptionFee;
 use meteroid_domain::plan_minimums::CreateMinimumScope;
 use meteroid_domain::quote_document::discount_fee;
@@ -370,7 +371,7 @@ async fn test_rest_v2_quote_read_and_written_back_is_unchanged() {
     };
     let valid_until = chrono::NaiveDate::from_ymd_opt(2029, 6, 30)
         .unwrap()
-        .and_hms_opt(0, 0, 0)
+        .utc_and_hms_opt(0, 0, 0)
         .unwrap();
     copy.quote.valid_until = Some(valid_until);
     for component in &mut copy.components {

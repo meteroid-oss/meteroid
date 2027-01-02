@@ -16,6 +16,7 @@ mod payments;
 pub mod reminders;
 mod stancer;
 mod subscriptions;
+pub mod timezones;
 
 pub use assertions::*;
 pub use builders::*;

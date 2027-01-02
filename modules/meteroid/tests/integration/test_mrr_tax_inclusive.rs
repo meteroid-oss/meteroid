@@ -12,6 +12,7 @@ use crate::meteroid_it::container::SeedLevel;
 use chrono::NaiveDate;
 use common_domain::country::CountryCode;
 use common_domain::ids::{BaseId, CustomerId, PlanVersionId, SubscriptionId};
+use common_domain::timezone::UtcDay;
 use diesel_models::enums::{CustomerTaxStatusEnum, MrrMovementType, SubscriptionEventType};
 use diesel_models::run::RunQueryDsl;
 use diesel_models::subscription_events::SubscriptionEventRow;
@@ -945,7 +946,7 @@ async fn add_one_seat(
             price_component_id,
             1,
             SlotUpgradeBillingMode::Optimistic,
-            Some(upgrade_date.and_time(chrono::NaiveTime::MIN)),
+            Some(upgrade_date.utc_and_time(chrono::NaiveTime::MIN)),
         )
         .await
         .expect("slot upgrade failed");
@@ -1141,6 +1142,7 @@ async fn create_french_customer(env: &TestEnv, tax_status: CustomerTaxStatusEnum
 
     let mut conn = env.conn().await;
     CustomerRowNew {
+        timezone: common_domain::timezone::Timezone::UTC,
         id: customer_id,
         name: "Camille Durand".to_string(),
         created_at: Some(chrono::Utc::now().naive_utc()),

@@ -3,6 +3,7 @@
 use chrono::{Days, NaiveDate, NaiveDateTime, NaiveTime, Utc};
 use common_domain::actor::Actor;
 use common_domain::ids::{BaseId, BillableMetricId, CreditGrantId, InvoiceId, SubscriptionId};
+use common_domain::timezone_history::TimezoneHistory;
 use meteroid_domain::credit::{GrantClassification, GrantScope};
 use meteroid_domain::credit_outlook::{CreditGroupKind, UpcomingInvoiceForecast};
 use meteroid_domain::enums::{BillingPeriodEnum, FeeTypeEnum};
@@ -31,6 +32,7 @@ use crate::helpers::credit_recompute::{Fixture, fixture, metric_component};
 use crate::helpers::invoice_lines::line;
 use crate::helpers::invoices::{draft, finalize};
 use crate::meteroid_it::container::MeteroidSetup;
+use common_domain::timezone::{UtcDay, UtcDayOf};
 
 /// Subscribes the customer from `start` to `components` only (the plan's own fee removed).
 async fn subscribe(
@@ -226,7 +228,7 @@ fn of(subscription_id: SubscriptionId, line: LineItem) -> LineItem {
 }
 
 fn today() -> NaiveDate {
-    Utc::now().date_naive()
+    Utc::now().utc_day()
 }
 
 /// T8: a 10,000 top-up; A bills first (on the 10th as of the 25th), B after; both used 7,000.
@@ -559,7 +561,7 @@ async fn the_next_invoice_applies_a_scheduled_plan_change_as_executing_it_will(
                 TENANT_ID,
                 sub_id,
                 QUANTITY_SEATS_ID,
-                NaiveDate::from_ymd_opt(2024, 2, 1).map(|d| d.and_time(NaiveTime::MIN)),
+                NaiveDate::from_ymd_opt(2024, 2, 1).map(|d| d.utc_and_time(NaiveTime::MIN)),
             )
             .await
             .expect("seats")
@@ -980,9 +982,10 @@ impl meteroid_store::clients::usage::UsageClient for BlockingUsage {
         customer_id: &common_domain::ids::CustomerId,
         metric: &meteroid_domain::BillableMetric,
         period: UsagePeriod,
+        timezone_history: &TimezoneHistory,
     ) -> meteroid_domain::StoreResult<meteroid_store::clients::usage::WindowedUsageData> {
         self.inner
-            .fetch_windowed_usage(tenant_id, customer_id, metric, period)
+            .fetch_windowed_usage(tenant_id, customer_id, metric, period, timezone_history)
             .await
     }
 

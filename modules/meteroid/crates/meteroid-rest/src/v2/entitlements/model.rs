@@ -577,8 +577,8 @@ pub struct UsageWindow {
 impl From<&LevelWindow> for UsageWindow {
     fn from(window: &LevelWindow) -> Self {
         UsageWindow {
-            start: window.start.into(),
-            end: window.end.map(Into::into),
+            start: ApiDateTime::utc(window.start),
+            end: window.end.map(ApiDateTime::utc),
         }
     }
 }
@@ -1072,17 +1072,17 @@ impl Codes {
                     .unwrap_or_else(|| ResourceRef::of_id(id))
             }),
             condition: row.condition.map(|c| c.0),
-            valid_from: row.valid_from.map(Into::into),
-            valid_until: row.valid_until.map(Into::into),
+            valid_from: row.valid_from.map(ApiDateTime::utc),
+            valid_until: row.valid_until.map(ApiDateTime::utc),
             reason: row.reason,
             policy: row.policy_override.as_ref().map(Into::into),
             credits: self.credits.get(&(row.entity, row.feature_id)).cloned(),
             reach: DomainReach::of(&row.entity).map(Into::into),
             owner: owner_of(&row.entity, None),
             created_by: row.created_by.as_ref().map(change_actor),
-            created_at: row.lineage_created_at.into(),
-            updated_at: row.created_at.into(),
-            revoked_at: row.revoked_at.map(Into::into),
+            created_at: ApiDateTime::utc(row.lineage_created_at),
+            updated_at: ApiDateTime::utc(row.created_at),
+            revoked_at: row.revoked_at.map(ApiDateTime::utc),
             revoked_by: row.revoked_by.map(|id| id.to_string()),
         }
     }

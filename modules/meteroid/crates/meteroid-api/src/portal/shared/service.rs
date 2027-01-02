@@ -164,6 +164,7 @@ impl PortalSharedService for PortalSharedServiceComponents {
                 Actor::Customer { id: customer_id },
                 tenant_id,
                 CustomerPatch {
+                    scheduled_timezone_change: None,
                     id: customer_id,
                     name: customer.name.clone(),
                     legal_number: customer
@@ -449,6 +450,7 @@ impl PortalSharedService for PortalSharedServiceComponents {
         }
 
         let customer_patch = CustomerPatch {
+            scheduled_timezone_change: None,
             id: customer_id,
             name: None,
             legal_number: None,

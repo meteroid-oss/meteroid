@@ -13,9 +13,31 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ApiDateTime(DateTime<Utc>);
 
+/// An instant the database or the clock gives in UTC.
+pub trait UtcInstant {
+    fn to_utc_instant(self) -> DateTime<Utc>;
+}
+
+impl UtcInstant for DateTime<Utc> {
+    fn to_utc_instant(self) -> DateTime<Utc> {
+        self
+    }
+}
+
+/// Timestamps stored without a time zone are UTC.
+impl UtcInstant for NaiveDateTime {
+    fn to_utc_instant(self) -> DateTime<Utc> {
+        self.and_utc()
+    }
+}
+
 impl ApiDateTime {
+    pub fn utc(at: impl UtcInstant) -> Self {
+        Self(at.to_utc_instant())
+    }
+
     pub fn now() -> Self {
-        Self(common_clock::now())
+        Self::utc(common_clock::now())
     }
 
     pub fn to_utc(self) -> DateTime<Utc> {
@@ -27,28 +49,15 @@ impl ApiDateTime {
     }
 }
 
-impl From<DateTime<Utc>> for ApiDateTime {
-    fn from(value: DateTime<Utc>) -> Self {
-        Self(value)
-    }
-}
-
-/// Timestamps stored without a time zone are UTC.
-impl From<NaiveDateTime> for ApiDateTime {
-    fn from(value: NaiveDateTime) -> Self {
-        Self(value.and_utc())
-    }
-}
-
 impl From<ApiDateTime> for DateTime<Utc> {
     fn from(value: ApiDateTime) -> Self {
-        value.0
+        value.to_utc()
     }
 }
 
 impl From<ApiDateTime> for NaiveDateTime {
     fn from(value: ApiDateTime) -> Self {
-        value.0.naive_utc()
+        value.naive_utc()
     }
 }
 
@@ -63,11 +72,8 @@ impl std::str::FromStr for ApiDateTime {
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s.parse::<DateTime<FixedOffset>>() {
-            Ok(at) => Ok(Self(at.to_utc())),
-            Err(error) => s
-                .parse::<NaiveDateTime>()
-                .map(Self::from)
-                .map_err(|_| error),
+            Ok(at) => Ok(Self::utc(at.to_utc())),
+            Err(error) => s.parse::<NaiveDateTime>().map(Self::utc).map_err(|_| error),
         }
     }
 }

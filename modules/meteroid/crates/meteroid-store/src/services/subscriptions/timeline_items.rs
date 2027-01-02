@@ -1,12 +1,13 @@
 //! Timeline items: dated add-ons (an add-on for three months, a trial of one converting to paid)
 //! and dated discounts of a fee. Their start and end are timeline changes on renewals, written
 //! ahead like a phase's boundary, so they share the phases' guards (ADR 0015, R-147, R-149).
-use chrono::{NaiveDate, NaiveTime};
+use chrono::NaiveDate;
 use common_domain::actor::Actor;
 use common_domain::ids::{
     BaseId, ScheduledEventId, SubscriptionAddOnId, SubscriptionId, SubscriptionPriceComponentId,
     TenantId,
 };
+use common_domain::timezone_history::TimezoneHistory;
 use diesel_models::PgConn;
 use diesel_models::subscription_add_ons::SubscriptionAddOnRow;
 use diesel_models::subscription_changes::SubscriptionChangeRow;
@@ -74,6 +75,7 @@ pub(in crate::services) async fn remove_item_tx(
     services: &Services,
     conn: &mut PgConn,
     actor: &Actor,
+    timezone_history: &TimezoneHistory,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
     item_id: uuid::Uuid,
@@ -86,7 +88,7 @@ pub(in crate::services) async fn remove_item_tx(
                 "no timeline item {item_id}"
             )))
         })?;
-    let started = item.start_date <= common_clock::now().date_naive();
+    let started = item.start_date <= timezone_history.day_of(common_clock::now());
     let free = item.kind == ITEM_ADD_ON
         && serde_json::from_value::<meteroid_domain::subscription_phases::TimelineItemTerms>(
             item.terms.clone(),
@@ -102,6 +104,7 @@ pub(in crate::services) async fn remove_item_tx(
         // A phase closes the row its end restores: the timeline from its start is written again.
         let mut lifted = crate::services::subscriptions::timeline_rewrite::lift_tx(
             conn,
+            timezone_history,
             tenant_id,
             subscription_id,
             item.start_date,
@@ -113,7 +116,14 @@ pub(in crate::services) async fn remove_item_tx(
             .await?;
         return Ok(());
     }
-    withdraw_item_tx(conn, tenant_id, &item, "Timeline item removed").await?;
+    withdraw_item_tx(
+        conn,
+        timezone_history,
+        tenant_id,
+        &item,
+        "Timeline item removed",
+    )
+    .await?;
     Ok(())
 }
 
@@ -191,8 +201,9 @@ pub(crate) async fn discounts_to_end_tx(
     conn: &mut PgConn,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
+    timezone_history: &TimezoneHistory,
 ) -> StoreResult<Vec<DatedDiscount>> {
-    let today = common_clock::now().date_naive();
+    let today = timezone_history.day_of(common_clock::now());
     Ok(list_discounts_tx(conn, tenant_id, subscription_id)
         .await?
         .into_iter()
@@ -203,6 +214,7 @@ pub(crate) async fn discounts_to_end_tx(
 /// The item's changes still to come withdrawn, newest first, and the item with them.
 async fn withdraw_item_tx(
     conn: &mut PgConn,
+    timezone_history: &TimezoneHistory,
     tenant_id: TenantId,
     item: &SubscriptionTimelineItemRow,
     reason: &str,
@@ -213,7 +225,13 @@ async fn withdraw_item_tx(
     {
         let change = db(SubscriptionChangeRow::get_by_id(conn, change_id, &tenant_id).await)?;
         if change.withdrawn_at.is_none() {
-            crate::services::facts::pending::withdraw_pending_tx(conn, &change, reason).await?;
+            crate::services::facts::pending::withdraw_pending_tx(
+                conn,
+                timezone_history,
+                &change,
+                reason,
+            )
+            .await?;
         }
     }
     db(SubscriptionTimelineItemRow::withdraw(conn, item.id).await)?;
@@ -224,6 +242,7 @@ async fn withdraw_item_tx(
 /// subscription that never started was given (an offer's add-on, R-174).
 pub(crate) async fn withdraw_item_by_id_tx(
     conn: &mut PgConn,
+    timezone_history: &TimezoneHistory,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
     item_id: uuid::Uuid,
@@ -232,7 +251,7 @@ pub(crate) async fn withdraw_item_by_id_tx(
     let items =
         db(SubscriptionTimelineItemRow::list_live(conn, &tenant_id, subscription_id).await)?;
     if let Some(item) = items.iter().find(|item| item.id == item_id) {
-        withdraw_item_tx(conn, tenant_id, item, reason).await?;
+        withdraw_item_tx(conn, timezone_history, tenant_id, item, reason).await?;
     }
     Ok(())
 }
@@ -241,6 +260,7 @@ pub(crate) async fn withdraw_item_by_id_tx(
 /// termination does.
 pub(crate) async fn withdraw_future_items_tx(
     conn: &mut PgConn,
+    timezone_history: &TimezoneHistory,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
     after: NaiveDate,
@@ -249,7 +269,7 @@ pub(crate) async fn withdraw_future_items_tx(
     let items =
         db(SubscriptionTimelineItemRow::list_live(conn, &tenant_id, subscription_id).await)?;
     for item in items.iter().rev().filter(|item| item.until_date > after) {
-        withdraw_item_tx(conn, tenant_id, item, reason).await?;
+        withdraw_item_tx(conn, timezone_history, tenant_id, item, reason).await?;
     }
     Ok(())
 }
@@ -260,6 +280,7 @@ async fn on_renewal(
     conn: &mut PgConn,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
+    timezone_history: &TimezoneHistory,
     day: NaiveDate,
     what: &str,
     prorated: bool,
@@ -268,14 +289,14 @@ async fn on_renewal(
         conn,
         tenant_id,
         subscription_id,
-        common_clock::now().date_naive(),
+        timezone_history.day_of(common_clock::now()),
         None,
     )
     .await?;
     let renewal = billing_core::evaluate::renewal_on_or_after(
         &loaded.facts,
         day,
-        day.and_time(NaiveTime::MIN).and_utc(),
+        timezone_history.start_of(day),
     );
     if renewal == Some(day) {
         return Ok(true);
@@ -293,6 +314,7 @@ pub(in crate::services) async fn write_item_tx(
     services: &Services,
     conn: &mut PgConn,
     actor: &Actor,
+    timezone_history: &TimezoneHistory,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
     input: &TimelineItemInput,
@@ -301,10 +323,11 @@ pub(in crate::services) async fn write_item_tx(
         conn,
         tenant_id,
         subscription_id,
+        timezone_history,
         input.start_date,
     )
     .await?;
-    let today = common_clock::now().date_naive();
+    let today = timezone_history.day_of(common_clock::now());
     if input.until <= input.start_date || input.until <= today {
         return Err(invalid(
             "a timeline item ends after it starts, and after today",
@@ -317,6 +340,7 @@ pub(in crate::services) async fn write_item_tx(
         conn,
         tenant_id,
         subscription_id,
+        timezone_history,
         input.until,
         "An item's end",
         input.terms.prorated,
@@ -379,6 +403,7 @@ pub(in crate::services) async fn write_item_tx(
                     conn,
                     tenant_id,
                     subscription_id,
+                    timezone_history,
                     input.start_date,
                     "A paid item's start",
                     input.terms.prorated,
@@ -422,6 +447,7 @@ pub(in crate::services) async fn write_item_tx(
                 services,
                 conn,
                 actor,
+                timezone_history,
                 tenant_id,
                 subscription_id,
                 item_id,
@@ -460,6 +486,7 @@ pub(in crate::services) async fn write_item_tx(
         services,
         conn,
         actor,
+        timezone_history,
         tenant_id,
         subscription_id,
         item_id,
@@ -543,6 +570,7 @@ pub(in crate::services) async fn schedule_tx(
     services: &Services,
     conn: &mut PgConn,
     actor: &Actor,
+    timezone_history: &TimezoneHistory,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
     item_id: uuid::Uuid,
@@ -553,6 +581,7 @@ pub(in crate::services) async fn schedule_tx(
         services,
         conn,
         actor,
+        timezone_history,
         (tenant_id, subscription_id),
         item_id,
         on,
@@ -569,6 +598,7 @@ pub(in crate::services) async fn schedule_replayed_tx(
     services: &Services,
     conn: &mut PgConn,
     actor: &Actor,
+    timezone_history: &TimezoneHistory,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
     item_id: uuid::Uuid,
@@ -579,6 +609,7 @@ pub(in crate::services) async fn schedule_replayed_tx(
         services,
         conn,
         actor,
+        timezone_history,
         (tenant_id, subscription_id),
         item_id,
         on,
@@ -593,30 +624,32 @@ async fn schedule_as_tx(
     services: &Services,
     conn: &mut PgConn,
     actor: &Actor,
+    timezone_history: &TimezoneHistory,
     (tenant_id, subscription_id): (TenantId, SubscriptionId),
     item_id: uuid::Uuid,
     on: NaiveDate,
     rows: ChangeRows,
     replay: bool,
 ) -> StoreResult<ScheduledEventId> {
-    let today = common_clock::now().date_naive();
     let loaded = crate::services::subscriptions::phases::facts_through_ending(
         conn,
+        timezone_history,
         tenant_id,
         subscription_id,
         replay,
     )
     .await?;
+    let today = timezone_history.day_of(common_clock::now());
     let inside = on > today
         && billing_core::evaluate::renewal_on_or_after(
             &loaded.facts,
             on,
-            on.and_time(NaiveTime::MIN).and_utc(),
+            timezone_history.start_of(on),
         ) != Some(on);
     let change = ScheduledEventNew {
         subscription_id,
         tenant_id,
-        scheduled_time: on.and_time(NaiveTime::MIN),
+        scheduled_time: timezone_history.start_of(on).naive_utc(),
         event_data: ScheduledEventData::ApplyPhase {
             owner_id: item_id,
             component_close: rows.component_close,
@@ -669,6 +702,7 @@ pub(in crate::services) async fn write_discount_tx(
     services: &Services,
     conn: &mut PgConn,
     actor: &Actor,
+    timezone_history: &TimezoneHistory,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
     input: &DatedDiscountInput,
@@ -677,10 +711,11 @@ pub(in crate::services) async fn write_discount_tx(
         conn,
         tenant_id,
         subscription_id,
+        timezone_history,
         input.start_date,
     )
     .await?;
-    let today = common_clock::now().date_naive();
+    let today = timezone_history.day_of(common_clock::now());
     if input.until <= input.start_date || input.start_date < today {
         return Err(invalid(
             "a discount starts today or later and ends after it starts",
@@ -694,6 +729,7 @@ pub(in crate::services) async fn write_discount_tx(
         conn,
         tenant_id,
         subscription_id,
+        timezone_history,
         input.start_date,
         "A discount's start",
         input.prorated,
@@ -703,6 +739,7 @@ pub(in crate::services) async fn write_discount_tx(
         conn,
         tenant_id,
         subscription_id,
+        timezone_history,
         input.until,
         "A discount's end",
         input.prorated,
@@ -740,7 +777,7 @@ pub(in crate::services) async fn write_discount_tx(
             )));
         }
     };
-    if let Some(running) = discounts_to_end_tx(conn, tenant_id, subscription_id)
+    if let Some(running) = discounts_to_end_tx(conn, tenant_id, subscription_id, timezone_history)
         .await?
         .into_iter()
         .find(|discount| discount.lineage == lineage)
@@ -771,6 +808,7 @@ pub(in crate::services) async fn write_discount_tx(
         Some(next) => Some(
             crate::services::subscriptions::timeline_rewrite::lift_tx(
                 conn,
+                timezone_history,
                 tenant_id,
                 subscription_id,
                 next,
@@ -838,6 +876,7 @@ pub(in crate::services) async fn write_discount_tx(
         services,
         conn,
         actor,
+        timezone_history,
         tenant_id,
         subscription_id,
         item_id,
@@ -853,6 +892,7 @@ pub(in crate::services) async fn write_discount_tx(
         services,
         conn,
         actor,
+        timezone_history,
         tenant_id,
         subscription_id,
         item_id,

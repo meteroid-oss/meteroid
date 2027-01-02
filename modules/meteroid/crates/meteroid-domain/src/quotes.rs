@@ -20,6 +20,7 @@ use common_domain::ids::{
     QuotePriceComponentId, QuoteSignatureId, QuoteTemplateId, ResourceId, StoredDocumentId,
     SubscriptionId, TenantId,
 };
+use common_domain::timezone_history::TimezoneHistory;
 use diesel_models::quote_add_ons::{QuoteAddOnRow, QuoteAddOnRowNew};
 use diesel_models::quote_coupons::{QuoteCouponRow, QuoteCouponRowNew};
 use diesel_models::quote_offers::QuoteOfferRow;
@@ -226,6 +227,36 @@ pub struct QuoteAttachment {
     pub sha256: String,
 }
 
+/// Until when a quote can be signed, as its writer gave it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QuoteExpiry {
+    /// It closes as this day of the customer's calendar starts: the first day it can't be signed.
+    Day(NaiveDate),
+    /// It closes at this instant (UTC), whatever day it falls on.
+    At(NaiveDateTime),
+}
+
+impl QuoteExpiry {
+    /// The instant it closes, `Day` read in the customer's zones.
+    pub fn resolved(self, timezone_history: &TimezoneHistory) -> Self {
+        match self {
+            Self::Day(day) => Self::At(timezone_history.start_of(day).naive_utc()),
+            at @ Self::At(_) => at,
+        }
+    }
+
+    /// The instant it closes, once `resolved`: a day not resolved yet is refused rather than
+    /// guessed in some zone.
+    pub fn closes_at(self) -> Result<NaiveDateTime, StoreErrorReport> {
+        match self {
+            Self::At(at) => Ok(at),
+            Self::Day(day) => Err(Report::new(StoreError::InvalidArgument(format!(
+                "quote expiry {day} written before it was read in the customer's timezone"
+            )))),
+        }
+    }
+}
+
 #[derive(o2o, Debug, Clone)]
 #[owned_try_into(QuoteRowNew, StoreErrorReport)]
 pub struct QuoteNew {
@@ -254,7 +285,10 @@ pub struct QuoteNew {
     pub activation_condition: SubscriptionActivationCondition,
     // Quote-specific fields
     pub valid_until: Option<NaiveDateTime>,
-    pub expires_at: Option<NaiveDateTime>,
+    /// Resolved to its instant with the customer's zones read under the customer lock, before
+    /// the quote is written.
+    #[into(~.map(QuoteExpiry::closes_at).transpose()?)]
+    pub expires_at: Option<QuoteExpiry>,
     pub internal_notes: Option<String>,
     pub cover_image: Option<StoredDocumentId>,
     pub overview: Option<String>,
@@ -435,8 +469,8 @@ impl Quote {
     }
 
     /// The quote as it would read once inserted, for computations over an editor's unsaved state.
-    pub fn unsaved(new: QuoteNew) -> Self {
-        Quote {
+    pub fn unsaved(new: QuoteNew, timezone_history: &TimezoneHistory) -> StoreResult<Self> {
+        Ok(Quote {
             id: new.id,
             status: new.status,
             created_at: common_clock::now().naive_utc(),
@@ -455,7 +489,11 @@ impl Quote {
             billing_day_anchor: new.billing_day_anchor,
             activation_condition: new.activation_condition,
             valid_until: new.valid_until,
-            expires_at: new.expires_at,
+            expires_at: new
+                .expires_at
+                .map(|expiry| expiry.resolved(timezone_history))
+                .map(QuoteExpiry::closes_at)
+                .transpose()?,
             accepted_at: None,
             declined_at: None,
             internal_notes: new.internal_notes,
@@ -501,7 +539,7 @@ impl Quote {
             resource_id: new.resource_id,
             warnings: Vec::new(),
             metrics_not_attributed: Vec::new(),
-        }
+        })
     }
 }
 
@@ -1146,4 +1184,28 @@ impl QuoteCoupon {
 pub struct QuoteCouponNew {
     pub quote_id: QuoteId,
     pub coupon_id: CouponId,
+}
+
+#[cfg(test)]
+mod expiry_tests {
+    use super::QuoteExpiry;
+    use chrono::NaiveDate;
+    use common_domain::timezone::Timezone;
+    use common_domain::timezone_history::TimezoneHistory;
+
+    #[test]
+    fn a_day_closes_at_the_customers_midnight_and_is_never_written_unread() {
+        let mar_10 = NaiveDate::from_ymd_opt(2030, 3, 10).unwrap();
+        let tokyo = TimezoneHistory::from("Asia/Tokyo".parse::<Timezone>().unwrap());
+
+        assert!(QuoteExpiry::Day(mar_10).closes_at().is_err());
+        let closes = QuoteExpiry::Day(mar_10)
+            .resolved(&tokyo)
+            .closes_at()
+            .unwrap();
+        assert_eq!(closes.to_string(), "2030-03-09 15:00:00");
+
+        let exact = QuoteExpiry::At(closes + chrono::TimeDelta::hours(3));
+        assert_eq!(exact.resolved(&tokyo), exact, "an exact instant stays");
+    }
 }

@@ -1,12 +1,11 @@
-import { timestampDate } from '@bufbuild/protobuf/wkt'
 import Decimal from 'decimal.js'
 
 import { formatWalletAmount } from '@/features/credit/format'
 import { grantSourceLabel } from '@/features/credit/labels'
-import { daysPastDue } from '@/features/invoices/invoiceState'
 import { toMinor } from '@/features/subscriptions/subscriptionPrice'
 import { formatDateRange, formatShortDay } from '@/features/subscriptions/utils/dates'
 import { currencyPrecision } from '@/lib/data/currency-precision'
+import { customerDay } from '@/lib/utils/customerDay'
 import { formatDateOnly, parseUtc } from '@/lib/utils/date'
 import { formatCurrency } from '@/lib/utils/numbers'
 import { InvoicePaymentStatus, InvoiceStatus } from '@/rpc/api/invoices/v1/models_pb'
@@ -113,9 +112,6 @@ export const ledgerStatus = (
     ? wallet.status
     : WalletStatus.UNSPECIFIED
 
-const grantExpiry = (grant: CreditGrant) =>
-  grant.expiresAt ? timestampDate(grant.expiresAt) : undefined
-
 const spendable = (grant: CreditGrant) =>
   grant.status === CreditGrantStatus.ACTIVE && grant.remaining > 0n
 
@@ -128,21 +124,24 @@ export type ExpiryContext = {
   rollover?: { max?: bigint }
 }
 
-/** At most one muted note: credit expiring by the period end, else credit scheduled to arrive. */
+/** At most one muted note: credit expiring by the period end, else credit scheduled to arrive.
+ * `periodEnd` and the grants' days are the customer's (yyyy-MM-dd). */
 export const creditNote = (
   wallet: Wallet,
   periodEnd: string | undefined,
   { refill, rollover }: ExpiryContext
 ): string | undefined => {
   const amount = (minor: bigint) => formatWalletAmount(minor, wallet)
-  const horizon = periodEnd ? new Date(periodEnd).getTime() : undefined
-  const expiring = wallet.grants.filter(g => {
-    const at = grantExpiry(g)
-    return spendable(g) && at && horizon !== undefined && at.getTime() <= horizon
-  })
+  const expiring = wallet.grants.filter(
+    g =>
+      spendable(g) &&
+      g.expiresAt &&
+      periodEnd !== undefined &&
+      customerDay(g.expiresAt) <= periodEnd
+  )
   if (expiring.length > 0) {
-    const first = Math.min(...expiring.map(g => (grantExpiry(g) as Date).getTime()))
-    const day = formatShortDay(new Date(first).toISOString())
+    const first = expiring.map(g => customerDay(g.expiresAt)!).sort()[0]
+    const day = formatShortDay(first)
     // Only credit the plan's packs funded resets or rolls over with them.
     const fromPacks = expiring.every(g => PACK_SOURCES.includes(g.source))
     if (fromPacks && rollover) {
@@ -154,7 +153,7 @@ export const creditNote = (
       return `Unused credit expires ${day} · resets to ${amount(refill)}`
     }
     // The soonest expiry, with only what expires then.
-    const soonest = expiring.filter(g => (grantExpiry(g) as Date).getTime() === first)
+    const soonest = expiring.filter(g => customerDay(g.expiresAt) === first)
     const total = soonest.reduce((sum, g) => sum + g.remaining, 0n)
     return soonest.every(g => g.type === CreditGrantType.PROMOTIONAL)
       ? `${amount(total)} free credit expires ${day}`
@@ -162,7 +161,7 @@ export const creditNote = (
   }
   const scheduled = wallet.grants.find(g => g.status === CreditGrantStatus.PENDING)
   if (scheduled?.effectiveAt) {
-    return `${amount(scheduled.amount)} added ${formatShortDay(timestampDate(scheduled.effectiveAt).toISOString())}`
+    return `${amount(scheduled.amount)} added ${formatShortDay(customerDay(scheduled.effectiveAt))}`
   }
   return undefined
 }
@@ -184,8 +183,8 @@ export const idleWalletDetail = (wallet: Wallet) => {
   const grants = wallet.grants.filter(spendable)
   if (grants.length === 0) return undefined
   if (grants.length > 1) return `${grants.length} credit grants`
-  const at = grantExpiry(grants[0])
-  return [grantLabel(grants[0]), at && `expires ${formatShortDay(at.toISOString())}`]
+  const expiresOn = customerDay(grants[0].expiresAt)
+  return [grantLabel(grants[0]), expiresOn && `expires ${formatShortDay(expiresOn)}`]
     .filter(Boolean)
     .join(' · ')
 }
@@ -277,13 +276,10 @@ export const outstandingFact = (
 }
 
 /** The Outstanding fact's tooltip once something is overdue: which invoices, the oldest's failure and retry. */
-export const overdueDetails = (
-  receivables: SubscriptionReceivables | undefined,
-  now: Date
-): string[] => {
+export const overdueDetails = (receivables: SubscriptionReceivables | undefined): string[] => {
   const oldest = receivables?.oldestOverdue
   if (!receivables || !oldest || receivables.overdueAmount <= 0n) return []
-  const late = plural(daysPastDue(parseUtc(oldest.dueAt), now), 'day')
+  const late = plural(oldest.daysPastDue, 'day')
   const failedAt = oldest.lastFailureAt ? parseUtc(oldest.lastFailureAt) : undefined
   const retryAt = oldest.nextRetryAt ? parseUtc(oldest.nextRetryAt) : undefined
   const reason = oldest.lastFailureReason ? `: ${oldest.lastFailureReason.replace(/_/g, ' ')}` : ''

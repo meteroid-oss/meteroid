@@ -277,6 +277,69 @@ async fn the_validity_scan_marks_the_customers_a_bound_reaches_and_never_skips_o
     assert!(marked(&mut conn).await.contains(&sub.customer_id));
 }
 
+/// An add-on ending Mar 11 is in effect through Mar 10 on its customer's calendar: at 22:00 on
+/// Mar 10 in New York, 03:00 UTC on Mar 11, a row of the add-on still reaches the subscriber.
+#[tokio::test]
+async fn an_add_on_reaches_its_subscriber_until_its_last_day_ends_in_new_york() {
+    helpers::init::logging();
+    let db = meteroid_it::container::create_test_database().await;
+    let setup = meteroid_it::container::start_meteroid(db, SeedLevel::SUBSCRIPTIONS).await;
+    let store = &setup.store;
+    let mut conn = store.get_conn().await.unwrap();
+
+    let t0 = DateTime::parse_from_rfc3339("2027-03-11T03:00:00Z")
+        .unwrap()
+        .with_timezone(&Utc);
+    diesel::sql_query("UPDATE entitlement_schedule_cursor SET checked_until = $1")
+        .bind::<Timestamptz, _>(t0)
+        .execute(&mut conn)
+        .await
+        .unwrap();
+    let sub = active_subscription(&mut conn).await;
+    diesel::sql_query("UPDATE customer SET timezone = 'America/New_York' WHERE id = $1")
+        .bind::<SqlUuid, _>(sub.customer_id.as_uuid())
+        .execute(&mut conn)
+        .await
+        .unwrap();
+    let add_on: Id = diesel::sql_query(
+        "INSERT INTO add_on (id, name, tenant_id, product_id, price_id, fee_structure)
+         SELECT gen_random_uuid(), 'Pack', tenant_id, product_id, id,
+                COALESCE((SELECT pr.fee_structure FROM product pr WHERE pr.id = price.product_id), (SELECT pc.fee_structure FROM price_component pc JOIN plan_component_price pcp ON pcp.plan_component_id = pc.id WHERE pcp.price_id = price.id LIMIT 1), '{\"type\": \"Rate\"}'::jsonb)
+         FROM price WHERE tenant_id = $1 LIMIT 1 RETURNING id",
+    )
+    .bind::<SqlUuid, _>(ids::TENANT_ID.as_uuid())
+    .get_result(&mut conn)
+    .await
+    .unwrap();
+    diesel::sql_query(
+        "INSERT INTO subscription_add_on (id, name, subscription_id, add_on_id, period,
+             effective_from, effective_to, created_at)
+         VALUES (gen_random_uuid(), 'Pack', $1, $2, 'MONTHLY', '2027-02-11', '2027-03-11', now())",
+    )
+    .bind::<SqlUuid, _>(sub.id.as_uuid())
+    .bind::<SqlUuid, _>(add_on.id)
+    .execute(&mut conn)
+    .await
+    .unwrap();
+    let pack_feature = feature(&mut conn, "sso_pack_ending", "BOOLEAN").await;
+    row(
+        &mut conn,
+        pack_feature,
+        "ADD_ON",
+        add_on.id,
+        serde_json::json!({"type": "boolean", "enabled": true}),
+        Some(t0 + Duration::minutes(5)),
+        None,
+        None,
+    )
+    .await;
+    clear_marks(&mut conn).await;
+
+    scan(store, t0 + Duration::minutes(10)).await.unwrap();
+    let marks = marked(&mut conn).await;
+    assert!(marks.contains(&sub.customer_id), "{marks:?}");
+}
+
 /// Phase 2's rekey copies a subscription monitor's alert state to the customer level, kept for
 /// the previous release during the rollout, and only hashes customers with monitor state.
 #[tokio::test]

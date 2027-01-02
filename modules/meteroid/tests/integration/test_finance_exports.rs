@@ -33,11 +33,12 @@ use crate::helpers::invoices::{finalize, pay_amount, setup, taxed, taxed_draft};
 use crate::meteroid_it;
 use crate::meteroid_it::clients::AllClients;
 use crate::meteroid_it::container::MeteroidSetup;
+use common_domain::timezone::UtcDayOf;
 
 type Rows = Vec<Vec<String>>;
 
 fn today() -> NaiveDate {
-    common_clock::now().date_naive()
+    common_clock::now().utc_day()
 }
 
 /// The CSV's rows, header first; no value these tests read is quoted.

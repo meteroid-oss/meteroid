@@ -4,10 +4,12 @@ use crate::portal::customer::PortalCustomerServiceComponents;
 use crate::portal::customer::error::PortalCustomerApiError;
 use crate::portal::pricing::subscription_plan_price;
 use crate::wallets::mapping::timestamp;
+use chrono::{DateTime, Utc};
 use common_domain::actor::Actor;
 use common_domain::ids::{FeatureId, LicenseId};
 use common_grpc::middleware::server::auth::RequestExt;
 use common_utils::integers::ToNonNegativeU64;
+use meteroid_app::conversions::customer_timestamp;
 use meteroid_app::conversions::{AsProtoOpt, ProtoConv};
 use meteroid_domain::PaginationRequest;
 use meteroid_domain::enums::SubscriptionStatusEnum;
@@ -25,7 +27,7 @@ use meteroid_store::repositories::FeatureRequestsInterface;
 use meteroid_store::repositories::PortalPoliciesInterface;
 use meteroid_store::repositories::ResourcesInterface;
 use meteroid_store::repositories::customer_payment_methods::CustomerPaymentMethodsInterface;
-use meteroid_store::repositories::customers::CustomersInterfaceAuto;
+use meteroid_store::repositories::customers::{CustomersInterface, CustomersInterfaceAuto};
 use meteroid_store::repositories::invoicing_entities::InvoicingEntityInterfaceAuto;
 use meteroid_store::repositories::{InvoiceInterface, SubscriptionInterface, TenantInterface};
 use tonic::{Request, Response, Status};
@@ -427,6 +429,12 @@ impl PortalCustomerService for PortalCustomerServiceComponents {
             .portal_credit_limits(tenant, customer_id)
             .await
             .map_err(Into::<PortalCustomerApiError>::into)?;
+        let timezone_history = self
+            .store
+            .customer_timezone_history(tenant, customer_id)
+            .await
+            .map_err(Into::<PortalCustomerApiError>::into)?;
+        let local = |at: DateTime<Utc>| customer_timestamp(at, &timezone_history);
         let origin = |origin: PortalLimitOrigin| -> i32 {
             match origin {
                 PortalLimitOrigin::Plan => LimitOrigin::Plan,
@@ -454,8 +462,8 @@ impl PortalCustomerService for PortalCustomerServiceComponents {
                     group_by: limit.group_by,
                     limit: limit.limit.normalize().to_string(),
                     hard: limit.hard,
-                    window_start: limit.window_start.map(timestamp),
-                    resets_at: limit.resets_at.map(timestamp),
+                    window_start: limit.window_start.map(local),
+                    resets_at: limit.resets_at.map(local),
                     groups: limit.groups.into_iter().map(group).collect(),
                     breakdown: limit.breakdown.into_iter().map(group).collect(),
                     reached: limit.reached,

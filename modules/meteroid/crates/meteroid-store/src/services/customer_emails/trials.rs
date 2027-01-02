@@ -112,9 +112,9 @@ pub(crate) async fn enqueue_trial_started_email_tx(
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
 ) -> StoreResult<()> {
-    let subscription =
-        db(SubscriptionRow::get_subscription_by_id(conn, &tenant_id, subscription_id).await)?
-            .subscription;
+    let row = db(SubscriptionRow::get_subscription_by_id(conn, &tenant_id, subscription_id).await)?;
+    let timezone_history = row.timezone_history()?;
+    let subscription = row.subscription;
     if subscription.status != SubscriptionStatusEnum::TrialActive
         || subscription.imported_at.is_some()
         || !subscription.charge_automatically
@@ -126,7 +126,7 @@ pub(crate) async fn enqueue_trial_started_email_tx(
     };
     if !trial.free
         || TrialEnd::parse(&trial.end_action) != TrialEnd::Convert
-        || trial.until_date <= common_clock::now().date_naive()
+        || trial.until_date <= timezone_history.day_of(common_clock::now())
     {
         return Ok(());
     }
@@ -151,6 +151,13 @@ enum TrialPayment {
     Invoiced,
     Card { method: Option<String> },
     Missing,
+}
+
+/// How long a portal link to the subscriptions lives.
+enum LinkLifetime {
+    /// Through a day of the customer's calendar.
+    Through(NaiveDate),
+    Days(i64),
 }
 
 fn subscription_of(context: &EmailContext) -> StoreResult<SubscriptionId> {
@@ -311,7 +318,6 @@ impl Services {
         build: Build,
     ) -> StoreResult<Body> {
         let subscription_id = subscription_of(context)?;
-        let today = common_clock::now().date_naive();
         Ok(match body {
             Body::TrialEnding {
                 plan_name,
@@ -327,15 +333,21 @@ impl Services {
                         self.card_update_link(tenant_id, customer_id, None).await?
                     }
                     TrialFollowUp::Ends => {
-                        self.subscriptions_link(tenant_id, customer_id, None, ends_on, build)
-                            .await?
+                        self.subscriptions_link(
+                            tenant_id,
+                            customer_id,
+                            None,
+                            LinkLifetime::Through(ends_on),
+                            build,
+                        )
+                        .await?
                     }
                     _ => {
                         self.subscriptions_link(
                             tenant_id,
                             customer_id,
                             Some(subscription_id),
-                            ends_on,
+                            LinkLifetime::Through(ends_on),
                             build,
                         )
                         .await?
@@ -361,7 +373,7 @@ impl Services {
                         tenant_id,
                         customer_id,
                         Some(subscription_id),
-                        ends_on,
+                        LinkLifetime::Through(ends_on),
                         build,
                     )
                     .await?,
@@ -381,14 +393,13 @@ impl Services {
                 let subscription = (outcome
                     == meteroid_mailer::render::TrialEndedOutcome::AwaitingPayment)
                     .then_some(subscription_id);
-                let valid_until = today + chrono::Days::new(14);
                 Body::TrialEnded {
                     cta: Cta::new(
                         self.subscriptions_link(
                             tenant_id,
                             customer_id,
                             subscription,
-                            valid_until,
+                            LinkLifetime::Days(14),
                             build,
                         )
                         .await?,
@@ -402,14 +413,14 @@ impl Services {
         })
     }
 
-    /// The portal's subscriptions (one of them when given) on a token that may manage them, valid
-    /// until `valid_until`, 3 to 30 days from now.
+    /// The portal's subscriptions (one of them when given) on a token that may manage them, for
+    /// `lifetime`, 3 to 30 days from now.
     async fn subscriptions_link(
         &self,
         tenant_id: TenantId,
         customer_id: CustomerId,
         subscription_id: Option<SubscriptionId>,
-        valid_until: NaiveDate,
+        lifetime: LinkLifetime,
         build: Build,
     ) -> StoreResult<String> {
         use crate::repositories::portal_tokens::PortalTokensInterface;
@@ -421,8 +432,11 @@ impl Services {
         if build == Build::Preview {
             return Ok(format!("{base}/portal/customer?token=preview&{page}"));
         }
-        let ttl = (valid_until - common_clock::now().date_naive())
-            .clamp(chrono::Duration::days(3), chrono::Duration::days(30));
+        let ttl = match lifetime {
+            LinkLifetime::Through(day) => day - self.customer_today(tenant_id, customer_id).await?,
+            LinkLifetime::Days(days) => chrono::Duration::days(days),
+        }
+        .clamp(chrono::Duration::days(3), chrono::Duration::days(30));
         let issued = self
             .store
             .customer_portal_token(

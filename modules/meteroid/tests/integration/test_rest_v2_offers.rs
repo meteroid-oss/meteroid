@@ -7,6 +7,7 @@ use crate::helpers::rest_v2::seed;
 use crate::helpers::rest_v2::{Answer, Fixture, fixture};
 use common_domain::actor::Actor;
 use common_domain::ids::{CouponId, OfferId};
+use common_domain::timezone::UtcDayOf;
 use meteroid_domain::coupons::{CouponNew, CouponOptions, CouponTerms};
 use meteroid_domain::offers::{
     GrantAnchor, GrantCredit, GrantDefinition, GrantDuration, GrantWindow, OfferGrantNew, OfferNew,
@@ -544,7 +545,7 @@ async fn every_rest_redemption_path_writes_an_application_naming_the_code() {
             json!({
                 "plan_id": crate::data::ids::PLAN_LEETCODE_ID.as_base62(),
                 "customer_id_or_alias": crate::data::ids::CUST_UBER_ID.as_base62(),
-                "start_date": chrono::Utc::now().date_naive(),
+                "start_date": chrono::Utc::now().utc_day(),
                 "activation_condition": "ON_START",
                 "charge_automatically": false,
                 "coupon_codes": ["vone"]

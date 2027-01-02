@@ -107,7 +107,7 @@ impl SubscriptionPagesInterface for Store {
                 .map(|status| status.into_iter().map(Into::into).collect()),
             filter
                 .trial
-                .map(|trial| trial.row_filter(common_clock::now().date_naive())),
+                .map(|trial| trial.row_filter(common_clock::now())),
             filter.updated_after,
             filter.created_after.map(|at| at.naive_utc()),
             filter.created_before.map(|at| at.naive_utc()),

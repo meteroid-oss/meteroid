@@ -9,7 +9,7 @@ use super::csv_export::{self, PAGE_SIZE};
 use crate::batch_jobs::engine::{BatchJobProcessor, ChunkDefinition, ChunkResult};
 use async_trait::async_trait;
 use bytes::Bytes;
-use chrono::{NaiveDate, NaiveDateTime};
+use chrono::NaiveDate;
 use common_domain::ids::{CreditNoteId, InvoiceId, TenantId};
 use meteroid_app::services::storage::ObjectStoreService;
 use meteroid_app::workers::batch_jobs::{
@@ -154,7 +154,7 @@ impl InvoiceRegisterExportProcessor {
         .await?;
 
         let mut writer = csv_export::segment_writer();
-        let mut after: Option<(NaiveDateTime, CreditNoteId)> = None;
+        let mut after: Option<(NaiveDate, CreditNoteId)> = None;
         loop {
             let page = self
                 .store
@@ -172,10 +172,10 @@ impl InvoiceRegisterExportProcessor {
                 .await?;
             match page.last() {
                 Some(last) if page.len() as i64 == PAGE_SIZE => {
-                    let finalized_at = last
-                        .finalized_at
-                        .ok_or("an issued credit note has no finalization date")?;
-                    after = Some((finalized_at, last.id));
+                    let issue_date = last
+                        .issue_date
+                        .ok_or("an issued credit note has no issue date")?;
+                    after = Some((issue_date, last.id));
                 }
                 _ => break,
             }

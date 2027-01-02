@@ -4,7 +4,6 @@ use crate::services::Services;
 use crate::services::checkout_completion::DirectChargeResult;
 use crate::services::invoices::PeriodBilling;
 use crate::store::PgConn;
-use chrono::NaiveTime;
 use common_domain::ids::{
     CustomerPaymentMethodId, InvoiceId, PaymentTransactionId, SubscriptionId, TenantId,
 };
@@ -880,11 +879,12 @@ impl Services {
         } else {
             grace_period_hours
         };
-        let opens = invoice_date.and_time(NaiveTime::MIN);
+        let timezone_history = &subscription.subscription.timezone_history;
+        let opens = timezone_history.start_of(invoice_date).naive_utc();
         let window_end = subscription
             .subscription
             .terminated_at
-            .filter(|at| at.date() == invoice_date)
+            .filter(|at| timezone_history.day_of(at.and_utc()) == invoice_date)
             .map_or(opens, |at| at.max(opens));
         let mut finalize_after = window_end + chrono::Duration::hours(i64::from(effective_hours));
         if let Some(hold) = crate::services::volume_agreements::finalization_hold(

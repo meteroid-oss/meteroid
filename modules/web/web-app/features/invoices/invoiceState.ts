@@ -4,24 +4,15 @@ import { InvoicePaymentStatus, InvoiceStatus } from '@/rpc/api/invoices/v1/model
 
 import type { Invoice } from '@/rpc/api/invoices/v1/models_pb'
 
-const DAY_MS = 24 * 60 * 60 * 1000
-
 export type InvoiceRowState =
   | { kind: 'overdue'; days: number }
   | { kind: 'open'; due?: string }
   | { kind: 'failed'; due?: string; days?: number }
   | { kind: 'settled' }
 
-const utcDay = (date: Date) =>
-  Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate())
-
-/** Whole UTC days an invoice due on `due` is late by `now`: 0 on its due day, as the server counts. */
-export const daysPastDue = (due: Date, now: Date) =>
-  Math.max(0, Math.round((utcDay(now) - utcDay(due)) / DAY_MS))
-
 /** An issued invoice still owed reads Payment failed after a failed charge, else Overdue from the
- * day after its due date, else Open. */
-export const invoiceRowState = (invoice: Invoice, now: Date): InvoiceRowState => {
+ * day after its due date on the customer's calendar (the server's count), else Open. */
+export const invoiceRowState = (invoice: Invoice): InvoiceRowState => {
   const owed =
     invoice.status === InvoiceStatus.FINALIZED &&
     !invoice.consolidatedIntoInvoiceId &&
@@ -33,7 +24,7 @@ export const invoiceRowState = (invoice: Invoice, now: Date): InvoiceRowState =>
   const failed = invoice.paymentStatus === InvoicePaymentStatus.ERRORED
   if (!invoice.dueAt) return { kind: failed ? 'failed' : 'open' }
   const due = parseUtc(invoice.dueAt)
-  const days = daysPastDue(due, now)
+  const days = invoice.daysPastDue
   if (failed) return { kind: 'failed', due: formatShortDay(due.toISOString()), days }
   if (days > 0) return { kind: 'overdue', days }
   return { kind: 'open', due: formatShortDay(due.toISOString()) }

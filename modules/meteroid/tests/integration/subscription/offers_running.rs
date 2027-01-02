@@ -27,6 +27,7 @@ use rust_decimal_macros::dec;
 use crate::data::ids::*;
 use crate::harness::{SubscriptionBuilder, TestEnv, subscription, test_env};
 use crate::helpers::phases::{at, day};
+use common_domain::timezone::UtcDay;
 
 fn discount(percent: Decimal, months: u32) -> OfferGrantNew {
     OfferGrantNew {
@@ -135,7 +136,7 @@ async fn applied_coupons(env: &TestEnv, sub_id: SubscriptionId) -> Vec<AppliedCo
 /// The billing controller run on each of `days`, the clock on it.
 async fn bill_on(env: &TestEnv, days: &[NaiveDate]) {
     for on in days {
-        env.set_now(on.and_hms_opt(6, 0, 0).expect("6:00").and_utc());
+        env.set_now(on.utc_and_hms_opt(6, 0, 0).expect("6:00").and_utc());
         for _ in 0..10 {
             if env.run_billing_controller().await == 0 {
                 break;

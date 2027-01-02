@@ -1,4 +1,5 @@
-use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
+use chrono::{NaiveDate, NaiveDateTime};
+use common_domain::timezone_history::TimezoneHistory;
 use uuid::Uuid;
 
 pub struct PaginationRequest {
@@ -81,11 +82,12 @@ pub struct UsagePeriod {
     pub end: NaiveDateTime,
 }
 
-impl From<Period> for UsagePeriod {
-    fn from(p: Period) -> Self {
+impl UsagePeriod {
+    /// The instants `period`'s days span in `calendar`.
+    pub fn of(timezone_history: &TimezoneHistory, period: &Period) -> Self {
         UsagePeriod {
-            start: p.start.and_time(NaiveTime::MIN),
-            end: p.end.and_time(NaiveTime::MIN),
+            start: timezone_history.start_of(period.start).naive_utc(),
+            end: timezone_history.start_of(period.end).naive_utc(),
         }
     }
 }

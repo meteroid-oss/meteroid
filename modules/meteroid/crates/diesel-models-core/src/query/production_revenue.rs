@@ -73,6 +73,7 @@ pub async fn daily_production_revenue(
     from: chrono::NaiveDate,
     to: chrono::NaiveDate,
 ) -> DbResult<Vec<DailyRevenueRow>> {
+    let utc = common_domain::timezone::Timezone::UTC;
     diesel::sql_query(format!(
         "SELECT finalized_at::date AS day, currency, \
                 SUM(CASE WHEN credit_note THEN tax_amount - total ELSE total - tax_amount END)::bigint \
@@ -84,8 +85,8 @@ pub async fn daily_production_revenue(
          ORDER BY day, currency",
         production_revenue_documents()
     ))
-    .bind::<diesel::sql_types::Timestamp, _>(from.and_time(chrono::NaiveTime::MIN))
-    .bind::<diesel::sql_types::Timestamp, _>(to.and_time(chrono::NaiveTime::MIN))
+    .bind::<diesel::sql_types::Timestamp, _>(utc.start_of(from).naive_utc())
+    .bind::<diesel::sql_types::Timestamp, _>(utc.start_of(to).naive_utc())
     .load(conn)
     .await
     .attach("Error while summing production revenue by day")

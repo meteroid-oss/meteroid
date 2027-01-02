@@ -1121,8 +1121,12 @@ pub fn render(
             received_at,
             last_day,
         } => {
+            // The email states the time in UTC.
             let received = l10n.cancellation_received_at(
-                long_date(lang, &received_at.date()),
+                long_date(
+                    lang,
+                    &common_domain::timezone::Timezone::UTC.day_of(received_at.and_utc()),
+                ),
                 received_at.format("%H:%M").to_string(),
             );
             let content = WalletNoticeContent {
@@ -1643,6 +1647,7 @@ pub fn render(
 mod tests {
     use super::*;
     use common_domain::lang::SUPPORTED;
+    use common_domain::timezone::UtcDay;
 
     /// What sailfish emits for `<%= %>`.
     fn esc(s: &str) -> String {
@@ -2049,7 +2054,7 @@ mod tests {
             plan_name: "Scale".into(),
             received_at: NaiveDate::from_ymd_opt(2026, 3, 12)
                 .unwrap()
-                .and_hms_opt(14, 5, 0)
+                .utc_and_hms_opt(14, 5, 0)
                 .unwrap(),
             last_day: NaiveDate::from_ymd_opt(2026, 3, 31).unwrap(),
         }

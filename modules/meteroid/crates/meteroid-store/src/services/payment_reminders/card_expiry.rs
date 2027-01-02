@@ -3,6 +3,7 @@ use crate::repositories::customer_emails::CustomerEmailsInterface;
 use crate::services::{Services, ServicesEdge};
 use chrono::NaiveDateTime;
 use common_domain::ids::{CustomerId, CustomerPaymentMethodId, TenantId};
+use common_domain::timezone::Timezone;
 use diesel_models::query::customer_payment_methods::{
     ExpiringCardRow, list_expiring_charged_cards, record_expiry_notice,
     record_expiry_notice_failure,
@@ -35,7 +36,7 @@ impl Services {
     /// sweep, so each batch takes the next ones; a card failing `MAX_FAILED_NOTICES` sweeps is
     /// skipped for good for that expiry.
     pub(crate) async fn run_card_expiry_sweep(&self, now: NaiveDateTime) -> StoreResult<usize> {
-        let today = now.date();
+        let today = Timezone::UTC.day_of(now.and_utc());
         let mut notified = 0;
         let mut failed: Vec<uuid::Uuid> = Vec::new();
         for _ in 0..MAX_BATCHES {

@@ -3,6 +3,7 @@
 
 use super::{Archive, ArchiveError, ArchivedRecord, ObjectName};
 use chrono::{DateTime, Days, Utc};
+use common_domain::timezone::Timezone;
 use object_store::path::Path;
 use rdkafka::error::{KafkaError, RDKafkaErrorCode};
 use rdkafka::producer::{DeliveryFuture, FutureProducer, FutureRecord};
@@ -51,8 +52,9 @@ pub async fn plan(
     topic: &str,
     window: Window,
 ) -> Result<Vec<Run>, ArchiveError> {
-    let first = window.since.date_naive() - Days::new(1);
-    let last = window.until.date_naive() + Days::new(1);
+    // The archive's day prefixes are UTC days.
+    let first = Timezone::UTC.day_of(window.since) - Days::new(1);
+    let last = Timezone::UTC.day_of(window.until) + Days::new(1);
     let mut runs: BTreeMap<(String, i32), Vec<(ObjectName, Path)>> = BTreeMap::new();
     for day in first.iter_days().take_while(|day| *day <= last) {
         for (name, path) in archive.list_day(topic, day).await? {

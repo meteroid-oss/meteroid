@@ -490,7 +490,8 @@ pub struct FeatureLimitSpec {
 #[map_owned(meteroid_domain::entitlement_policy::Resets)]
 pub enum PolicyResets {
     BillingCycle,
-    /// On calendar boundaries of `period` (each day at midnight UTC, each month on the 1st, …).
+    /// On calendar boundaries of `period` in the customer's timezone (each day at its
+    /// midnight, each month on the 1st, …).
     Calendar,
     /// Every `period`, from the activation.
     Fixed,

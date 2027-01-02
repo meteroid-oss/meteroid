@@ -86,6 +86,7 @@ pub async fn run_minimal_seed(pool: &PgPool) {
 
         // create invoicing entity
         InvoicingEntityRow {
+            timezone: common_domain::timezone::Timezone::UTC,
             id: ids::INVOICING_ENTITY_ID,
             is_default: true,
             legal_name: "ACME_UK".to_string(),

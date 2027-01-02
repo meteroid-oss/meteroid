@@ -148,9 +148,11 @@ pub(crate) async fn end_credit_of_ended_subscriptions_of(
                             row.subscription_id,
                         )
                         .await
-                        .map_err(Into::<Report<StoreError>>::into)?
-                        .subscription;
-                        let Some(ended_at) = credit_ended_at(&subscription) else {
+                        .map_err(Into::<Report<StoreError>>::into)?;
+                        let Some(ended_at) = credit_ended_at(
+                            &subscription.subscription,
+                            &subscription.timezone_history()?,
+                        ) else {
                             return Ok(Vec::new());
                         };
                         end_subscription_credit_tx(

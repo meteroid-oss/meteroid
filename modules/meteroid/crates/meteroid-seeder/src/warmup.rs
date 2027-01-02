@@ -12,6 +12,7 @@ use common_domain::actor::Actor;
 use common_domain::ids::{
     BaseId, BillableMetricId, CustomerId, InvoiceId, SubscriptionId, TenantId,
 };
+use common_domain::timezone::Timezone;
 use meteroid_domain::StoreResult;
 use meteroid_domain::enums::{
     BillingMetricAggregateEnum, CreditNoteStatus, InvoicePaymentStatus, InvoiceStatusEnum,
@@ -226,7 +227,7 @@ pub async fn warm_up_sandbox(
         tokio::time::sleep(POLL).await;
     }
 
-    let today = Utc::now().naive_utc().date();
+    let today = Timezone::UTC.day_of(Utc::now());
     let tenant = store.find_tenant_by_id(tenant_id).await?.tenant;
     if let Some(edition) = edition
         && tenant.status == TenantStatusEnum::Active
@@ -275,7 +276,7 @@ async fn freshen(
 ) -> StoreResult<usize> {
     let active = tenant
         .last_active_at
-        .map(|t| (today - t.date()).num_days() <= FRESH_ACTIVE_DAYS)
+        .map(|t| (today - Timezone::UTC.day_of(t.and_utc())).num_days() <= FRESH_ACTIVE_DAYS)
         .unwrap_or(false);
     if !active {
         return Ok(0);
@@ -634,12 +635,9 @@ async fn settle_tenant(
             // Sandbox archetype currencies are all 2-decimal, so cents / 100 is exact;
             // a mismatch would only make mark_invoice_as_paid a no-op, never corrupt data.
             let amount = Decimal::from(inv.amount_due) / Decimal::from(100);
-            let pay_date = (due + ChronoDuration::days(2))
-                .min(today)
-                .and_hms_opt(12, 0, 0)
-                .expect("valid time")
-                .and_utc()
-                .fixed_offset();
+            let pay_day = (due + ChronoDuration::days(2)).min(today);
+            let pay_date =
+                (Timezone::UTC.start_of(pay_day) + ChronoDuration::hours(12)).fixed_offset();
 
             match services
                 .mark_invoice_as_paid(

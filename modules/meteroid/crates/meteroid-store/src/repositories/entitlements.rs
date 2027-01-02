@@ -1930,17 +1930,15 @@ impl EntitlementsInterface for Store {
         let (subscription, add_ons) = match &target {
             ResolveTarget::Subscription(id) => {
                 // On the read day its chain's rows are read on.
-                let period_end = SubscriptionRow::get_subscription_by_id(conn, &tenant_id, *id)
-                    .await?
-                    .subscription
-                    .current_period_end;
+                let row = SubscriptionRow::get_subscription_by_id(conn, &tenant_id, *id).await?;
+                let today = row.timezone_history()?.day_of(now);
+                let period_end = row.subscription.current_period_end;
                 let add_ons = SubscriptionAddOnRow::list_by_subscription_id_active(
                     conn,
                     &tenant_id,
                     id,
                     Some(diesel_models::query::subscription_facts::read_day(
-                        now.date_naive(),
-                        period_end,
+                        today, period_end,
                     )),
                 )
                 .await?;

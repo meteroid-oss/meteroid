@@ -3,7 +3,6 @@ import { Code, ConnectError } from '@connectrpc/connect'
 import { createConnectQueryKey, skipToken, useMutation } from '@connectrpc/connect-query'
 import { Alert, Button, Form } from '@md/ui'
 import { useQueryClient } from '@tanstack/react-query'
-import { addDays, startOfDay } from 'date-fns'
 import { ArrowLeft, CircleAlert } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
@@ -81,6 +80,7 @@ import {
   optionHandle,
 } from '@/features/subscriptions/pricecomponents/planOption'
 import { useBasePath } from '@/hooks/useBasePath'
+import { useCustomerOrDefaultCalendar } from '@/hooks/useCustomerCalendar'
 import { entitlementCodes, useEntitlement, useGate, useListed } from '@/hooks/useEntitlement'
 import { useTenant } from '@/hooks/useTenant'
 import { useZodForm } from '@/hooks/useZodForm'
@@ -88,6 +88,8 @@ import { useQuery } from '@/lib/connectrpc'
 import { env } from '@/lib/env'
 import { mapDatev2 } from '@/lib/mapping'
 import { defaultNetTerms } from '@/lib/mapping/priceToSubscriptionFee'
+import { addDaysToDay, customerToday } from '@/lib/utils/customerDay'
+import { dayToPickerDate } from '@/lib/utils/date'
 import { effectiveSubscriptionPrices } from '@/pages/tenants/subscription/create/state'
 import { listEntityActivity } from '@/rpc/api/activity/v1/activity-ActivityService_connectquery'
 import { listAddOns } from '@/rpc/api/addons/v1/addons-AddOnsService_connectquery'
@@ -286,6 +288,7 @@ export const CreateQuote = ({
   const minimumListed = useListed(entitlementCodes.MINIMUM_COMMITMENTS)
   const contractEntitled = useEntitlement('contract_terms')
   const [customerId, planVersionId] = methods.watch(['customer_id', 'plan_version_id'])
+  const { timeZone } = useCustomerOrDefaultCalendar(customerId || undefined)
   const useDefaultTerm = slotItems('plans.defaultTerm')[0]?.useDefaultTerm ?? noDefaultTerm
   const planTermMonths = useDefaultTerm(
     hasSlot('quoteCreate.term') ? planVersionId : undefined
@@ -592,7 +595,7 @@ export const CreateQuote = ({
         valid_until: undefined,
         expires_at:
           applied.expiresAfterDays !== undefined
-            ? addDays(startOfDay(new Date()), applied.expiresAfterDays)
+            ? dayToPickerDate(addDaysToDay(customerToday(timeZone), applied.expiresAfterDays))
             : undefined,
       },
       v2: { ...snapshot.v2, templateId: applied.id, hubspotDealId: v2.hubspotDealId },

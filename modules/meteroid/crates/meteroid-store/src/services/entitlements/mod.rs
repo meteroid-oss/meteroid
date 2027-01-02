@@ -19,7 +19,7 @@ use crate::services::entitlements::resolve::UsageReading;
 use crate::services::entitlements::snapshot::LevelRead;
 use crate::services::entitlements::subscription::{IncludedLevel, SubscriptionOf, included_levels};
 use crate::store::PgConn;
-use chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, Utc};
+use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
 use common_domain::ids::{
     BillableMetricId, CustomerId, EntitlementEntityId, FeatureId, ResourceId, SubscriptionId,
     TenantId,
@@ -150,14 +150,20 @@ impl Services {
         concurrency: usize,
         reading: Option<&UsageReading>,
     ) -> StoreResult<Vec<(LimitedUsage, LevelUsage)>> {
+        let mut conn = self.store.get_conn().await?;
+        let timezone_history = diesel_models::customers::CustomerRow::timezone_history_of(
+            &mut conn,
+            tenant_id,
+            sub.customer_id,
+        )
+        .await?;
         if sub
             .period_end
-            .is_some_and(|end| now >= end.and_time(NaiveTime::MIN))
+            .is_some_and(|end| now >= timezone_history.start_of(end).naive_utc())
         {
             return Ok(vec![]);
         }
         let included = {
-            let mut conn = self.store.get_conn().await?;
             let of = SubscriptionOf {
                 id: sub.subscription_id,
                 customer_id: sub.customer_id,
@@ -165,6 +171,7 @@ impl Services {
             };
             included_levels(&mut conn, tenant_id, of, now.and_utc()).await?
         };
+        drop(conn);
         let limited: Vec<(LimitedUsage, IncludedLevel)> = included
             .into_iter()
             .filter_map(|included| {
@@ -700,6 +707,7 @@ fn build_unread_metered_entitlement(meta: MeteredMeta, unavailable: bool) -> Eff
 mod tests {
     use super::*;
     use common_domain::ids::BaseId;
+    use common_domain::timezone::UtcDay;
 
     fn meta(limit: Option<f64>, period_start: NaiveDateTime) -> MeteredMeta {
         MeteredMeta {
@@ -881,7 +889,7 @@ mod tests {
     fn build_period_start_matches_meta() {
         let period_start = chrono::NaiveDate::from_ymd_opt(2024, 1, 1)
             .unwrap()
-            .and_hms_opt(0, 0, 0)
+            .utc_and_hms_opt(0, 0, 0)
             .unwrap();
         let ent = build_metered_entitlement(meta(None, period_start), Decimal::ZERO);
         let EffectiveEntitlementValue::Metered { usage, .. } = ent.value else {

@@ -14,10 +14,7 @@ pub async fn run_contract_milestones_worker(services: Arc<Services>) {
 }
 
 pub async fn run_once(services: &Services) {
-    match services
-        .bill_due_milestones(common_clock::now().date_naive())
-        .await
-    {
+    match services.bill_due_milestones().await {
         Ok(0) => {}
         Ok(billed) => log::info!("Contract milestones: {billed} billed"),
         Err(err) => log::error!("Contract milestones failed: {err:?}"),

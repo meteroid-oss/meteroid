@@ -1,6 +1,7 @@
 //! What a subscription's invoices still owe, and the credit its unpaid credit packs add once paid.
 //! Consolidated invoices bill the subscription too: they count whole, and only the pack lines the
 //! subscription contributed to them count as its pending credit.
+use common_domain::timezone_history::TimezoneHistory;
 use std::collections::{HashMap, HashSet};
 
 use chrono::NaiveDateTime;
@@ -31,6 +32,8 @@ pub struct OverdueInvoice {
     pub invoice_number: String,
     pub amount_due_minor: i64,
     pub due_at: NaiveDateTime,
+    /// Whole days the customer's today is past the due day.
+    pub days_past_due: u32,
     pub last_failure_at: Option<NaiveDateTime>,
     pub last_failure_reason: Option<String>,
     pub next_retry_at: Option<NaiveDateTime>,
@@ -77,16 +80,16 @@ struct PackLines {
 }
 
 impl ServicesEdge {
-    /// Those of `subscription_ids` past due on `today`, as [`Self::subscription_receivables`]
+    /// Those of `subscription_ids` past due at `now`, as [`Self::subscription_receivables`]
     /// counts it: an open invoice overdue, or one whose last payment failed.
     pub async fn past_due_subscriptions(
         &self,
         tenant_id: TenantId,
         subscription_ids: &[SubscriptionId],
-        today: chrono::NaiveDate,
+        now: chrono::DateTime<chrono::Utc>,
     ) -> StoreResult<Vec<SubscriptionId>> {
         let mut conn = self.store.get_conn().await?;
-        InvoiceRow::list_past_due_subscription_ids(&mut conn, tenant_id, subscription_ids, today)
+        InvoiceRow::list_past_due_subscription_ids(&mut conn, tenant_id, subscription_ids, now)
             .await
             .map_err(Into::<Report<StoreError>>::into)
     }
@@ -211,6 +214,7 @@ impl ServicesEdge {
             processing_minor,
             processing_count,
             ..summarize(
+                &subscription.timezone_history,
                 subscription.currency,
                 &open,
                 &failures,
@@ -311,11 +315,17 @@ fn is_open(row: &UnsettledInvoiceRow) -> bool {
 }
 
 /// An invoice is overdue from the day after its due date: one due today is not late yet.
-pub(crate) fn is_past_due(due_at: NaiveDateTime, now: NaiveDateTime) -> bool {
-    due_at.date() < now.date()
+pub(crate) fn is_past_due(
+    timezone_history: &TimezoneHistory,
+    due_at: NaiveDateTime,
+    now: NaiveDateTime,
+) -> bool {
+    meteroid_domain::payment_terms::PaymentTerms::due_day_of(due_at)
+        < timezone_history.day_of(now.and_utc())
 }
 
 fn summarize(
+    timezone_history: &TimezoneHistory,
     currency: String,
     open: &[OpenInvoiceRow],
     failures: &[FailedPaymentRow],
@@ -325,7 +335,10 @@ fn summarize(
 ) -> SubscriptionReceivables {
     let overdue = open
         .iter()
-        .filter(|row| row.due_at.is_some_and(|due| is_past_due(due, now)))
+        .filter(|row| {
+            row.due_at
+                .is_some_and(|due| is_past_due(timezone_history, due, now))
+        })
         .collect::<Vec<_>>();
     let last_failure = failures.iter().max_by_key(|f| f.failed_at);
     let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
@@ -341,7 +354,7 @@ fn summarize(
         next_due_at: open
             .iter()
             .filter_map(|row| row.due_at)
-            .filter(|due| !is_past_due(*due, now))
+            .filter(|due| !is_past_due(timezone_history, *due, now))
             .min(),
         oldest_overdue: overdue
             .iter()
@@ -354,6 +367,10 @@ fn summarize(
                     invoice_number: row.invoice_number.clone(),
                     amount_due_minor: row.amount_due,
                     due_at,
+                    days_past_due: meteroid_domain::payment_terms::PaymentTerms::days_past_due(
+                        due_at,
+                        timezone_history.day_of(now.and_utc()),
+                    ),
                     last_failure_at: failure.map(|f| f.failed_at),
                     last_failure_reason: failure.and_then(|f| f.error_type.clone()),
                     next_retry_at: retries
@@ -375,12 +392,13 @@ fn summarize(
 mod tests {
     use super::*;
     use chrono::NaiveDate;
+    use common_domain::timezone::UtcDay;
     use serde_json::json;
 
     fn at(day: u32) -> NaiveDateTime {
         NaiveDate::from_ymd_opt(2026, 10, day)
             .unwrap()
-            .and_hms_opt(0, 0, 0)
+            .utc_and_hms_opt(0, 0, 0)
             .unwrap()
     }
 
@@ -427,11 +445,27 @@ mod tests {
     fn an_invoice_due_today_is_not_overdue_yet() {
         let open = [invoice(1, 5_000, Some(10))];
         let midday = at(10) + chrono::Duration::hours(12);
-        let r = summarize("USD".to_string(), &open, &[], &[], vec![], midday);
+        let r = summarize(
+            &common_domain::timezone_history::TimezoneHistory::UTC,
+            "USD".to_string(),
+            &open,
+            &[],
+            &[],
+            vec![],
+            midday,
+        );
         assert_eq!((r.overdue_minor, r.overdue_count), (0, 0));
         assert_eq!(r.next_due_at, Some(at(10)));
 
-        let r = summarize("USD".to_string(), &open, &[], &[], vec![], at(11));
+        let r = summarize(
+            &common_domain::timezone_history::TimezoneHistory::UTC,
+            "USD".to_string(),
+            &open,
+            &[],
+            &[],
+            vec![],
+            at(11),
+        );
         assert_eq!((r.overdue_minor, r.overdue_count), (5_000, 1));
     }
 
@@ -453,6 +487,7 @@ mod tests {
             next_retry_at: at(12),
         }];
         let r = summarize(
+            &common_domain::timezone_history::TimezoneHistory::UTC,
             "USD".to_string(),
             &open,
             &failures,
@@ -466,6 +501,7 @@ mod tests {
         assert_eq!(r.next_due_at, Some(at(31)));
         let oldest = r.oldest_overdue.expect("an overdue invoice");
         assert_eq!((oldest.invoice_id, oldest.due_at), (open[1].id, at(2)));
+        assert_eq!(oldest.days_past_due, 8);
         // The failure and retry belong to INV-1, not to the oldest overdue invoice.
         assert_eq!((oldest.last_failure_at, oldest.next_retry_at), (None, None));
         assert_eq!(r.last_failure_invoice_id, Some(open[0].id));
@@ -473,16 +509,55 @@ mod tests {
     }
 
     #[test]
+    fn days_past_due_count_on_the_customers_calendar() {
+        // Oct 10 21:30 UTC is already Oct 11 in Istanbul and still Oct 10 in New York.
+        let now = at(10) + chrono::Duration::minutes(21 * 60 + 30);
+        let open = [invoice(1, 1_000, Some(9))];
+        let days = |zone: &str| {
+            summarize(
+                &TimezoneHistory::from(zone.parse::<common_domain::timezone::Timezone>().unwrap()),
+                "USD".to_string(),
+                &open,
+                &[],
+                &[],
+                vec![],
+                now,
+            )
+            .oldest_overdue
+            .expect("an overdue invoice")
+            .days_past_due
+        };
+        assert_eq!(days("Europe/Istanbul"), 2);
+        assert_eq!(days("America/New_York"), 1);
+    }
+
+    #[test]
     fn a_partially_paid_invoice_counts_what_is_still_due() {
         // $500 billed, $200 paid, then a $100 credit note: $200 left to collect.
         let open = [invoice(1, 20_000, Some(31))];
-        let r = summarize("USD".to_string(), &open, &[], &[], vec![], at(10));
+        let r = summarize(
+            &common_domain::timezone_history::TimezoneHistory::UTC,
+            "USD".to_string(),
+            &open,
+            &[],
+            &[],
+            vec![],
+            at(10),
+        );
         assert_eq!((r.open_minor, r.overdue_minor), (20_000, 0));
     }
 
     #[test]
     fn nothing_open_reads_as_zero_with_no_dates() {
-        let r = summarize("EUR".to_string(), &[], &[], &[], vec![], at(10));
+        let r = summarize(
+            &common_domain::timezone_history::TimezoneHistory::UTC,
+            "EUR".to_string(),
+            &[],
+            &[],
+            &[],
+            vec![],
+            at(10),
+        );
         assert_eq!((r.open_minor, r.overdue_minor, r.open_count), (0, 0, 0));
         assert!(r.next_due_at.is_none() && r.oldest_overdue.is_none());
     }

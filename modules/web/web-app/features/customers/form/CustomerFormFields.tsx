@@ -1,6 +1,9 @@
+import { useQuery } from '@connectrpc/connect-query'
 import {
+  Alert,
   Button,
   CheckboxFormField,
+  DateFormField,
   FormControl,
   FormField,
   FormItem,
@@ -11,14 +14,19 @@ import {
   RadioGroupItem,
   SidePanelSection,
 } from '@md/ui'
+import { parseISO } from 'date-fns'
 import { Minus, Plus } from 'lucide-react'
-import { useState } from 'react'
-import { Control, useWatch } from 'react-hook-form'
+import { useEffect, useState } from 'react'
+import { Control, useFormContext, useWatch } from 'react-hook-form'
 
 import { CountrySelect } from '@/components/CountrySelect'
 import { InvoiceLanguageSelect } from '@/components/InvoiceLanguageSelect'
+import { TimezoneSelect } from '@/components/TimezoneSelect'
 import { CustomPropertiesFields } from '@/features/customproperties/CustomPropertiesFields'
 import { CustomerFormSchema } from '@/lib/schemas/customers'
+import { customerToday } from '@/lib/utils/customerDay'
+import { scheduledMoveLabel } from '@/lib/utils/timezones'
+import { getEarliestTimezoneChangeDay } from '@/rpc/api/customers/v1/customers-CustomersService_connectquery'
 import { CustomPropertyEntityType } from '@/rpc/api/customproperties/v1/models_pb'
 
 import { CustomerTaxFields } from './CustomerTaxFields'
@@ -26,11 +34,20 @@ import { CustomerTaxFields } from './CustomerTaxFields'
 interface CustomerFormFieldsProps<T extends CustomerFormSchema> {
   control: Control<T>
   initialShowShippingAddress?: boolean
+  /** Editing a customer: the zone it is in today and any move not taken effect yet. */
+  timezoneSwitch?: TimezoneSwitch
+}
+
+export interface TimezoneSwitch {
+  customerId: string
+  current: string
+  scheduled?: { timezone: string; effectiveOn?: string }
 }
 
 export const CustomerFormFields = <T extends CustomerFormSchema>({
   control: _control,
   initialShowShippingAddress = false,
+  timezoneSwitch,
 }: CustomerFormFieldsProps<T>) => {
   const [showShippingAddress, setShowShippingAddress] = useState(initialShowShippingAddress)
 
@@ -38,6 +55,30 @@ export const CustomerFormFields = <T extends CustomerFormSchema>({
   const control = _control as any as Control<CustomerFormSchema>
 
   const customerType = useWatch({ control, name: 'customerType' })
+  const { setValue } = useFormContext<CustomerFormSchema>()
+  const timezone = useWatch({ control, name: 'timezone' })
+  const moving = timezoneSwitch !== undefined && !!timezone && timezone !== timezoneSwitch.current
+  const scheduled = timezoneSwitch?.scheduled
+  const keepsScheduled = scheduled !== undefined && timezone === scheduled.timezone
+  const earliestQuery = useQuery(
+    getEarliestTimezoneChangeDay,
+    { customerId: timezoneSwitch?.customerId ?? '', timezone: timezone ?? '' },
+    { enabled: moving }
+  )
+  const earliestOn = earliestQuery.data?.effectiveOn
+  const earliest = earliestOn ? parseISO(earliestOn) : undefined
+  // A customer not billed yet takes the new zone today, so there is no day to pick.
+  const atOnce = !!earliestOn && earliestOn === customerToday(timezoneSwitch?.current)
+
+  // A new zone starts on the earliest day allowed; the pending move's zone, picked again, its own.
+  const scheduledOn = keepsScheduled ? scheduled?.effectiveOn : undefined
+  useEffect(() => {
+    if (scheduledOn) {
+      setValue('timezoneEffectiveOn', parseISO(scheduledOn), { shouldDirty: true })
+    } else if (moving && !keepsScheduled && earliestOn) {
+      setValue('timezoneEffectiveOn', parseISO(earliestOn), { shouldDirty: true })
+    }
+  }, [moving, keepsScheduled, scheduledOn, earliestOn, setValue])
   const isIndividual = customerType === 'INDIVIDUAL'
 
   return (
@@ -140,6 +181,39 @@ export const CustomerFormFields = <T extends CustomerFormSchema>({
           label="Preferred language"
           layout="horizontal"
         />
+        <TimezoneSelect
+          control={control}
+          name="timezone"
+          layout="horizontal"
+          description="Billing days start at midnight in this timezone, and reminders go out at their send hour in it."
+        />
+        {moving && !atOnce && (
+          <DateFormField
+            control={control}
+            name="timezoneEffectiveOn"
+            label="Effective date"
+            layout="horizontal"
+            clearable={false}
+            disabledDays={earliest ? { before: earliest } : undefined}
+            description="The first day billed in the new timezone."
+          />
+        )}
+        {scheduled && keepsScheduled && (
+          <Alert variant="default" className="flex items-center justify-between text-xs">
+            <span>{scheduledMoveLabel(scheduled)}.</span>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                setValue('timezone', timezoneSwitch?.current, { shouldDirty: true })
+                setValue('timezoneEffectiveOn', undefined, { shouldDirty: true })
+              }}
+            >
+              Cancel move
+            </Button>
+          </Alert>
+        )}
       </SidePanelSection>
 
       <SidePanelSection title="Billing address">

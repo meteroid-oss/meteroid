@@ -16,6 +16,7 @@ use rust_decimal_macros::dec;
 use super::kit::{
     Halyard, LITE, M, STANDARD, Tax, at, at_time, day, expiring, grant, lines, money,
 };
+use common_domain::timezone::UtcDayOf;
 
 /// Scale v2: a copy of Scale whose pack grants $600 for $500.
 async fn scale_v2(h: &Halyard) -> PlanVersionId {
@@ -114,7 +115,7 @@ async fn s04_version_migration_takes_effect_at_renewal() {
         .await
         .expect("the operator migrates the subscription");
     assert_eq!(
-        scheduled.scheduled_time.date(),
+        scheduled.scheduled_time.utc_day(),
         day(10, 1),
         "OQ7: at renewal"
     );

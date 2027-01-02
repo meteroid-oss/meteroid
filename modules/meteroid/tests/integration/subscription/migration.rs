@@ -15,6 +15,7 @@ use crate::data::ids::*;
 use crate::harness::{
     InvoicesAssertExt, SubscriptionAssertExt, TestEnv, derived_cycle_index, subscription, test_env,
 };
+use common_domain::timezone::{UtcDay, UtcDayOf};
 use diesel_models::enums::SubscriptionStatusEnum;
 
 // =============================================================================
@@ -53,7 +54,7 @@ async fn test_migration_no_trial_is_active_without_invoices(#[future] test_env: 
     );
 
     // Current period should contain or end on today
-    let today = chrono::Utc::now().naive_utc().date();
+    let today = chrono::Utc::now().naive_utc().utc_day();
     assert!(
         sub.current_period_start <= today,
         "Expected current_period_start ({}) <= today ({})",
@@ -78,7 +79,7 @@ async fn test_migration_no_trial_is_active_without_invoices(#[future] test_env: 
 async fn test_migration_no_premature_renewal(#[future] test_env: TestEnv) {
     let env = test_env.await;
 
-    let today = chrono::Utc::now().naive_utc().date();
+    let today = chrono::Utc::now().naive_utc().utc_day();
     // Use a billing day guaranteed to be mid-period today, so process_cycles is a no-op.
     let billing_day = if today.day() == 15 { 10 } else { 15 };
     let start_date = NaiveDate::from_ymd_opt(today.year() - 1, today.month(), billing_day).unwrap();
@@ -117,7 +118,7 @@ async fn test_migration_no_premature_renewal(#[future] test_env: TestEnv) {
 async fn test_migration_ready_for_renewal(#[future] test_env: TestEnv) {
     let env = test_env.await;
 
-    let today = chrono::Utc::now().naive_utc().date();
+    let today = chrono::Utc::now().naive_utc().utc_day();
     let billing_day = if today.day() == 15 { 10 } else { 15 };
     let start_date = NaiveDate::from_ymd_opt(2024, 1, billing_day).unwrap();
 
@@ -190,7 +191,7 @@ async fn test_normal_subscription_not_imported(#[future] test_env: TestEnv) {
 async fn test_migration_one_year_ago_monthly(#[future] test_env: TestEnv) {
     let env = test_env.await;
 
-    let today = chrono::Utc::now().naive_utc().date();
+    let today = chrono::Utc::now().naive_utc().utc_day();
     // Fixed start date with billing_day=15. Mid-period unless today is the 15th.
     let billing_day: u32 = if today.day() == 15 { 10 } else { 15 };
     let one_year_ago =
@@ -452,7 +453,7 @@ async fn test_migration_free_trial_already_ended(#[future] test_env: TestEnv) {
 async fn test_migration_free_trial_still_active(#[future] test_env: TestEnv) {
     let env = test_env.await;
 
-    let today = chrono::Utc::now().naive_utc().date();
+    let today = chrono::Utc::now().naive_utc().utc_day();
     let three_days_ago = today - chrono::Duration::days(3);
 
     let sub_id = subscription()
@@ -548,7 +549,7 @@ async fn test_migration_paid_trial_already_ended(#[future] test_env: TestEnv) {
 async fn test_migration_renewal_boundary_uses_ending_period(#[future] test_env: TestEnv) {
     let env = test_env.await;
 
-    let today = chrono::Utc::now().naive_utc().date();
+    let today = chrono::Utc::now().naive_utc().utc_day();
     // Pick a start_date with the same day-of-month as today, 1 year ago.
     // This means billing_day_anchor = today.day(), so today is a renewal boundary.
     let start_date = NaiveDate::from_ymd_opt(today.year() - 1, today.month(), today.day()).unwrap();
@@ -613,7 +614,7 @@ async fn test_migration_renewal_boundary_uses_ending_period(#[future] test_env: 
 async fn test_migration_mid_period_no_renewal(#[future] test_env: TestEnv) {
     let env = test_env.await;
 
-    let today = chrono::Utc::now().naive_utc().date();
+    let today = chrono::Utc::now().naive_utc().utc_day();
     // Pick a billing day that is NOT today's day-of-month, ensuring mid-period.
     let billing_day = if today.day() == 15 { 10 } else { 15 };
     let start_date = NaiveDate::from_ymd_opt(today.year() - 1, today.month(), billing_day).unwrap();
@@ -668,7 +669,7 @@ async fn test_migration_mid_period_no_renewal(#[future] test_env: TestEnv) {
 async fn test_migration_paid_trial_still_active(#[future] test_env: TestEnv) {
     let env = test_env.await;
 
-    let today = chrono::Utc::now().naive_utc().date();
+    let today = chrono::Utc::now().naive_utc().utc_day();
     let three_days_ago = today - chrono::Duration::days(3);
 
     let sub_id = subscription()
@@ -711,7 +712,7 @@ async fn test_migration_paid_trial_still_active(#[future] test_env: TestEnv) {
 async fn test_migration_end_date_before_today(#[future] test_env: TestEnv) {
     let env = test_env.await;
 
-    let today = chrono::Utc::now().naive_utc().date();
+    let today = chrono::Utc::now().naive_utc().utc_day();
     // Start 1 year ago on the same day-of-month as today (renewal boundary).
     let start_date = NaiveDate::from_ymd_opt(today.year() - 1, today.month(), today.day()).unwrap();
     // End date is 2 months ago (well before today).
@@ -781,10 +782,10 @@ async fn a_usage_import_bills_its_import_periods_usage_at_renewal() {
     let (from, to) = (
         NaiveDate::from_ymd_opt(2024, 1, 1)
             .unwrap()
-            .and_time(NaiveTime::MIN),
+            .utc_and_time(NaiveTime::MIN),
         NaiveDate::from_ymd_opt(2024, 2, 1)
             .unwrap()
-            .and_time(NaiveTime::MIN),
+            .utc_and_time(NaiveTime::MIN),
     );
     usage.set_usage(
         MockUsageDataParams {
@@ -867,7 +868,7 @@ async fn a_paid_trial_import_bills_nothing_before_its_period_ends(#[future] test
     env.set_now(
         NaiveDate::from_ymd_opt(2024, 1, 4)
             .unwrap()
-            .and_hms_opt(12, 0, 0)
+            .utc_and_hms_opt(12, 0, 0)
             .unwrap()
             .and_utc(),
     );

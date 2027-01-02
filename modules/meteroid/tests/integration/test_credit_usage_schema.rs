@@ -7,6 +7,7 @@ use crate::meteroid_it::container::{MeteroidSetup, SeedLevel};
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use common_domain::actor::Actor;
 use common_domain::ids::{BaseId, SubscriptionId, UsageSettlementId, WalletId};
+use common_domain::timezone::UtcDayOf;
 use diesel::sql_types::{Text, Uuid as SqlUuid};
 use diesel_models::customer_credit::{CreditUsageSettlementRow, CreditUsageSettlementRowNew};
 use diesel_models::run::RunQueryDsl;
@@ -21,7 +22,7 @@ fn test_error(error: impl std::fmt::Debug) -> Box<dyn std::error::Error> {
 }
 
 async fn subscription(setup: &MeteroidSetup) -> SubscriptionId {
-    let today = Utc::now().date_naive();
+    let today = Utc::now().utc_day();
     setup
         .services
         .insert_subscription(

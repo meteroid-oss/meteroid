@@ -3,12 +3,14 @@ import { Download } from 'lucide-react'
 import { useState } from 'react'
 
 import { LEDGER_PAGE_SIZE, collectLedger, downloadLedgerCsv } from '@/features/credit/ledgerExport'
+import { customerDay } from '@/lib/utils/customerDay'
 import { LedgerEntryType } from '@/rpc/portal/wallets/v1/models_pb'
 import { listLedger } from '@/rpc/portal/wallets/v1/wallets-PortalWalletsService_connectquery'
 
+import { date } from '../format'
 import { useWalletLedger } from '../hooks'
 import { Mono, PButton, Pager, PanelCard, Spinner } from '../primitives'
-import { day, walletAmount } from '../walletFormat'
+import { walletAmount } from '../walletFormat'
 
 import type { Wallet } from '@/rpc/portal/wallets/v1/models_pb'
 import type { CSSProperties } from 'react'
@@ -160,7 +162,7 @@ export const WalletStatement = ({ wallet, named }: { wallet: Wallet; named: bool
                       color: 'var(--mtp-text-2)',
                     }}
                   >
-                    {day(entry.effectiveAt)}
+                    {date(customerDay(entry.effectiveAt))}
                   </td>
                   <td style={cellStyle}>{entry.description}</td>
                   <td style={{ ...cellStyle, textAlign: 'right', whiteSpace: 'nowrap' }}>

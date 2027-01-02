@@ -12,6 +12,7 @@ use diesel_models::subscription_changes::SubscriptionChangeRow;
 use diesel_models::subscription_facts::SubscriptionEndingRow;
 use error_stack::Report;
 use meteroid_domain::StoreResult;
+use meteroid_domain::UsagePeriod;
 use meteroid_domain::credit_outlook::UpcomingChange;
 use meteroid_domain::enums::{InvoiceType, SubscriptionStatusEnum};
 use meteroid_domain::errors::StoreError;
@@ -26,10 +27,12 @@ use std::sync::Arc;
 pub fn upcoming_invoice_details(details: &SubscriptionDetails) -> (SubscriptionDetails, NaiveDate) {
     let mut next = details.clone();
     next.subscription.cycle_index = Some(details.subscription.cycle_index.unwrap_or(0) + 1);
-    let invoice_date = details
-        .subscription
-        .current_period_end
-        .unwrap_or_else(|| common_clock::now().date_naive());
+    let invoice_date = details.subscription.current_period_end.unwrap_or_else(|| {
+        details
+            .subscription
+            .timezone_history
+            .day_of(common_clock::now())
+    });
     (next, invoice_date)
 }
 
@@ -92,7 +95,9 @@ fn ending(
     ended.subscription.status = status;
     ended.subscription.current_period_start = on;
     ended.subscription.current_period_end = None;
-    ended.subscription.terminated_at = usage_cutoff.filter(|cutoff| cutoff.date() == on);
+    let timezone_history = &details.subscription.timezone_history;
+    ended.subscription.terminated_at =
+        usage_cutoff.filter(|cutoff| timezone_history.day_of(cutoff.and_utc()) == on);
     // Never activated, it ends without a final invoice (R-013).
     let billed = !details.subscription.pending_checkout;
     let change = UpcomingChange::Ends { on, billed };
@@ -132,6 +137,7 @@ impl Services {
             change: None,
         };
         let subscription = &details.subscription;
+        let timezone_history = &subscription.timezone_history;
         let Some(period_end) = subscription.current_period_end else {
             return Ok(plain(renewal));
         };
@@ -144,13 +150,16 @@ impl Services {
         .map_err(Into::<Report<StoreError>>::into)?
         .into_iter()
         .next();
-        if let Some(cancellation) = cancellation.filter(|c| c.at.date() <= period_end) {
-            let on = cancellation.at.date();
+        if let Some(cancellation) =
+            cancellation.filter(|c| timezone_history.day_of(c.at.and_utc()) <= period_end)
+        {
+            let on = timezone_history.day_of(cancellation.at.and_utc());
             // An immediate cancellation stops at its instant, a dated one at its midnight.
             let usage_cutoff =
-                Some(cancellation.at).filter(|at| *at > on.and_time(chrono::NaiveTime::MIN));
+                Some(cancellation.at).filter(|at| *at > timezone_history.start_of(on).naive_utc());
             let invoice_type = if ends_with_final_invoice(
                 conn,
+                timezone_history,
                 subscription.tenant_id,
                 subscription.id,
                 on,
@@ -178,11 +187,11 @@ impl Services {
         .await
         .map_err(Into::<Report<StoreError>>::into)?
         .into_iter()
-        .find(|row| row.effective_at.date() == period_end)
+        .find(|row| timezone_history.day_of(row.effective_at.and_utc()) == period_end)
         .map(ScheduledEvent::try_from)
         .transpose()?;
         if let Some(event) = change {
-            let on = event.scheduled_time.date();
+            let on = timezone_history.day_of(event.scheduled_time.and_utc());
             let change = match &event.event_data {
                 ScheduledEventData::ApplyPlanChange {
                     new_plan_version_id,
@@ -417,7 +426,10 @@ impl Services {
         if period.start >= period.end {
             return Ok(WindowedUsageData {
                 data: vec![],
-                period: period.into(),
+                period: UsagePeriod::of(
+                    &subscription_details.subscription.timezone_history,
+                    &period,
+                ),
             });
         }
 
@@ -426,7 +438,8 @@ impl Services {
                 &subscription_details.subscription.tenant_id,
                 &subscription_details.subscription.customer_id,
                 &metric,
-                period.into(),
+                UsagePeriod::of(&subscription_details.subscription.timezone_history, &period),
+                &subscription_details.subscription.timezone_history,
             )
             .await
     }

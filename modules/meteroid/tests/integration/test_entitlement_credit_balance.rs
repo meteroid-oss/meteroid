@@ -7,6 +7,7 @@ use crate::meteroid_it;
 use crate::meteroid_it::container::{MeteroidSetup, SeedLevel};
 use common_domain::actor::Actor;
 use common_domain::ids::{AliasOr, EntitlementEntityId, ProductId, SubscriptionId};
+use common_domain::timezone::UtcDayOf;
 use meteroid_domain::credit::{CreditApplication, GrantClassification, GrantScope};
 use meteroid_domain::entitlement_checks::{CheckRequest, CheckResponse, SnapshotRead, UsageSource};
 use meteroid_domain::entitlement_fold::GrantValue;
@@ -75,7 +76,7 @@ impl Env {
 
     /// A subscription of the customer whose own rows switch `features` on.
     async fn subscription(&self, features: &[&Feature]) -> SubscriptionId {
-        let today = chrono::Utc::now().date_naive();
+        let today = chrono::Utc::now().utc_day();
         self.setup
             .services
             .insert_subscription(

@@ -1171,7 +1171,7 @@ impl GrantNames {
             end_date: given.until,
         };
         let source = self.source(&given.application);
-        let applied_at = given.application.applied_at.into();
+        let applied_at = ApiDateTime::utc(given.application.applied_at);
         Some(match &given.grant.definition {
             domain::GrantDefinition::Discount(discount) => {
                 let Some(applied_coupon) = applied_coupon else {

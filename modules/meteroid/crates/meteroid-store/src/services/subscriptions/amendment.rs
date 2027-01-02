@@ -15,11 +15,12 @@ use crate::services::subscriptions::utils::{
     subscription_mrr, with_add_on_lines,
 };
 use crate::store::PgConn;
-use chrono::{NaiveDate, NaiveTime};
+use chrono::NaiveDate;
 use common_domain::ids::{
     AddOnId, BaseId, InvoiceId, PriceComponentId, PriceId, ProductId, SubscriptionAddOnId,
     SubscriptionId, SubscriptionPriceComponentId, TenantId,
 };
+use common_domain::timezone_history::TimezoneHistory;
 use diesel_models::credit_notes::CreditNoteRow;
 use diesel_models::enums::CreditNoteStatus;
 use diesel_models::enums::SubscriptionChangeKindEnum;
@@ -170,13 +171,27 @@ impl Services {
 
             let repriced = repriced_charges(&sub_details, &amendment);
             let later_phases =
-                later_phase_charges(conn, tenant_id, subscription_id, effective_date, &repriced)
-                    .await?;
-            let lifted =
-                timeline_rewrite::lift_tx(conn, tenant_id, subscription_id, effective_date).await?;
+                later_phase_charges(
+                    conn,
+                    tenant_id,
+                    subscription_id,
+                    &sub_details.subscription.timezone_history,
+                    effective_date,
+                    &repriced,
+                )
+                .await?;
+            let timezone_history = sub_details.subscription.timezone_history;
+            let lifted = timeline_rewrite::lift_tx(
+                conn,
+                &timezone_history,
+                tenant_id,
+                subscription_id,
+                effective_date,
+            )
+            .await?;
             // Scheduled, it replaces the amendment scheduled already, as scheduling it does.
             if !is_immediate {
-                cancel_pending_amendments(conn, subscription_id, tenant_id).await?;
+                cancel_pending_amendments(conn, &timezone_history, subscription_id, tenant_id).await?;
             }
             let sub_details = self
                 .store
@@ -188,7 +203,7 @@ impl Services {
             // today a row that one closes at its date: resolved without it, its renewal left out.
             let under_scheduled = is_immediate
                 && closes_a_row_closed_ahead(&sub_details, &resolved)
-                && cancel_pending_amendments(conn, subscription_id, tenant_id).await? > 0;
+                && cancel_pending_amendments(conn, &timezone_history, subscription_id, tenant_id).await? > 0;
             let sub_details = if under_scheduled {
                 self.store
                     .get_subscription_details_with_conn(conn, tenant_id, subscription_id)
@@ -397,6 +412,7 @@ impl Services {
             let event = crate::services::evaluate::preview::change_event(
                 tenant_id,
                 subscription_id,
+                &sub_details.subscription.timezone_history,
                 effective_date,
                 ScheduledEventData::ApplyAmendment {
                     component_close: resolved.component_close.clone(),
@@ -426,7 +442,12 @@ impl Services {
                         conn,
                         &sub_details,
                         &overlay,
-                        Change::of_rows(effective_date, GiveBack::LatestFirst, "amendment")
+                        Change::of_rows(
+                            &sub_details.subscription.timezone_history,
+                            effective_date,
+                            GiveBack::LatestFirst,
+                            "amendment",
+                        )
                             .without_packs(),
                         Vec::new(),
                         Default::default(),
@@ -535,9 +556,15 @@ impl Services {
         tenant_id: TenantId,
         amendment: SubscriptionAmendment,
     ) -> StoreResult<ImmediateAmendmentResult> {
-        let today = common_clock::now().naive_utc().date();
-        self.apply_amendment_immediate_at(actor, subscription_id, tenant_id, amendment, today)
-            .await
+        self.amend_immediately_at(
+            actor,
+            subscription_id,
+            tenant_id,
+            amendment,
+            ChangeDay::Today,
+            AmendmentOrigin::Manual,
+        )
+        .await
     }
 
     pub(crate) async fn apply_amendment_immediate_at(
@@ -553,7 +580,7 @@ impl Services {
             subscription_id,
             tenant_id,
             amendment,
-            change_date,
+            ChangeDay::On(change_date),
             AmendmentOrigin::Manual,
         )
         .await
@@ -568,13 +595,12 @@ impl Services {
         tenant_id: TenantId,
         amendment: SubscriptionAmendment,
     ) -> StoreResult<ImmediateAmendmentResult> {
-        let today = common_clock::now().naive_utc().date();
         self.amend_immediately_at(
             actor,
             subscription_id,
             tenant_id,
             amendment,
-            today,
+            ChangeDay::Today,
             AmendmentOrigin::LevelChange,
         )
         .await
@@ -586,7 +612,7 @@ impl Services {
         subscription_id: SubscriptionId,
         tenant_id: TenantId,
         amendment: SubscriptionAmendment,
-        change_date: NaiveDate,
+        change_day: ChangeDay,
         origin: AmendmentOrigin,
     ) -> StoreResult<ImmediateAmendmentResult> {
         let amendment = &amendment;
@@ -612,6 +638,11 @@ impl Services {
                     .await?;
 
                 validate_subscription_for_amendment(&sub_details.subscription.status)?;
+                let timezone_history = sub_details.subscription.timezone_history.clone();
+                let change_date = match change_day {
+                    ChangeDay::Today => timezone_history.day_of(common_clock::now()),
+                    ChangeDay::On(day) => day,
+                };
                 // R-106: a scheduled amendment stands, this one written under it.
                 reject_if_plan_change_pending(conn, subscription_id, tenant_id).await?;
                 origin
@@ -632,9 +663,14 @@ impl Services {
                 }
 
                 // The timeline from its day is written again over it (R-162).
-                let lifted =
-                    timeline_rewrite::lift_tx(conn, tenant_id, subscription_id, change_date)
-                        .await?;
+                let lifted = timeline_rewrite::lift_tx(
+                    conn,
+                    &timezone_history,
+                    tenant_id,
+                    subscription_id,
+                    change_date,
+                )
+                .await?;
                 let resolved =
                     resolve_amendment(conn, &sub_details, amendment, change_date).await?;
 
@@ -663,6 +699,7 @@ impl Services {
                         conn,
                         tenant_id,
                         subscription_id,
+                        &timezone_history,
                         change_date,
                         &resolved.component_close,
                         &component_inserts,
@@ -679,12 +716,13 @@ impl Services {
                             actor,
                             tenant_id,
                             subscription_id,
-                            crate::services::evaluate::bill::midnight(change_date),
+                            timezone_history.start_of(change_date),
                         )
                         .await?;
                 }
                 crate::services::volume_agreements::recheck_memberships_tx(
                     conn,
+                    &timezone_history,
                     tenant_id,
                     subscription_id,
                 )
@@ -701,8 +739,13 @@ impl Services {
                             actor,
                             &sub_details.subscription,
                             &sub_details.customer,
-                            &Change::of_rows(change_date, GiveBack::LatestFirst, "amendment")
-                                .without_packs(),
+                            &Change::of_rows(
+                                &sub_details.subscription.timezone_history,
+                                change_date,
+                                GiveBack::LatestFirst,
+                                "amendment",
+                            )
+                            .without_packs(),
                             common_clock::now(),
                             "Subscription amendment",
                             meteroid_domain::enums::CreditNoteOrigin::Amendment,
@@ -895,31 +938,46 @@ impl Services {
         let is_immediate = matches!(amendment.apply_mode, PlanChangeMode::Immediate);
         let on = amendment_effective_date(&details, is_immediate);
         drop(conn);
-        timeline_rewrite::effect_of(self, tenant_id, subscription_id, on, is_immediate, |conn| {
-            let services = self;
-            let actor = &actor;
-            let amendment = &amendment;
-            async move {
-                if is_immediate {
-                    services
-                        .amend_rows_now_tx(conn, actor, subscription_id, tenant_id, amendment, on)
-                        .await
-                } else {
-                    services
-                        .schedule_amendment_tx(
-                            conn,
-                            actor,
-                            subscription_id,
-                            tenant_id,
-                            amendment,
-                            AmendmentOrigin::Manual,
-                        )
-                        .await
-                        .map(|(_, timeline)| timeline)
+        timeline_rewrite::effect_of(
+            self,
+            &details.subscription.timezone_history,
+            tenant_id,
+            subscription_id,
+            on,
+            is_immediate,
+            |conn| {
+                let services = self;
+                let actor = &actor;
+                let amendment = &amendment;
+                async move {
+                    if is_immediate {
+                        services
+                            .amend_rows_now_tx(
+                                conn,
+                                actor,
+                                subscription_id,
+                                tenant_id,
+                                amendment,
+                                on,
+                            )
+                            .await
+                    } else {
+                        services
+                            .schedule_amendment_tx(
+                                conn,
+                                actor,
+                                subscription_id,
+                                tenant_id,
+                                amendment,
+                                AmendmentOrigin::Manual,
+                            )
+                            .await
+                            .map(|(_, timeline)| timeline)
+                    }
                 }
-            }
-            .scope_boxed()
-        })
+                .scope_boxed()
+            },
+        )
         .await
     }
 
@@ -938,7 +996,14 @@ impl Services {
             .store
             .get_subscription_details_with_conn(conn, tenant_id, subscription_id)
             .await?;
-        let lifted = timeline_rewrite::lift_tx(conn, tenant_id, subscription_id, on).await?;
+        let lifted = timeline_rewrite::lift_tx(
+            conn,
+            &sub_details.subscription.timezone_history,
+            tenant_id,
+            subscription_id,
+            on,
+        )
+        .await?;
         let resolved = resolve_amendment(conn, &sub_details, amendment, on).await?;
         let (component_inserts, addon_inserts) = materialize_inserts(
             conn,
@@ -952,6 +1017,7 @@ impl Services {
             conn,
             tenant_id,
             subscription_id,
+            &sub_details.subscription.timezone_history,
             on,
             &resolved.component_close,
             &component_inserts,
@@ -1071,12 +1137,19 @@ impl Services {
         })?;
 
         // The timeline from its day is written again over it (R-162).
-        let lifted =
-            timeline_rewrite::lift_tx(conn, tenant_id, subscription_id, effective_date).await?;
+        let lifted = timeline_rewrite::lift_tx(
+            conn,
+            lock.timezone_history(),
+            tenant_id,
+            subscription_id,
+            effective_date,
+        )
+        .await?;
         let resolved = resolve_amendment(conn, &sub_details, amendment, effective_date).await?;
 
         // Cancel any previously-scheduled amendment (but NOT plan changes).
-        cancel_pending_amendments(conn, subscription_id, tenant_id).await?;
+        cancel_pending_amendments(conn, lock.timezone_history(), subscription_id, tenant_id)
+            .await?;
 
         let (component_inserts, addon_inserts) = materialize_inserts(
             conn,
@@ -1103,7 +1176,11 @@ impl Services {
             ScheduledEventNew {
                 subscription_id,
                 tenant_id,
-                scheduled_time: effective_date.and_time(NaiveTime::MIN),
+                scheduled_time: sub_details
+                    .subscription
+                    .timezone_history
+                    .start_of(effective_date)
+                    .naive_utc(),
                 event_data: ScheduledEventData::ApplyAmendment {
                     component_close: resolved.component_close,
                     component_insert: component_inserts,
@@ -1118,12 +1195,14 @@ impl Services {
         let timeline = timeline_rewrite::replay_tx(self, conn, actor, lifted).await?;
         crate::services::volume_agreements::recheck_memberships_tx(
             conn,
+            lock.timezone_history(),
             tenant_id,
             subscription_id,
         )
         .await?;
         // A period's end already past (the controller behind): dated as a late change.
-        if effective_date <= common_clock::now().date_naive() {
+        let timezone_history = sub_details.subscription.timezone_history;
+        if effective_date <= timezone_history.day_of(common_clock::now()) {
             crate::repositories::subscriptions::usage_attribution::settle_late_change(
                 conn,
                 tenant_id,
@@ -1175,6 +1254,7 @@ impl Services {
                         self,
                         conn,
                         actor,
+                        lock.timezone_history(),
                         tenant_id,
                         subscription_id,
                         &[SubscriptionChangeKindEnum::Amendment],
@@ -1222,6 +1302,7 @@ impl Services {
         conn: &mut PgConn,
         tenant_id: TenantId,
         subscription_id: SubscriptionId,
+        timezone_history: &TimezoneHistory,
         change_date: NaiveDate,
         component_close: &[SubscriptionPriceComponentId],
         component_insert: &[ResolvedComponentInsert],
@@ -1248,6 +1329,7 @@ impl Services {
             crate::services::facts::pending::held_seat_quantities(
                 conn,
                 tenant_id,
+                timezone_history,
                 &components,
                 &add_ons,
             )
@@ -1382,7 +1464,9 @@ impl Services {
                     .map(|a| &a.fee),
             )
             .filter(|fee| !fee.seat_quantity().is_some_and(|q| held.contains(&q)))
-            .filter_map(|fee| SlotTransactionNewInternal::from_fee(fee, change_date))
+            .filter_map(|fee| {
+                SlotTransactionNewInternal::from_fee(fee, timezone_history, change_date)
+            })
             .map(|tx| (subscription_id, tx))
             .collect();
         let rows =
@@ -1394,12 +1478,13 @@ impl Services {
         // Seats an edit names hold from its day on: the ledger moves to them, as a seat change
         // moves it (R-108), so later invoices bill what the adjustment charged. Applied today,
         // from now: after the seats changed earlier today, which the count named replaces.
-        let now = common_clock::now().naive_utc();
-        let at = if change_date == now.date() {
+        let now = common_clock::now();
+        let at = if change_date == timezone_history.day_of(now) {
             now
         } else {
-            change_date.and_time(NaiveTime::MIN)
-        };
+            timezone_history.start_of(change_date)
+        }
+        .naive_utc();
         for a in addon_insert {
             let (Some(slots), Some(quantity)) = (a.sets_seats, a.fee.seat_quantity()) else {
                 continue;
@@ -1473,7 +1558,7 @@ impl Services {
             &Actor::System,
             tenant_id,
             subscription_id,
-            crate::services::evaluate::bill::midnight(change_date),
+            timezone_history.start_of(change_date),
         )
         .await?;
 
@@ -1667,13 +1752,14 @@ async fn later_phase_charges(
     conn: &mut PgConn,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
+    timezone_history: &TimezoneHistory,
     on: NaiveDate,
     repriced: &[Repriced],
 ) -> StoreResult<Vec<meteroid_domain::subscription_amendment::LaterPhaseCharge>> {
     if repriced.is_empty() {
         return Ok(Vec::new());
     }
-    let today = common_clock::now().date_naive();
+    let today = timezone_history.day_of(common_clock::now());
     let phases =
         crate::services::subscriptions::phases::list_phases_tx(conn, tenant_id, subscription_id)
             .await?;
@@ -1716,13 +1802,23 @@ fn is_free_trial(sub_details: &SubscriptionDetails) -> bool {
 
 fn amendment_effective_date(sub_details: &SubscriptionDetails, is_immediate: bool) -> NaiveDate {
     if is_immediate {
-        common_clock::now().naive_utc().date()
+        sub_details
+            .subscription
+            .timezone_history
+            .day_of(common_clock::now())
     } else {
         sub_details
             .subscription
             .current_period_end
             .unwrap_or(sub_details.subscription.current_period_start)
     }
+}
+
+/// The day an immediate amendment takes effect: today in the customer's calendar, or a given day.
+#[derive(Clone, Copy)]
+enum ChangeDay {
+    Today,
+    On(NaiveDate),
 }
 
 /// What asked for an amendment: an operator's, which replaces a scheduled one, or a level change,
@@ -1947,11 +2043,13 @@ async fn reject_if_plan_change_pending(
 /// Withdraws the amendments still to take effect. Returns how many.
 async fn cancel_pending_amendments(
     conn: &mut PgConn,
+    timezone_history: &TimezoneHistory,
     subscription_id: SubscriptionId,
     tenant_id: TenantId,
 ) -> StoreResult<usize> {
     crate::services::facts::pending::withdraw_pending_of_tx(
         conn,
+        timezone_history,
         tenant_id,
         subscription_id,
         &[SubscriptionChangeKindEnum::Amendment],
@@ -2080,10 +2178,11 @@ pub(in crate::services) async fn issued_at_for(
     conn: &mut PgConn,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
+    timezone_history: &TimezoneHistory,
     at: chrono::DateTime<chrono::Utc>,
     requested_at: chrono::DateTime<chrono::Utc>,
 ) -> StoreResult<Option<chrono::DateTime<chrono::Utc>>> {
-    if !requested_by_its_day(at, requested_at) {
+    if !requested_by_its_day(timezone_history, at, requested_at) {
         return Ok(None);
     }
     let backdated = InvoiceRow::get_subscription_backdate_flag(conn, tenant_id, subscription_id)
@@ -2112,10 +2211,11 @@ fn note_moments(
 }
 
 fn requested_by_its_day(
+    timezone_history: &TimezoneHistory,
     at: chrono::DateTime<chrono::Utc>,
     requested_at: chrono::DateTime<chrono::Utc>,
 ) -> bool {
-    requested_at.date_naive() <= at.date_naive()
+    timezone_history.day_of(requested_at) <= timezone_history.day_of(at)
 }
 
 /// `lines` as billing-core reads them: each with its lineage, quantity, what notes already took
@@ -2715,6 +2815,7 @@ async fn resolve_amendment(
 
     let (addons, addon_prices, addon_units) = load_addon_catalog(
         conn,
+        &sub_details.subscription.timezone_history,
         tenant_id,
         &catalog_addon_ids,
         amendment
@@ -3011,6 +3112,7 @@ async fn resolve_amendment(
 /// The add-ons, their catalog prices and the prices `customizations` name, with their units.
 pub(in crate::services) async fn load_addon_catalog<'a>(
     conn: &mut PgConn,
+    timezone_history: &TimezoneHistory,
     tenant_id: TenantId,
     add_on_ids: &[AddOnId],
     customizations: impl Iterator<
@@ -3049,7 +3151,7 @@ pub(in crate::services) async fn load_addon_catalog<'a>(
         }
             }));
     // fetch_prices dedups the ids internally.
-    let prices = fetch_prices(conn, tenant_id, price_ids).await?;
+    let prices = fetch_prices(conn, timezone_history, tenant_id, price_ids).await?;
     let units = crate::repositories::credit_units::load_credit_units(
         conn,
         tenant_id,
@@ -3158,6 +3260,7 @@ async fn materialize_inserts(
 #[cfg(test)]
 mod tests {
     use super::{closed_ahead, note_moments, requested_by_its_day, scale_fee};
+    use common_domain::timezone::Timezone;
     use meteroid_domain::subscription_components::SubscriptionFee;
     use rust_decimal::Decimal;
 
@@ -3177,16 +3280,26 @@ mod tests {
     /// its business date; requested a day after (a backdated request, R-016), it does not.
     #[test]
     fn a_change_requested_by_its_day_is_issued_at_its_moment() {
+        let utc = Timezone::UTC;
         let at = |day, hour| {
-            chrono::NaiveDate::from_ymd_opt(2025, 9, day)
-                .unwrap()
-                .and_hms_opt(hour, 0, 0)
-                .unwrap()
-                .and_utc()
+            utc.start_of(chrono::NaiveDate::from_ymd_opt(2025, 9, day).unwrap())
+                + chrono::Duration::hours(hour)
         };
-        assert!(requested_by_its_day(at(16, 0), at(4, 9)));
-        assert!(requested_by_its_day(at(16, 0), at(16, 15)));
-        assert!(!requested_by_its_day(at(16, 0), at(17, 0)));
+        assert!(requested_by_its_day(
+            &common_domain::timezone_history::TimezoneHistory::from(utc),
+            at(16, 0),
+            at(4, 9)
+        ));
+        assert!(requested_by_its_day(
+            &common_domain::timezone_history::TimezoneHistory::from(utc),
+            at(16, 0),
+            at(16, 15)
+        ));
+        assert!(!requested_by_its_day(
+            &common_domain::timezone_history::TimezoneHistory::from(utc),
+            at(16, 0),
+            at(17, 0)
+        ));
     }
 
     /// Cancelled on Sep 16, the invoice it credits issued on Sep 20 (a draft then): its note is
@@ -3194,13 +3307,8 @@ mod tests {
     /// note keeps the ending's moment; a note issued now keeps the credit's business date.
     #[test]
     fn a_note_is_never_dated_before_the_invoice_it_credits_nor_its_credit_before_it() {
-        let at = |day| {
-            chrono::NaiveDate::from_ymd_opt(2025, 9, day)
-                .unwrap()
-                .and_hms_opt(0, 0, 0)
-                .unwrap()
-                .and_utc()
-        };
+        let at =
+            |day| Timezone::UTC.start_of(chrono::NaiveDate::from_ymd_opt(2025, 9, day).unwrap());
         let finalized = |day: u32| Some(at(day).naive_utc() + chrono::Duration::hours(12));
         let late = at(20) + chrono::Duration::hours(12);
         assert_eq!(

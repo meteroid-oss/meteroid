@@ -73,8 +73,9 @@ message EmailSettings {
   optional string reply_to = 4;
   repeated string bcc = 5;
   repeated EmailKindInfo kinds = 6;
-  // IANA zone for the reminder send hour; absent = UTC.
-  optional string timezone = 7;
+  reserved 7;
+  reserved "timezone";
+  // Reminders go out at this hour in each customer's timezone.
   uint32 reminder_send_hour = 8;
   // The entity's resolved customer-facing default locale (e.g. "fr-FR"): what emails fall back to.
   string effective_locale = 9;

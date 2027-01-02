@@ -51,6 +51,7 @@ use super::credit_plan_change::{
 };
 use crate::data::ids::*;
 use crate::helpers::credit::{Grant, assert_ledger_balances, fund_grant, grant_remaining};
+use common_domain::timezone::{UtcDay, UtcDayOf};
 
 /// A grant's movements as "KIND amount reason", in order; the reason only when one was recorded.
 async fn entries(env: &TestEnv, grant: CreditGrantId) -> Vec<String> {
@@ -904,7 +905,7 @@ async fn a_pack_paid_on_time_then_charged_back_and_paid_again_is_not_credited_ba
     let (env, usage) = usage_env().await;
     halyard(&env, CreditExpiry::BillingPeriod).await;
     scale_usage(&env).await;
-    let start_on = Utc::now().date_naive() - Duration::days(40);
+    let start_on = Utc::now().utc_day() - Duration::days(40);
     let sub_id = start(&env, CUST_UBER_ID, SCALE, start_on).await;
     let period_end = env
         .get_subscription(sub_id)
@@ -925,7 +926,7 @@ async fn a_pack_paid_on_time_then_charged_back_and_paid_again_is_not_credited_ba
     pay_on(
         &env,
         &first,
-        (start_on + Duration::days(1)).and_time(NaiveTime::MIN),
+        (start_on + Duration::days(1)).utc_and_time(NaiveTime::MIN),
     )
     .await;
     set_usage(&usage, start_on, period_end, 3_000);
@@ -962,7 +963,7 @@ async fn a_late_pack_drawn_by_its_period_invoice_is_not_credited_back_for_what_i
     env.set_consolidate_and_grace(false, 720).await;
     halyard(&env, CreditExpiry::BillingPeriod).await;
     scale_usage(&env).await;
-    let start_on = Utc::now().date_naive() - Duration::days(40);
+    let start_on = Utc::now().utc_day() - Duration::days(40);
     let sub_id = start(&env, CUST_UBER_ID, SCALE, start_on).await;
     let period_end = env
         .get_subscription(sub_id)
@@ -1283,7 +1284,7 @@ async fn a_cancellation_requested_after_its_day_is_credited_when_requested(
     assert_eq!(notes.len(), 1);
     let issued = notes[0].finalized_at.expect("finalized");
     assert!(
-        issued >= requested.naive_utc() && issued.date() == date(2024, 1, 20),
+        issued >= requested.naive_utc() && issued.utc_day() == date(2024, 1, 20),
         "issued when requested, not on Jan 16: {issued}"
     );
     for line in &notes[0].line_items {
@@ -1615,7 +1616,10 @@ async fn the_sweep_ends_the_credit_a_termination_left_running(#[future] test_env
 }
 
 fn set_database_usage(usage: &MutableMockUsageClient, from: NaiveDate, to: NaiveDate, units: i64) {
-    let (start, end) = (from.and_time(NaiveTime::MIN), to.and_time(NaiveTime::MIN));
+    let (start, end) = (
+        from.utc_and_time(NaiveTime::MIN),
+        to.utc_and_time(NaiveTime::MIN),
+    );
     usage.set_usage(
         MockUsageDataParams {
             metric_id: METRIC_DATABASE_SIZE,
@@ -1751,7 +1755,7 @@ async fn a_subscription_promo_code_needs_its_subscription_named(#[future] test_e
         subscription()
             .customer(customer)
             .plan_version(PLAN_VERSION_STARTER_ID)
-            .start_date(Utc::now().date_naive())
+            .start_date(Utc::now().utc_day())
             .on_start()
             .no_trial()
             .create(env.services())
@@ -1859,7 +1863,7 @@ async fn credit_given_back_keeps_its_scope(#[future] test_env: TestEnv) {
 
     let env = test_env.await;
     let a = subscription()
-        .start_date(Utc::now().date_naive())
+        .start_date(Utc::now().utc_day())
         .on_start()
         .no_trial()
         .create(env.services())
@@ -2494,7 +2498,7 @@ async fn an_immediate_cancellation_on_the_renewal_day_credits_the_whole_period()
     let (env, usage) = usage_env().await;
     halyard(&env, CreditExpiry::BillingPeriod).await;
     scale_usage(&env).await;
-    let today = Utc::now().date_naive();
+    let today = Utc::now().utc_day();
     // A monthly subscription renews on its start's day of the month, which a month ago may not
     // have (Oct 31 after Sep 30, Mar 29–31): start back as far as needed for it to renew today.
     let (cycles, previous) = (1..=12)
@@ -2514,8 +2518,8 @@ async fn an_immediate_cancellation_on_the_renewal_day_credits_the_whole_period()
                 dimensions: std::collections::HashMap::new(),
             }],
             period: UsagePeriod {
-                start: previous.and_time(NaiveTime::MIN),
-                end: today.and_time(NaiveTime::MIN),
+                start: previous.utc_and_time(NaiveTime::MIN),
+                end: today.utc_and_time(NaiveTime::MIN),
             },
         },
     );
@@ -2604,7 +2608,7 @@ async fn undoing_a_cancellation_that_already_ran_is_refused(#[future] test_env: 
     let env = test_env.await;
     let sub_id = subscription()
         .plan_version(PLAN_VERSION_STARTER_ID)
-        .start_date(Utc::now().date_naive())
+        .start_date(Utc::now().utc_day())
         .on_start()
         .no_trial()
         .create(env.services())
@@ -2730,7 +2734,7 @@ async fn a_completed_subscription_ends_its_credit_on_its_end_date() {
 async fn an_aborted_subscription_ends_its_credit_when_aborted(#[future] test_env: TestEnv) {
     let env = test_env.await;
     env.seed_mock_payment_provider(false).await;
-    let later = Utc::now().date_naive() + Duration::days(20);
+    let later = Utc::now().utc_day() + Duration::days(20);
     let sub_id = subscription()
         .plan_version(PLAN_VERSION_STARTER_ID)
         .start_date(later)

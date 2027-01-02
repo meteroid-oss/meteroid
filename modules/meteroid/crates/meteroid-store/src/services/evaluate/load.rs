@@ -1,6 +1,7 @@
 //! A subscription's facts as `evaluate` reads them, from the rows that record them:
 //! nothing is inferred from its state, and a fact still to be decided fails the load.
 
+use common_domain::timezone_history::TimezoneHistory;
 use std::collections::{BTreeMap, HashMap};
 
 use billing_core::charge::Fee;
@@ -251,8 +252,9 @@ pub struct Overlay {
     /// A change restarting the billing cycle, as it writes the reconcile watermarks
     /// ([`restarted`]).
     pub restart: Option<Restart>,
-    /// A cancellation not recorded yet, requested on `rows.on`: the ending a preview lays over.
-    pub ending: Option<Ending>,
+    /// The instant of a cancellation not recorded yet, requested on `rows.on`: the ending a
+    /// preview lays over.
+    pub cancelled_at: Option<chrono::DateTime<chrono::Utc>>,
     /// A plan change: its coupons rescoped to `rows.plan_window`'s plan on `rows.on`, as the
     /// change writes them.
     pub rescopes_coupons: bool,
@@ -275,7 +277,7 @@ impl Overlay {
             billing_day_anchor: None,
             settled_before: None,
             restart: None,
-            ending: None,
+            cancelled_at: None,
             rescopes_coupons: false,
             ending_keeps_advance: false,
             ending_rows: Vec::new(),
@@ -309,10 +311,7 @@ impl Overlay {
             billing_day_anchor: None,
             settled_before: None,
             restart: None,
-            ending: Some(Ending {
-                at,
-                kind: EndingKind::Cancel,
-            }),
+            cancelled_at: Some(at),
             rescopes_coupons: false,
             ending_keeps_advance: false,
             ending_rows: Vec::new(),
@@ -444,14 +443,17 @@ pub(crate) async fn load_facts_on_rows(
 
 /// What the trial's recorded end makes of its end: a manual end holds it until it converts, an
 /// end without a card awaiting payment leaves the start unsettled (R-179, R-167).
-pub(crate) fn after_trial(row: &SubscriptionTrialRow) -> AfterTrial {
+pub(crate) fn after_trial(
+    timezone_history: &TimezoneHistory,
+    row: &SubscriptionTrialRow,
+) -> AfterTrial {
     use meteroid_domain::trials::{TrialEnd, TrialOutcome};
     let outcome = row.outcome.as_deref().and_then(TrialOutcome::parse);
     // Cancelled after its end, it was awaiting a payment: never settled.
     let cancelled_after_its_end = outcome == Some(TrialOutcome::Cancelled)
         && row
             .ended_at
-            .is_some_and(|at| at > row.until_date.and_time(chrono::NaiveTime::MIN));
+            .is_some_and(|at| at.and_utc() > timezone_history.start_of(row.until_date));
     match (TrialEnd::parse(&row.end_action), outcome) {
         (TrialEnd::Manual, outcome) if outcome != Some(TrialOutcome::Converted) => {
             AfterTrial::AwaitsDecision
@@ -487,7 +489,7 @@ async fn load_facts_of(
         from: row.from_date,
         until: row.until_date,
         free: row.free,
-        after: after_trial(&row),
+        after: after_trial(&subscription.timezone_history, &row),
     });
     let settled = db(SubscriptionStartSettledRow::find(conn, subscription_id).await)?;
     let checkout = settled.is_none()
@@ -500,6 +502,7 @@ async fn load_facts_of(
     let ending_rows = db(SubscriptionEndingRow::list_of(conn, tenant_id, subscription_id).await)?;
     let ending_day_invoiced = crate::services::subscriptions::terminate::ending_day_invoiced(
         conn,
+        &subscription.timezone_history,
         tenant_id,
         subscription_id,
         &ending_rows,
@@ -518,10 +521,12 @@ async fn load_facts_of(
     } else {
         Vec::new()
     };
-    let (mut ending, end_date, mut ending_recorded) = endings(ending_rows);
+    let timezone_history = subscription.timezone_history.clone();
+    let (mut ending, end_date, mut ending_recorded) = endings(&timezone_history, ending_rows);
     let mut ending_day_invoiced = ending_day_invoiced;
     // A cancellation previewed: requested now, after any invoice of its day already written.
-    if let Some(cancel) = overlay.and_then(|overlay| overlay.ending) {
+    if let Some(at) = overlay.and_then(|overlay| overlay.cancelled_at) {
+        let cancel = Ending::new(&timezone_history, at, EndingKind::Cancel);
         ending = Some(cancel);
         ending_keeps_advance = overlay.is_some_and(|overlay| overlay.ending_keeps_advance);
         ending_fee_rows = overlay
@@ -563,6 +568,7 @@ async fn load_facts_of(
             metrics: &metrics,
             pinned: row.pinned(draft),
             rate_cards: &rate_cards,
+            timezone_history: subscription.timezone_history.clone(),
         })?;
         let (from, to) = row.window();
         fees.push(FeeFact {
@@ -586,7 +592,7 @@ async fn load_facts_of(
         None,
     )
     .await)?;
-    let mut seats = seat_steps(&rows, &transactions);
+    let mut seats = seat_steps(&timezone_history, &rows, &transactions);
     let pending_seats = transactions
         .iter()
         .filter(|t| t.status == SlotTransactionStatusEnum::Pending)
@@ -609,6 +615,7 @@ async fn load_facts_of(
 
     Ok(LoadedFacts {
         facts: Facts {
+            timezone_history,
             subscription: subscription_id,
             billing_day_anchor: overlay
                 .and_then(|overlay| overlay.billing_day_anchor)
@@ -677,6 +684,7 @@ async fn usage_floors(
 /// An add-on row as the facts read it, before it is written: from its stored fee, so a purchase is
 /// priced the same whether its row is written yet or not.
 pub fn add_on_fact(
+    timezone_history: &TimezoneHistory,
     add_on: &SubscriptionAddOn,
     currency: &str,
     metrics: &[BillableMetric],
@@ -692,6 +700,7 @@ pub fn add_on_fact(
         metrics,
         pinned: BTreeMap::new(),
         rate_cards: &HashMap::new(),
+        timezone_history: timezone_history.clone(),
     })?;
     let (from, to) = row.window();
     Ok(FeeFact {
@@ -748,6 +757,7 @@ pub(crate) async fn facts_of_details(
             metrics: &metrics,
             pinned: BTreeMap::new(),
             rate_cards: &rate_cards,
+            timezone_history: subscription.timezone_history.clone(),
         })?;
         let (from, to) = row.window();
         fees.push(FeeFact {
@@ -777,11 +787,12 @@ pub(crate) async fn facts_of_details(
         .collect();
     Ok(LoadedFacts {
         facts: Facts {
+            timezone_history: subscription.timezone_history.clone(),
             subscription: subscription.id,
             billing_day_anchor: u32::from(subscription.billing_day_anchor),
             start: Start {
                 date: start,
-                settled: Some(super::bill::midnight(start)),
+                settled: Some(subscription.timezone_history.start_of(start)),
                 checkout: false,
                 usage_from: None,
             },
@@ -847,6 +858,7 @@ async fn plan_windows(
 /// The cancellation as the ending, with the day it was requested, the fixed term as the end date:
 /// the core takes the earlier.
 fn endings(
+    timezone_history: &TimezoneHistory,
     rows: Vec<SubscriptionEndingRow>,
 ) -> (Option<Ending>, Option<NaiveDate>, Option<NaiveDate>) {
     let mut ending = None;
@@ -855,13 +867,14 @@ fn endings(
     for row in rows {
         match row.kind.as_str() {
             ENDING_CANCEL => {
-                ending = Some(Ending {
-                    at: row.at.and_utc(),
-                    kind: EndingKind::Cancel,
-                });
-                recorded = Some(row.requested_at.date());
+                ending = Some(Ending::new(
+                    timezone_history,
+                    row.at.and_utc(),
+                    EndingKind::Cancel,
+                ));
+                recorded = Some(timezone_history.day_of(row.requested_at.and_utc()));
             }
-            ENDING_COMPLETE => end_date = Some(row.at.date()),
+            ENDING_COMPLETE => end_date = Some(timezone_history.day_of(row.at.and_utc())),
             _ => {}
         }
     }
@@ -1314,7 +1327,11 @@ async fn metrics_of(
 /// changed them, the day's last counting: one of no seats sets the count (first at its instant),
 /// the others add theirs, as the ledger's reads do. Fees counting one quantity share its count,
 /// whatever their unit (R-137). Pending upgrades are no fact until their payment settles.
-fn seat_steps(rows: &[Row], transactions: &[SlotTransactionRow]) -> Vec<SeatStep> {
+fn seat_steps(
+    timezone_history: &TimezoneHistory,
+    rows: &[Row],
+    transactions: &[SlotTransactionRow],
+) -> Vec<SeatStep> {
     let mut lineages: Vec<(ManagedQuantityId, Fee)> = rows
         .iter()
         .filter_map(|row| match row.fee() {
@@ -1350,7 +1367,7 @@ fn seat_steps(rows: &[Row], transactions: &[SlotTransactionRow]) -> Vec<SeatStep
             .iter()
             .filter(|(quantity, _)| *quantity == transaction.managed_quantity_id)
         {
-            let at = transaction.effective_at.date();
+            let at = timezone_history.day_of(transaction.effective_at.and_utc());
             let earlier = by_day
                 .get(&(lineage.clone(), at))
                 .filter(|_| transaction.delta != 0)

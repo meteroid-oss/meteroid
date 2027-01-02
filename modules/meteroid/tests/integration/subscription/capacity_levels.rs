@@ -17,6 +17,7 @@ use crate::data::plans::{PlanSeed, SeedComp, SeedPrice};
 use crate::harness::{TestEnv, subscription, test_env, test_env_with_usage};
 use common_domain::actor::Actor;
 use common_domain::ids::*;
+use common_domain::timezone::{UtcDay, UtcDayOf};
 use diesel_models::enums::BillingPeriodEnum as DieselBillingPeriodEnum;
 use meteroid_domain::enums::InvoiceType;
 use meteroid_domain::errors::StoreError;
@@ -191,8 +192,8 @@ fn usage_on(entries: &[(NaiveDate, NaiveDate, i64)]) -> Arc<MockUsageClient> {
     for (from, until, value) in entries {
         let params = MockUsageDataParams {
             metric_id: METRIC_BANDWIDTH,
-            period_start: from.and_time(NaiveTime::MIN),
-            period_end: until.and_time(NaiveTime::MIN),
+            period_start: from.utc_and_time(NaiveTime::MIN),
+            period_end: until.utc_and_time(NaiveTime::MIN),
         };
         data.insert(
             params,
@@ -202,8 +203,8 @@ fn usage_on(entries: &[(NaiveDate, NaiveDate, i64)]) -> Arc<MockUsageClient> {
                     dimensions: HashMap::new(),
                 }],
                 period: UsagePeriod {
-                    start: from.and_time(NaiveTime::MIN),
-                    end: until.and_time(NaiveTime::MIN),
+                    start: from.utc_and_time(NaiveTime::MIN),
+                    end: until.utc_and_time(NaiveTime::MIN),
                 },
             },
         );
@@ -362,7 +363,7 @@ async fn a_lower_level_waits_for_the_period_end() {
     let LevelChangeOutcome::Scheduled(event) = outcome else {
         panic!("a lower level waits for the period's end: {outcome:?}");
     };
-    assert_eq!(event.scheduled_time.date(), d(2, 1));
+    assert_eq!(event.scheduled_time.utc_day(), d(2, 1));
     assert_eq!(levels_row(&env, sub_id).await.price_id, Some(PRICE_250K_ID));
 
     let refused = env
@@ -614,7 +615,7 @@ async fn a_level_change_rereads_the_pending_changes_under_the_lock() {
 
     let env = test_env().await;
     seed_volume_plans(&env).await;
-    let today = chrono::Utc::now().date_naive();
+    let today = chrono::Utc::now().utc_day();
     let sub_id = on_level(&env, CUST_UBER_ID, today, 125_000).await;
     let component = levels_row(&env, sub_id).await.id;
 
@@ -661,7 +662,7 @@ async fn a_level_change_rereads_the_pending_changes_under_the_lock() {
 #[tokio::test]
 async fn a_dated_discount_takes_the_overage_down_too() {
     let env = test_env_with_usage(usage_on(&[(d(2, 1), d(3, 1), 225_000)])).await;
-    env.set_now(d(1, 15).and_hms_opt(12, 0, 0).unwrap().and_utc());
+    env.set_now(d(1, 15).utc_and_hms_opt(12, 0, 0).unwrap().and_utc());
     seed_volume_plans(&env).await;
     let sub_id = on_level(&env, CUST_UBER_ID, d(1, 1), 125_000).await;
     let held = levels_row(&env, sub_id).await;

@@ -7,6 +7,7 @@ use common_domain::ids::{
     AddOnId, BaseId, BillableMetricId, CouponId, CreditNoteId, CreditUnitId, CustomerId, FeatureId,
     InvoiceId, OfferId, PlanId, ProductFamilyId, ProductId, RateCardId, SubscriptionId, TenantId,
 };
+use common_domain::timezone_history::TimezoneHistory;
 use diesel_models::query::catalog_codes;
 use error_stack::Report;
 use meteroid_domain::StoreResult;
@@ -34,11 +35,24 @@ pub struct ReferenceIds {
     pub credit_notes: Vec<CreditNoteId>,
 }
 
-/// A customer's keys: its alias and its name.
+/// A customer's keys: its alias and its name, and the zones its days are read in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CustomerKeys {
     pub alias: Option<String>,
     pub name: String,
+    pub timezone_history: TimezoneHistory,
+}
+
+impl TryFrom<catalog_codes::CustomerKeysRow> for CustomerKeys {
+    type Error = Report<StoreError>;
+
+    fn try_from(row: catalog_codes::CustomerKeysRow) -> Result<Self, Self::Error> {
+        Ok(CustomerKeys {
+            timezone_history: row.timezone_history()?,
+            alias: row.alias,
+            name: row.name,
+        })
+    }
 }
 
 /// The human keys of [`ReferenceIds`]: codes, a subscription's external id, a document's number.
@@ -307,8 +321,8 @@ impl CatalogCodesInterface for Store {
                 .await
                 .map_err(Into::<Report<StoreError>>::into)?
                 .into_iter()
-                .map(|(id, alias, name)| (id, CustomerKeys { alias, name }))
-                .collect()
+                .map(|row| Ok((row.id, CustomerKeys::try_from(row)?)))
+                .collect::<StoreResult<_>>()?
         };
         let mut codes = ids.credit_unit_codes.clone();
         codes.sort();

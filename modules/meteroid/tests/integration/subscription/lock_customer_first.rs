@@ -26,6 +26,7 @@ use crate::data::ids::{
 use crate::harness::reminders::{FinalizedInvoice, match_all};
 use crate::harness::{TestEnv, subscription, test_env};
 use crate::helpers::credit::{Grant, fund_grant};
+use common_domain::timezone::UtcDayOf;
 
 const DONE_WITHIN: Duration = Duration::from_secs(60);
 
@@ -406,7 +407,7 @@ async fn a_cancel_from_another_tenant_never_locks_the_customer(#[future] test_en
     let subscription_id = subscription()
         .customer(CUST_UBER_ID)
         .plan_version(PLAN_VERSION_1_LEETCODE_ID)
-        .start_date(Utc::now().date_naive())
+        .start_date(Utc::now().utc_day())
         .on_start()
         .no_trial()
         .create(env.services())

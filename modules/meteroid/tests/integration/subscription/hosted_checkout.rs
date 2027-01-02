@@ -43,6 +43,7 @@ use meteroid_store::repositories::checkout_sessions::CheckoutSessionsInterface;
 use common_domain::ids::{
     BaseId, CheckoutSessionId, ConnectorId, PaymentTransactionId, SubscriptionId,
 };
+use common_domain::timezone::{UtcDay, UtcDayOf};
 
 /// The provider payment id GoCardless creates for the combined BR's
 /// payment_request — shared between the test and the webhook fixtures
@@ -150,7 +151,7 @@ async fn create_selfserve_session_on(
     plan_version_id: common_domain::ids::PlanVersionId,
 ) -> CheckoutSession {
     let start = NaiveDate::from_ymd_opt(2024, 3, 1).unwrap();
-    env.set_now(start.and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(start.utc_and_hms_opt(9, 0, 0).unwrap().and_utc());
     env.store()
         .create_checkout_session(CreateCheckoutSession {
             tenant_id: TENANT_ID,
@@ -728,7 +729,7 @@ async fn test_hosted_checkout_plan_change_from_free_trial(#[future] test_env: Te
 
     // Trial must still be running at fulfillment time: the deferred (webhook)
     // plan-change path recomputes at the CURRENT date, not the stored change_date.
-    let today = chrono::Utc::now().date_naive();
+    let today = chrono::Utc::now().utc_day();
 
     let sub_id = subscription()
         .plan_version(PLAN_VERSION_PAID_FREE_TRIAL_ID) // $49/mo, 14d free trial

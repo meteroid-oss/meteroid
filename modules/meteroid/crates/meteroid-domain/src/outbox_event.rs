@@ -1318,6 +1318,11 @@ pub struct CustomerEvent {
     pub invoicing_emails: Vec<String>,
     pub phone: Option<String>,
     pub currency: Option<String>,
+    /// The zone the customer's billing days started in when the event happened; UTC in an event
+    /// recorded before customers had one.
+    #[serde(default)]
+    #[from(timezone_history, ~.zone_at(common_clock::now()))]
+    pub timezone: common_domain::timezone::Timezone,
     pub billing_address: Option<Address>,
     pub shipping_address: Option<ShippingAddress>,
     pub vat_number: Option<String>,

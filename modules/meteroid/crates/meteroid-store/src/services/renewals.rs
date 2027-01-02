@@ -4,7 +4,7 @@
 //! tenant has retention, which the caller resolves.
 use std::collections::HashMap;
 
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use common_domain::ids::{OrganizationId, SubscriptionId, TenantId};
 use diesel_models::query::renewals as query;
 use diesel_models::renewals::{RenewalCandidateRow, RenewalNoticeRow, RenewalSettingsRow};
@@ -63,16 +63,28 @@ pub async fn list_contract_terms(
     ids: &[SubscriptionId],
     today: NaiveDate,
 ) -> StoreResult<HashMap<SubscriptionId, meteroid_domain::subscription_phases::SubscriptionTerm>> {
-    if ids.is_empty() {
+    let days = ids.iter().map(|id| (*id, today)).collect();
+    list_contract_terms_on(store, tenant_id, &days).await
+}
+
+/// The current term of each subscription of `days` that has one, as of its own day.
+pub async fn list_contract_terms_on(
+    store: &Store,
+    tenant_id: TenantId,
+    days: &HashMap<SubscriptionId, NaiveDate>,
+) -> StoreResult<HashMap<SubscriptionId, meteroid_domain::subscription_phases::SubscriptionTerm>> {
+    if days.is_empty() {
         return Ok(HashMap::new());
     }
+    let ids: Vec<SubscriptionId> = days.keys().copied().collect();
     let mut conn = store.get_conn().await?;
-    let rows = db(SubscriptionTermRow::list_with_anchor(&mut conn, &tenant_id, ids).await)?;
+    let rows = db(SubscriptionTermRow::list_with_anchor(&mut conn, &tenant_id, &ids).await)?;
     Ok(rows
         .into_iter()
-        .map(|(row, anchor)| {
+        .filter_map(|(row, anchor)| {
+            let today = *days.get(&row.subscription_id)?;
             let anchor = u32::try_from(anchor).unwrap_or(1);
-            (row.subscription_id, terms::to_domain(&row, today, anchor))
+            Some((row.subscription_id, terms::to_domain(&row, today, anchor)))
         })
         .collect())
 }
@@ -110,6 +122,7 @@ pub fn next_renewal(row: &RenewalCandidateRow, today: NaiveDate) -> Option<Renew
                 source,
                 opt_out_deadline,
                 term: snapshot,
+                as_of: today,
             }
         };
     let term = term.filter(|term| term.term_end > today);
@@ -240,23 +253,33 @@ pub async fn update_settings(
     .await)?)))
 }
 
-/// The tenant's renewals within `within_days`, soonest first; `period_sources` includes those not
-/// dated by a term (the retention gate).
+/// The customer's day at `now`, which its subscription's renewal is resolved on.
+fn customer_today(row: &RenewalCandidateRow, now: DateTime<Utc>) -> StoreResult<NaiveDate> {
+    Ok(row.timezone_history()?.day_of(now))
+}
+
+/// The tenant's renewals within `within_days` of each customer's day at `now`, soonest first;
+/// `period_sources` includes those not dated by a term (the retention gate).
 pub async fn list_upcoming(
     store: &Store,
     tenant_id: TenantId,
     within_days: u32,
-    today: NaiveDate,
+    now: DateTime<Utc>,
     period_sources: bool,
 ) -> StoreResult<Vec<Renewal>> {
     let mut conn = store.get_conn().await?;
     let rows = db(query::list_renewal_candidates(&mut conn, Some(&[tenant_id]), None).await)?;
-    let mut renewals: Vec<_> = rows
-        .iter()
-        .filter_map(|row| next_renewal(row, today))
-        .filter(|r| period_sources || !r.source.needs_retention())
-        .filter(|r| (r.date - today).num_days() <= i64::from(within_days))
-        .collect();
+    let mut renewals = Vec::new();
+    for row in &rows {
+        let Some(renewal) = next_renewal(row, customer_today(row, now)?) else {
+            continue;
+        };
+        if (period_sources || !renewal.source.needs_retention())
+            && (renewal.date - renewal.as_of).num_days() <= i64::from(within_days)
+        {
+            renewals.push(renewal);
+        }
+    }
     renewals.sort_by_key(|r| (r.date, r.subscription_id));
     Ok(renewals)
 }
@@ -303,13 +326,13 @@ struct Due {
     customer: Option<u32>,
 }
 
-/// Sends the notices due on `today` (R-157, R-161), one active tenant at a time: one failing
-/// doesn't hold up the others. Run by the leader; the claim of each notice, written with its
-/// event or email, still decides which pass sends it.
+/// Sends the notices due at `now` (R-157, R-161), each on its customer's day, one active tenant
+/// at a time: one failing doesn't hold up the others. Run by the leader; the claim of each notice,
+/// written with its event or email, still decides which pass sends it.
 pub async fn sweep(
     store: &Store,
     gate: &dyn RetentionGate,
-    today: NaiveDate,
+    now: DateTime<Utc>,
 ) -> StoreResult<SweepReport> {
     let tenants = {
         let mut conn = store.get_conn().await?;
@@ -317,7 +340,7 @@ pub async fn sweep(
     };
     let mut report = SweepReport::default();
     for tenant_id in tenants {
-        match sweep_tenant(store, gate, today, tenant_id).await {
+        match sweep_tenant(store, gate, now, tenant_id).await {
             Ok(swept) => {
                 report.team += swept.team;
                 report.customer += swept.customer;
@@ -331,7 +354,7 @@ pub async fn sweep(
 async fn sweep_tenant(
     store: &Store,
     gate: &dyn RetentionGate,
-    today: NaiveDate,
+    now: DateTime<Utc>,
     tenant_id: TenantId,
 ) -> StoreResult<SweepReport> {
     let rows = {
@@ -342,6 +365,7 @@ async fn sweep_tenant(
     let mut settings: HashMap<TenantId, RenewalSettings> = HashMap::new();
     let mut report = SweepReport::default();
     for row in &rows {
+        let today = customer_today(row, now)?;
         let Some(renewal) = next_renewal(row, today) else {
             continue;
         };
@@ -493,6 +517,8 @@ mod tests {
             subscription_id: Uuid::nil().into(),
             customer_id: Uuid::nil().into(),
             customer_name: String::new(),
+            timezone: common_domain::timezone::Timezone::UTC,
+            timezone_history: None,
             plan_name: String::new(),
             currency: "EUR".into(),
             mrr_cents: 0,

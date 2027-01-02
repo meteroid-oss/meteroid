@@ -478,12 +478,13 @@ fn moment_patch(value: Option<String>) -> Result<Option<Option<NaiveDateTime>>, 
 mod tests {
     use super::moment_patch;
     use chrono::NaiveDate;
+    use common_domain::timezone::UtcDay;
 
     #[test]
     fn a_moment_with_a_zone_is_stored_as_its_utc_time() {
         let midnight = NaiveDate::from_ymd_opt(2026, 12, 1)
             .unwrap()
-            .and_hms_opt(0, 0, 0)
+            .utc_and_hms_opt(0, 0, 0)
             .unwrap();
         for sent in [
             "2026-12-01T00:00:00Z",

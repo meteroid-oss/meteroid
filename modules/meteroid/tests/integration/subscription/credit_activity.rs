@@ -14,6 +14,7 @@ use crate::helpers::invoices::{draft, finalize};
 use crate::meteroid_it::container::{MeteroidSetup, SeedLevel};
 use chrono::{NaiveDate, NaiveTime, Utc};
 use common_domain::ids::{CreditGrantId, SubscriptionId};
+use common_domain::timezone::{UtcDay, UtcDayOf};
 use meteroid_domain::LineItemKind;
 use meteroid_domain::UsagePeriod;
 use meteroid_domain::credit::{
@@ -374,10 +375,10 @@ async fn credit_activity_and_labelled_ledger_follow_every_movement() -> TestResu
 
 /// 0.10 EUR per unit on the usage-only plan: `units` units are `units * 10` cents.
 fn set_january_usage(usage: &MutableMockUsageClient, units: i64) {
-    let start = january().and_time(NaiveTime::MIN);
+    let start = january().utc_and_time(NaiveTime::MIN);
     let end = NaiveDate::from_ymd_opt(2024, 2, 1)
         .unwrap()
-        .and_time(NaiveTime::MIN);
+        .utc_and_time(NaiveTime::MIN);
     usage.set_usage(
         MockUsageDataParams {
             metric_id: METRIC_BANDWIDTH,
@@ -554,7 +555,7 @@ async fn credit_settled_at_expiry_is_not_invoiced_until_the_invoice_takes_it_ove
 async fn live_subscription(env: &TestEnv) -> SubscriptionId {
     subscription()
         .customer(CUST_UBER_ID)
-        .start_date(Utc::now().date_naive())
+        .start_date(Utc::now().utc_day())
         .on_start()
         .no_trial()
         .create(env.services())

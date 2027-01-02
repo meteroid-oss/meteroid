@@ -1,6 +1,7 @@
 //! The store's fees as `evaluate` prices them, without reading anything.
 //! Prices, units, conversions and pins arrive resolved in [`StoreFee`], metering in the reads.
 
+use common_domain::timezone_history::TimezoneHistory;
 use std::collections::{BTreeMap, HashMap};
 
 use billing_core::charge::{ChargeKind, Denomination, Fee};
@@ -60,6 +61,9 @@ pub struct StoreFee {
     pub rate_card: Option<pricing::CardRates>,
     /// Dimensions its metric is read by for another fee's rate card, summed away here.
     pub folded_dimensions: Vec<String>,
+    /// The customer's calendar: a usage window is rated by the rate card entries of the day it
+    /// starts on there.
+    pub timezone_history: TimezoneHistory,
 }
 
 impl StoreFee {
@@ -179,6 +183,7 @@ pub struct Resolved<'a> {
     pub pinned: BTreeMap<BTreeMap<String, String>, Decimal>,
     /// The rate cards the subscription's usage prices name, by id.
     pub rate_cards: &'a HashMap<common_domain::ids::RateCardId, pricing::CardRates>,
+    pub timezone_history: TimezoneHistory,
 }
 
 /// The fee `row` bills, refused where it cannot be priced whatever the period:
@@ -202,6 +207,7 @@ pub fn fee_of<T: SubscriptionFeeInterface>(
         pinned: resolved.pinned,
         rate_card: None,
         folded_dimensions: Vec::new(),
+        timezone_history: resolved.timezone_history,
     };
     if let SubscriptionFee::Usage { model, .. } = &fee.fee {
         fee.rate_card = match model {
@@ -447,7 +453,7 @@ fn usage_rates(
             let leave = LeaveUnrated::active();
             let model = match &fee.rate_card {
                 Some(card) => pricing::UsageModel::RateCard(pricing::CardRates {
-                    on: window.from.date_naive(),
+                    on: fee.timezone_history.day_of(window.from),
                     ignore_unrated: card.ignore_unrated || leave,
                     ..card.clone()
                 }),
@@ -613,6 +619,7 @@ mod tests {
     use billing_core::reconcile::Term;
     use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
     use common_domain::ids::{BaseId, CreditUnitId, ProductFamilyId, TenantId};
+    use common_domain::timezone::UtcDay;
     use meteroid_domain::UsagePeriod;
     use meteroid_domain::credit_units::FeeCreditUnit;
     use meteroid_domain::enums::BillingMetricAggregateEnum;
@@ -648,6 +655,7 @@ mod tests {
             pinned: BTreeMap::new(),
             rate_card: None,
             folded_dimensions: Vec::new(),
+            timezone_history: TimezoneHistory::UTC.clone(),
         }
     }
 
@@ -675,8 +683,8 @@ mod tests {
 
     fn window() -> UsageWindow {
         UsageWindow {
-            from: d(2026, 1, 1).and_time(NaiveTime::MIN).and_utc(),
-            until: d(2026, 2, 1).and_time(NaiveTime::MIN).and_utc(),
+            from: d(2026, 1, 1).utc_and_time(NaiveTime::MIN).and_utc(),
+            until: d(2026, 2, 1).utc_and_time(NaiveTime::MIN).and_utc(),
         }
     }
 
@@ -1354,6 +1362,7 @@ mod tests {
                 metrics: std::slice::from_ref(&metric),
                 pinned: BTreeMap::new(),
                 rate_cards: &HashMap::new(),
+                timezone_history: TimezoneHistory::UTC.clone(),
             },
         )
         .unwrap();
@@ -1460,6 +1469,7 @@ mod tests {
                     metrics: std::slice::from_ref(&metric),
                     pinned: BTreeMap::new(),
                     rate_cards: &HashMap::new(),
+                    timezone_history: TimezoneHistory::UTC.clone(),
                 },
             )
             .unwrap();
@@ -1473,8 +1483,8 @@ mod tests {
                 UsageData {
                     data: grouped(usage),
                     period: UsagePeriod {
-                        start: d(2026, 1, 1).and_time(NaiveTime::MIN),
-                        end: d(2026, 2, 1).and_time(NaiveTime::MIN),
+                        start: d(2026, 1, 1).utc_and_time(NaiveTime::MIN),
+                        end: d(2026, 2, 1).utc_and_time(NaiveTime::MIN),
                     },
                 },
             );
@@ -1520,6 +1530,7 @@ mod tests {
             metrics: &[],
             pinned: BTreeMap::new(),
             rate_cards: &no_cards,
+            timezone_history: TimezoneHistory::UTC.clone(),
         };
         let fee = fee_of(
             &add_on(SubscriptionFee::Rate { rate: dec!(10) }),

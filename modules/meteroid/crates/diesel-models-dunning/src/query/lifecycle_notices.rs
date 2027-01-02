@@ -104,14 +104,20 @@ pub struct EndingTrialRow {
     pub charge_automatically: bool,
 }
 
+/// No customer's day is more than a day from the UTC one: the bounds on the UTC day let the index
+/// narrow the trials before each customer's day is read.
 const CLAIM_ENDING_TRIALS: &str = "
 WITH due AS (
     SELECT t.tenant_id, s.customer_id, t.subscription_id, t.until_date, t.free, t.trial_offer_id,
            t.end_action, t.without_card, s.charge_automatically
     FROM subscription_trial t
     JOIN subscription s ON s.id = t.subscription_id
+    JOIN customer c ON c.id = s.customer_id
     WHERE s.status = 'TRIAL_ACTIVE' AND t.outcome IS NULL
-      AND t.until_date > $2 AND t.until_date <= $2 + $3
+      AND t.until_date > billing_day('UTC', $1) - 1
+      AND t.until_date <= billing_day('UTC', $1) + 1 + $2
+      AND t.until_date > billing_day(customer_zone_at(c.timezone, c.timezone_history, $1), $1)
+      AND t.until_date <= billing_day(customer_zone_at(c.timezone, c.timezone_history, $1), $1) + $2
 ), claimed AS (
     INSERT INTO subscription_trial_notice (subscription_id, trial_end, tenant_id, noticed_at)
     SELECT subscription_id, until_date, tenant_id, $1 FROM due
@@ -121,17 +127,15 @@ WITH due AS (
 SELECT due.* FROM due
 JOIN claimed ON claimed.subscription_id = due.subscription_id AND claimed.trial_end = due.until_date";
 
-/// Active trials ending within `lead_days` after `today`, claimed for their notice: a trial whose
-/// end moves is claimed again for its new end.
+/// Active trials ending within `lead_days` after the customer's day holding `now`, claimed for
+/// their notice: a trial whose end moves is claimed again for its new end.
 pub async fn claim_ending_trials(
     conn: &mut PgConn,
     now: DateTime<Utc>,
-    today: NaiveDate,
     lead_days: i32,
 ) -> DbResult<Vec<EndingTrialRow>> {
     diesel::sql_query(CLAIM_ENDING_TRIALS)
         .bind::<Timestamptz, _>(now)
-        .bind::<Date, _>(today)
         .bind::<Integer, _>(lead_days)
         .load(conn)
         .await

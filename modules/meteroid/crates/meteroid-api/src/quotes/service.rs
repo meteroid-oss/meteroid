@@ -3,6 +3,7 @@ use crate::entitlements::mapping::entitlement_spec_from_proto;
 use crate::quotes::error::QuoteApiError;
 use common_domain::ids::QuoteDraftId;
 use common_domain::ids::{BaseId, CouponId, CustomerId, PlanVersionId, QuoteId};
+use common_domain::timezone_history::TimezoneHistory;
 use common_grpc::middleware::server::auth::RequestExt;
 use meteroid_app::conversions::FromProtoOpt;
 use meteroid_app::features::{
@@ -38,6 +39,7 @@ use meteroid_grpc_mapping::utils::PaginationExt;
 use meteroid_store::repositories::QuotesInterface;
 use meteroid_store::repositories::bank_accounts::BankAccountsInterface;
 use meteroid_store::repositories::customer_emails::CustomerEmailsInterface;
+use meteroid_store::repositories::customers::{CustomersInterface, CustomersInterfaceAuto};
 use meteroid_store::repositories::portal_tokens::PortalTokensInterface;
 use meteroid_store::repositories::quote_approvals::QuoteApprovalsInterface;
 use meteroid_store::repositories::quote_drafts::QuoteDraftsInterface;
@@ -253,6 +255,7 @@ impl QuotesService for QuoteServiceComponents {
                 mapping::quotes::quote_to_proto(
                     &quote_with_customer.quote,
                     Some(quote_with_customer.customer.name),
+                    &quote_with_customer.customer.timezone_history,
                     false,
                 )
             })
@@ -410,6 +413,7 @@ impl QuotesService for QuoteServiceComponents {
             .copied_quote_contract(
                 tenant_id,
                 &source,
+                copy.quote.customer_id,
                 &copy.quote.currency,
                 copy.quote.billing_start_date,
             )
@@ -837,7 +841,16 @@ impl QuotesService for QuoteServiceComponents {
         )?;
 
         Ok(Response::new(ConvertQuoteToSubscriptionResponse {
-            quote: Some(mapping::quotes::quote_to_proto(&updated_quote, None, false)),
+            quote: Some(mapping::quotes::quote_to_proto(
+                &updated_quote,
+                None,
+                &self
+                    .store
+                    .customer_timezone_history(tenant_id, updated_quote.customer_id)
+                    .await
+                    .map_err(Into::<QuoteApiError>::into)?,
+                false,
+            )),
             subscription: Some(subscription),
         }))
     }
@@ -1169,15 +1182,33 @@ impl QuotesService for QuoteServiceComponents {
     }
 }
 
-/// Accepts RFC 3339 timestamps as well as the plain `yyyy-MM-dd` dates sent by the date pickers.
-fn parse_quote_datetime(s: &str) -> Option<chrono::NaiveDateTime> {
+/// Accepts RFC 3339 timestamps as well as the plain `yyyy-MM-dd` dates sent by the date pickers,
+/// a date starting at the customer's midnight.
+fn parse_quote_datetime(
+    s: &str,
+    timezone_history: &TimezoneHistory,
+) -> Option<chrono::NaiveDateTime> {
     chrono::DateTime::parse_from_rfc3339(s)
         .map(|dt| dt.naive_utc())
         .ok()
         .or_else(|| {
             chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d")
                 .ok()
-                .and_then(|d| d.and_hms_opt(0, 0, 0))
+                .map(|d| timezone_history.start_of(d).naive_utc())
+        })
+}
+
+/// An exact instant (RFC 3339), or a day (`YYYY-MM-DD`) of the customer's calendar the quote
+/// closes as it starts, read in the customer's zones when the quote is written.
+fn parse_quote_expiry(s: &str) -> Option<meteroid_domain::quotes::QuoteExpiry> {
+    use meteroid_domain::quotes::QuoteExpiry;
+    chrono::DateTime::parse_from_rfc3339(s)
+        .map(|at| QuoteExpiry::At(at.naive_utc()))
+        .ok()
+        .or_else(|| {
+            chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d")
+                .ok()
+                .map(QuoteExpiry::Day)
         })
 }
 
@@ -1388,6 +1419,12 @@ impl QuoteServiceComponents {
         let consent_text = quote.consent_text.take().filter(|c| !c.trim().is_empty());
         let customer_actions = quote.customer_actions.take();
         let customer_id = CustomerId::from_proto(&quote.customer_id)?;
+        let timezone_history = self
+            .store
+            .find_customer_by_id(customer_id, tenant_id)
+            .await
+            .map_err(Into::<QuoteApiError>::into)?
+            .timezone_history;
         let plan_version_id = PlanVersionId::from_proto(&quote.plan_version_id)?;
         let asked_option = crate::plans::mapping::plans::option_ref_from_proto(quote.option.take());
 
@@ -1467,8 +1504,11 @@ impl QuoteServiceComponents {
             billing_day_anchor: quote.billing_day_anchor.map(|d| d as i32),
             activation_condition,
             // Quote-specific fields
-            valid_until: quote.valid_until.as_deref().and_then(parse_quote_datetime),
-            expires_at: quote.expires_at.as_deref().and_then(parse_quote_datetime),
+            valid_until: quote
+                .valid_until
+                .as_deref()
+                .and_then(|s| parse_quote_datetime(s, &timezone_history)),
+            expires_at: quote.expires_at.as_deref().and_then(parse_quote_expiry),
             internal_notes: quote.internal_notes,
             cover_image: quote.cover_image.and_then(|s| s.parse().ok()),
             overview: quote.overview,

@@ -4,6 +4,7 @@
 
 use chrono::{Datelike, Duration, NaiveDateTime, Timelike, Weekday};
 use common_domain::ids::{BaseId, CustomerId};
+use common_domain::timezone::Timezone;
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
 
@@ -382,10 +383,8 @@ fn slots(from: NaiveDateTime, to: NaiveDateTime, fine_from: NaiveDateTime) -> Ve
                 .expect("an hour")
                 + Duration::hours(1)
         } else {
-            (cursor.date() + Duration::days(1))
-                .and_hms_opt(0, 0, 0)
-                .expect("midnight")
-                .min(fine_from)
+            let next_day = Timezone::UTC.day_of(cursor.and_utc()) + Duration::days(1);
+            Timezone::UTC.start_of(next_day).naive_utc().min(fine_from)
         };
         let end = boundary.min(to);
         out.push(Slot {
@@ -567,6 +566,7 @@ mod tests {
     use super::*;
     use crate::presets::scenarios::timeline::{Spike, When, cycle, cycle_at};
     use chrono::NaiveDate;
+    use common_domain::timezone::{UtcDay, UtcDayOf};
     use rust_decimal_macros::dec;
     use std::collections::{HashMap, HashSet};
 
@@ -580,7 +580,7 @@ mod tests {
     fn as_of() -> NaiveDateTime {
         NaiveDate::from_ymd_opt(2026, 10, 8)
             .unwrap()
-            .and_hms_opt(19, 13, 0)
+            .utc_and_hms_opt(19, 13, 0)
             .unwrap()
     }
 
@@ -676,14 +676,14 @@ mod tests {
         }
         assert_eq!(
             priced_in(
-                clock.cycle_start(2).and_time(chrono::NaiveTime::MIN),
+                clock.cycle_start(2).utc_and_time(chrono::NaiveTime::MIN),
                 clock.resolve(cycle_at(2, 6, 10, 0))
             ),
             dec!(200)
         );
         assert_eq!(
             priced_in(
-                clock.cycle_start(0).and_time(chrono::NaiveTime::MIN),
+                clock.cycle_start(0).utc_and_time(chrono::NaiveTime::MIN),
                 clock.resolve(cycle_at(0, 7, 10, 0))
             ),
             dec!(310)
@@ -708,7 +708,7 @@ mod tests {
         for e in usage.events.iter().filter(|e| e.timestamp < fine_from) {
             *per_day
                 .entry((
-                    e.timestamp.date(),
+                    e.timestamp.utc_day(),
                     e.properties[1].1.clone(),
                     e.properties[2].1.clone(),
                 ))

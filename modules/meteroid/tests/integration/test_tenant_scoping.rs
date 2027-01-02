@@ -291,6 +291,7 @@ async fn test_subscription_rejects_plan_version_of_other_tenant(#[future] test_e
         .insert_customer(
             Actor::System,
             CustomerNew {
+                timezone: None,
                 name: "Other customer".to_string(),
                 customer_type: CustomerType::Company,
                 first_name: None,
@@ -499,6 +500,7 @@ async fn test_customer_rejects_invoicing_entity_of_other_tenant(#[future] test_e
                 customer_type: None,
                 first_name: None,
                 last_name: None,
+                scheduled_timezone_change: None,
             },
         )
         .await;

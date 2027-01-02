@@ -1,5 +1,6 @@
 import { expires, formatWalletAmount, rollsOver } from '@/features/credit/format'
-import { formatDate } from '@/features/credit/labels'
+import { customerDay } from '@/lib/utils/customerDay'
+import { formatDateOnly } from '@/lib/utils/date'
 import { CreditGrantKind } from '@/rpc/api/wallets/v1/models_pb'
 
 import type { WalletDenomination } from '@/features/credit/format'
@@ -33,10 +34,10 @@ export const creditGroupRows = (
     const lapse = !group.nextLapseAt
       ? undefined
       : group.kind === CreditGrantKind.INCLUDED
-        ? `Resets ${formatDate(group.nextLapseAt)}`
+        ? `Resets ${formatDateOnly(customerDay(group.nextLapseAt))}`
         : group.nextLapseAmount > 0n && group.nextLapseAmount < group.available
-          ? `${amount(group.nextLapseAmount)} ${expires(group.nextLapseAmount, denomination.creditUnit)} ${formatDate(group.nextLapseAt)}`
-          : `Expires ${formatDate(group.nextLapseAt)}`
+          ? `${amount(group.nextLapseAmount)} ${expires(group.nextLapseAmount, denomination.creditUnit)} ${formatDateOnly(customerDay(group.nextLapseAt))}`
+          : `Expires ${formatDateOnly(customerDay(group.nextLapseAt))}`
     const rollover = group.rollover
       ? group.rollover.maxAmount !== undefined
         ? `Up to ${amount(group.rollover.maxAmount)} ${rollsOver(group.rollover.maxAmount, denomination.creditUnit)} for ${group.rollover.term}`

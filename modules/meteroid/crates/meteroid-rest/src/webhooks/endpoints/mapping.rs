@@ -1,5 +1,6 @@
 use meteroid_domain::enums as domain_enums;
 use meteroid_domain::webhooks_out as domain;
+use meteroid_rest_common::datetime::ApiDateTime;
 
 use super::model::*;
 
@@ -72,11 +73,11 @@ pub fn endpoint_to_rest(endpoint: domain::WebhookEndpoint) -> WebhookEndpoint {
             .collect(),
         needs_setup,
         rate_limit_per_sec: endpoint.rate_limit_per_sec,
-        paused_until: endpoint.paused_until.map(Into::into),
-        created_at: endpoint.created_at.into(),
-        updated_at: endpoint.updated_at.map(Into::into),
-        last_success_at: endpoint.last_success_at.map(Into::into),
-        last_failure_at: endpoint.last_failure_at.map(Into::into),
+        paused_until: endpoint.paused_until.map(ApiDateTime::utc),
+        created_at: ApiDateTime::utc(endpoint.created_at),
+        updated_at: endpoint.updated_at.map(ApiDateTime::utc),
+        last_success_at: endpoint.last_success_at.map(ApiDateTime::utc),
+        last_failure_at: endpoint.last_failure_at.map(ApiDateTime::utc),
     }
 }
 
@@ -88,11 +89,11 @@ pub fn delivery_to_rest(delivery: domain::WebhookDelivery, event_type: String) -
         event_type,
         status: delivery_status_to_rest(delivery.status),
         attempt_count: delivery.attempt_count,
-        next_attempt_at: delivery.next_attempt_at.map(Into::into),
+        next_attempt_at: delivery.next_attempt_at.map(ApiDateTime::utc),
         last_response_status: delivery.last_response_status.map(i32::from),
         last_error: delivery.last_error,
         manual: delivery.manual,
-        created_at: delivery.created_at.into(),
-        completed_at: delivery.completed_at.map(Into::into),
+        created_at: ApiDateTime::utc(delivery.created_at),
+        completed_at: delivery.completed_at.map(ApiDateTime::utc),
     }
 }

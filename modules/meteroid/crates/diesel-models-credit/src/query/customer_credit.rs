@@ -705,13 +705,18 @@ impl CustomerCreditGrantRow {
             "SELECT DISTINCT g.tenant_id, g.subscription_id
              FROM customer_credit_grant g
              JOIN subscription s ON s.id = g.subscription_id AND s.tenant_id = g.tenant_id
+             JOIN customer c ON c.id = s.customer_id
              WHERE g.ends_at IS NULL
                AND s.status IN ('CANCELLED', 'COMPLETED', 'ABORTED')
+               -- Not expired by the end: now, the termination, else the period start's
+               -- midnight on the customer's timezone_history, which only its day is compared to here.
                AND (g.expires_at IS NULL
-                    OR g.expires_at >= LEAST(
-                        COALESCE(s.terminated_at, s.current_period_start::timestamp)
-                            AT TIME ZONE 'UTC',
-                        $4))
+                    OR g.expires_at >= $4
+                    OR (s.terminated_at IS NOT NULL
+                        AND g.expires_at >= s.terminated_at AT TIME ZONE 'UTC')
+                    OR (s.terminated_at IS NULL
+                        AND billing_day(customer_zone_at(c.timezone, c.timezone_history, g.expires_at), g.expires_at)
+                            >= s.current_period_start))
                AND ($2::uuid IS NULL OR (g.tenant_id, g.subscription_id) > ($2, $3))
                AND ($5::uuid IS NULL OR s.customer_id = $5)
              ORDER BY g.tenant_id, g.subscription_id
@@ -2189,5 +2194,73 @@ impl CreditUnrecoveredRow {
             .map(|_| ())
             .attach("Error while recording a reported credit loss")
             .into_db_result()
+    }
+}
+
+/// A grant's instants: when it takes effect, expires, ends and starts paying usage.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GrantTimes {
+    pub effective_at: DateTime<Utc>,
+    pub expires_at: Option<DateTime<Utc>>,
+    pub ends_at: Option<DateTime<Utc>>,
+    pub pays_usage_from: Option<DateTime<Utc>>,
+}
+
+impl GrantTimes {
+    pub fn of(grant: &CustomerCreditGrantRow) -> Self {
+        Self {
+            effective_at: grant.effective_at,
+            expires_at: grant.expires_at,
+            ends_at: grant.ends_at,
+            pays_usage_from: grant.pays_usage_from,
+        }
+    }
+}
+
+/// A customer's stored instants, read and moved when its zones change (ADR-0029).
+impl CustomerCreditGrantRow {
+    /// The customer's grants with one of their instants at or after `from`.
+    pub async fn with_times_of_customer_from(
+        conn: &mut PgConn,
+        customer_id: CustomerId,
+        from: DateTime<Utc>,
+    ) -> DbResult<Vec<Self>> {
+        use crate::schema::customer_credit_grant::dsl as g;
+
+        g::customer_credit_grant
+            .filter(g::customer_id.eq(customer_id))
+            .filter(
+                g::effective_at
+                    .ge(from)
+                    .or(g::expires_at.ge(from))
+                    .or(g::ends_at.ge(from))
+                    .or(g::pays_usage_from.ge(from)),
+            )
+            .select(Self::as_select())
+            .load(conn)
+            .await
+            .attach("Error while reading a customer's grant times")
+            .into_db_result()
+    }
+
+    pub async fn move_times(
+        conn: &mut PgConn,
+        id: CreditGrantId,
+        times: GrantTimes,
+    ) -> DbResult<()> {
+        use crate::schema::customer_credit_grant::dsl as g;
+
+        diesel::update(g::customer_credit_grant.filter(g::id.eq(id)))
+            .set((
+                g::effective_at.eq(times.effective_at),
+                g::expires_at.eq(times.expires_at),
+                g::ends_at.eq(times.ends_at),
+                g::pays_usage_from.eq(times.pays_usage_from),
+            ))
+            .execute(conn)
+            .await
+            .attach("Error while moving a grant's times")
+            .into_db_result()
+            .map(drop)
     }
 }

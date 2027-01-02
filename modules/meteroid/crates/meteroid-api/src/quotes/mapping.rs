@@ -149,6 +149,7 @@ pub mod quotes {
     pub fn quote_to_proto(
         quote: &domain::quotes::Quote,
         customer_name: Option<String>,
+        timezone_history: &common_domain::timezone_history::TimezoneHistory,
         for_portal: bool,
     ) -> Quote {
         let proto = Quote {
@@ -182,7 +183,9 @@ pub mod quotes {
                 as i32,
             // Quote-specific fields
             valid_until: quote.valid_until.as_proto(),
-            expires_at: quote.expires_at.as_proto(),
+            expires_at: quote.expires_at.map(|at| {
+                meteroid_app::conversions::customer_timestamp(at.and_utc(), timezone_history)
+            }),
             accepted_at: quote.accepted_at.as_proto(),
             declined_at: quote.declined_at.as_proto(),
             internal_notes: quote.internal_notes.clone(),
@@ -500,8 +503,12 @@ pub mod quotes {
         let customer_server: ServerCustomerWrapper =
             detailed_quote.customer.clone().try_into().unwrap();
 
-        let mut quote_proto =
-            quote_to_proto(quote, Some(detailed_quote.customer.name.clone()), false);
+        let mut quote_proto = quote_to_proto(
+            quote,
+            Some(detailed_quote.customer.name.clone()),
+            &detailed_quote.customer.timezone_history,
+            false,
+        );
         quote_proto.trial_plan_name = detailed_quote.trial_plan_name.clone();
         if let Some(failure) = &detailed_quote.conversion_failure {
             quote_proto.conversion_error = Some(failure.error.clone());

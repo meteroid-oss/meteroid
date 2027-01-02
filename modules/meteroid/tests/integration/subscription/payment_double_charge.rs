@@ -15,6 +15,7 @@ use common_domain::ids::CheckoutSessionId;
 use crate::data::ids::*;
 use crate::harness::{InvoicesAssertExt, TestEnv, subscription, test_env};
 
+use common_domain::timezone::UtcDay;
 use meteroid_domain::CreateCheckoutSession;
 use meteroid_domain::PaymentStatusEnum;
 use meteroid_domain::checkout_sessions::{CheckoutCompletionResult, CheckoutType};
@@ -424,7 +425,7 @@ fn session_start() -> NaiveDate {
 
 /// The day the self-serve sessions start, when they are opened.
 fn on_session_start(env: &TestEnv) {
-    env.set_now(session_start().and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(session_start().utc_and_hms_opt(9, 0, 0).unwrap().and_utc());
 }
 
 fn self_serve_session(tenant_customer: common_domain::ids::CustomerId) -> CreateCheckoutSession {
@@ -1118,7 +1119,7 @@ async fn seat_purchase(
             Some(
                 NaiveDate::from_ymd_opt(2024, 1, 16)
                     .unwrap()
-                    .and_hms_opt(12, 0, 0)
+                    .utc_and_hms_opt(12, 0, 0)
                     .unwrap(),
             ),
         )

@@ -23,6 +23,7 @@ use crate::data::ids::{
 };
 use crate::helpers::credit_recompute::{fixture, metric_component};
 use crate::meteroid_it::container::MeteroidSetup;
+use common_domain::timezone::UtcDayOf;
 use meteroid_domain::UsagePricingModel;
 
 /// The customer on usage at €1.00 a unit only (the plan's fee removed).
@@ -96,7 +97,7 @@ async fn subscribe(
 #[tokio::test]
 async fn an_unfiltered_sibling_sharing_a_metric_is_flagged_at_create() {
     let f = fixture().await;
-    let today = Utc::now().date_naive();
+    let today = Utc::now().utc_day();
     let sibling = subscribe(&f.setup, today - Days::new(3), None).await;
 
     let unfiltered = usage_request(today, None);
@@ -149,7 +150,7 @@ async fn an_unfiltered_sibling_sharing_a_metric_is_flagged_at_create() {
 #[tokio::test]
 async fn a_sibling_cancelled_earlier_today_is_flagged_only_under_a_backdated_start() {
     let f = fixture().await;
-    let today = common_clock::now().date_naive();
+    let today = common_clock::now().utc_day();
     let sibling = subscribe(&f.setup, today - Days::new(3), None).await;
     f.setup
         .services
@@ -189,7 +190,7 @@ async fn a_sibling_cancelled_earlier_today_is_flagged_only_under_a_backdated_sta
 #[tokio::test]
 async fn the_preview_at_a_free_trials_end_bills_no_trial_usage() {
     let f = fixture().await;
-    let sub_id = subscribe(&f.setup, Utc::now().date_naive() - Days::new(3), Some(14)).await;
+    let sub_id = subscribe(&f.setup, Utc::now().utc_day() - Days::new(3), Some(14)).await;
     let details = f
         .setup
         .store
@@ -230,7 +231,7 @@ async fn a_plan_change_at_a_free_trials_end_previews_no_trial_usage() {
     let sub_id = crate::harness::subscription()
         .customer(CUST_UBER_ID)
         .plan_version(PLAN_VERSION_USAGE_ALPHA_ID)
-        .start_date(Utc::now().date_naive() - Days::new(3))
+        .start_date(Utc::now().utc_day() - Days::new(3))
         .on_start()
         .trial_days(14)
         .create(&f.setup.services)
@@ -306,7 +307,7 @@ async fn final_invoice_dates(grace_period_hours: i32, issued_days_later: u64) {
         )
         .await
         .expect("grace period");
-    let sub_id = subscribe(&f.setup, Utc::now().date_naive() - Days::new(3), None).await;
+    let sub_id = subscribe(&f.setup, Utc::now().utc_day() - Days::new(3), None).await;
     let before = f
         .setup
         .store

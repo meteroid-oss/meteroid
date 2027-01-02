@@ -100,6 +100,29 @@ END $$"#;
 // Nullable columns of entitlements v2 the conversion selects, added bare: that migration converts data
 // written in the final schema, so it cannot run before the conversion; it adds them `IF NOT EXISTS`.
 const COLUMNS_THE_CONVERSION_READS: &str = "
+    ALTER TABLE customer ADD COLUMN IF NOT EXISTS timezone TEXT NOT NULL DEFAULT 'UTC';
+    ALTER TABLE customer ADD COLUMN IF NOT EXISTS timezone_history JSONB NULL;
+    CREATE OR REPLACE FUNCTION billing_day(tz TEXT, at TIMESTAMPTZ) RETURNS DATE
+        LANGUAGE sql STABLE STRICT PARALLEL SAFE
+    AS $$ SELECT (at AT TIME ZONE tz)::date $$;
+    CREATE OR REPLACE FUNCTION customer_zone_in_history(timezone TEXT, history JSONB, at TIMESTAMPTZ)
+        RETURNS TEXT
+        LANGUAGE sql STABLE PARALLEL SAFE
+    AS $$
+        SELECT coalesce(
+            (SELECT e ->> 'timezone' FROM jsonb_array_elements(history) e
+             WHERE (e ->> 'valid_until')::timestamptz > at
+             ORDER BY (e ->> 'valid_until')::timestamptz
+             LIMIT 1),
+            timezone)
+    $$;
+    CREATE OR REPLACE FUNCTION customer_zone_at(timezone TEXT, history JSONB, at TIMESTAMPTZ)
+        RETURNS TEXT
+        LANGUAGE sql STABLE PARALLEL SAFE
+    AS $$
+        SELECT CASE WHEN history IS NULL THEN timezone
+                    ELSE customer_zone_in_history(timezone, history, at) END
+    $$;
     ALTER TABLE subscription ADD COLUMN IF NOT EXISTS resource_id UUID;
     ALTER TABLE subscription ADD COLUMN IF NOT EXISTS sold_via TEXT;
     ALTER TABLE subscription ADD COLUMN IF NOT EXISTS currency_provisional BOOLEAN NOT NULL

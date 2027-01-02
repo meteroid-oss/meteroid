@@ -58,6 +58,7 @@ use super::reference::{
 };
 use crate::model::harness::{Diff, race, timed};
 use crate::scenarios::kit::{Halyard, Tax};
+use common_domain::timezone::UtcDayOf;
 
 const PROPERTY: &str = "units";
 const MINIMUM_LINE: &str = "Minimum commitment";
@@ -187,7 +188,7 @@ impl Engine {
         let tenant = self.h.tenant;
         // The companion ends with the subscription, the same way.
         let ending = match action {
-            Action::CancelNow { at } => Some(CancellationEffectiveAt::Date(at.date_naive())),
+            Action::CancelNow { at } => Some(CancellationEffectiveAt::Date(at.utc_day())),
             Action::CancelImmediately { .. } => Some(CancellationEffectiveAt::Immediate),
             Action::CancelBackdated { day, .. } => Some(CancellationEffectiveAt::Date(*day)),
             Action::CancelAtEnd { end, .. } => Some(CancellationEffectiveAt::Date(*end)),
@@ -227,7 +228,7 @@ impl Engine {
                 months,
                 rate,
             } => {
-                let day = at.date_naive();
+                let day = at.utc_day();
                 let moved = *months != model.months();
                 let fixed = Pricing::ExtraRecurring {
                     unit_price: cents(*price),
@@ -269,7 +270,7 @@ impl Engine {
                     model: None,
                 };
                 let edited = vec![
-                    self.edit(&fee_line(*plan), at.date_naive(), fixed, *months)
+                    self.edit(&fee_line(*plan), at.utc_day(), fixed, *months)
                         .await?,
                 ];
                 self.h
@@ -292,7 +293,7 @@ impl Engine {
                     .map_err(err)?;
             }
             Action::ChangeNow { at, to } => {
-                let day = at.date_naive();
+                let day = at.utc_day();
                 let preview = self
                     .h
                     .services()
@@ -394,7 +395,7 @@ impl Engine {
                     },
                     add_on_changes: AddOnChanges::default(),
                 };
-                self.amend_now(amendment, at.date_naive()).await?;
+                self.amend_now(amendment, at.utc_day()).await?;
             }
             Action::CancelNow { at } => {
                 self.h
@@ -404,7 +405,7 @@ impl Engine {
                         self.sub(),
                         tenant,
                         None,
-                        CancellationEffectiveAt::Date(at.date_naive()),
+                        CancellationEffectiveAt::Date(at.utc_day()),
                     )
                     .await
                     .map_err(err)?;
@@ -464,10 +465,10 @@ impl Engine {
                     edited: vec![],
                     removed: vec![],
                 };
-                self.amend_add_on(add_on_changes, at.date_naive()).await?;
+                self.amend_add_on(add_on_changes, at.utc_day()).await?;
             }
             Action::AddOnQuantity { at, quantity } => {
-                let day = at.date_naive();
+                let day = at.utc_day();
                 let live = self.live_add_on(day).await?;
                 let add_on_changes = AddOnChanges {
                     added: vec![],
@@ -481,7 +482,7 @@ impl Engine {
                 self.amend_add_on(add_on_changes, day).await?;
             }
             Action::DetachAddOn { at } => {
-                let day = at.date_naive();
+                let day = at.utc_day();
                 let live = self.live_add_on(day).await?;
                 let add_on_changes = AddOnChanges {
                     added: vec![],

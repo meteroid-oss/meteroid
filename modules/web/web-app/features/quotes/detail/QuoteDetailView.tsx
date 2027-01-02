@@ -20,12 +20,13 @@ import { useBasePath } from '@/hooks/useBasePath'
 import { entitlementCodes, useGate } from '@/hooks/useEntitlement'
 import { useScrollFade } from '@/hooks/useScrollFade'
 import { useQuery } from '@/lib/connectrpc'
+import { customerDay } from '@/lib/utils/customerDay'
 import { MinimumCommitment } from '@/rpc/api/plans/v1/models_pb'
 import { getPlanWithVersionByVersionId } from '@/rpc/api/plans/v1/plans-PlansService_connectquery'
 import { DetailedQuote, QuoteStatus } from '@/rpc/api/quotes/v1/models_pb'
 import { getQuoteApproval } from '@/rpc/api/quotes/v1/quotes-QuotesService_connectquery'
 import { me } from '@/rpc/api/users/v1/users-UsersService_connectquery'
-import { parseAndFormatDate } from '@/utils/date'
+import { formatDateOnly, parseAndFormatDate } from '@/utils/date'
 
 const useNoLineComments: QuoteLineComments['useLineComments'] = () => ({
   countByLine: {},
@@ -157,7 +158,7 @@ export const QuoteDetailView = ({ quote, onChanged }: Props) => {
             <Band
               variant="warning"
               title="Expired"
-              meta={q.expiresAt ? `on ${parseAndFormatDate(q.expiresAt)}` : undefined}
+              meta={q.expiresAt ? `on ${formatDateOnly(customerDay(q.expiresAt))}` : undefined}
               actions={
                 <Button
                   size="sm"

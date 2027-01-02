@@ -24,6 +24,7 @@ import {
 } from '@/features/subscriptions/utils/fees'
 import { useBasePath } from '@/hooks/useBasePath'
 import { env } from '@/lib/env'
+import { customerDay } from '@/lib/utils/customerDay'
 import { CustomPropertyEntityType } from '@/rpc/api/customproperties/v1/models_pb'
 import { MinimumCommitment } from '@/rpc/api/plans/v1/models_pb'
 import {
@@ -33,7 +34,7 @@ import {
   QuoteTrialEndAction,
 } from '@/rpc/api/quotes/v1/models_pb'
 import { ActivationCondition, PaymentMethodsConfig } from '@/rpc/api/subscriptions/v1/models_pb'
-import { parseAndFormatDate } from '@/utils/date'
+import { formatDateOnly, parseAndFormatDate } from '@/utils/date'
 
 const Section = ({ title, children }: { title: string; children: ReactNode }) => (
   // The contained frame, as the app's other cards: a 0.5px edge on the contained fill.
@@ -147,7 +148,10 @@ export const QuoteSettingsTab = ({ quote, minimumCommitment, planName }: Props) 
         <dl className="flex flex-col gap-2">
           <Detail label="Quote number" value={q.quoteNumber} />
           <Detail label="Created" value={parseAndFormatDate(q.createdAt)} />
-          <Detail label="Expires" value={q.expiresAt ? parseAndFormatDate(q.expiresAt) : '—'} />
+          <Detail
+            label="Expires"
+            value={q.expiresAt ? formatDateOnly(customerDay(q.expiresAt)) : '—'}
+          />
           <Detail label="Currency" value={q.currency} />
           <Detail
             label="Base plan"

@@ -3,6 +3,8 @@ use std::sync::Arc;
 
 use chrono::{NaiveDate, NaiveDateTime};
 use common_domain::ids::{BaseId, BillableMetricId, CustomerId};
+use common_domain::timezone::Timezone;
+use common_domain::timezone_history::TimezoneHistory;
 use common_grpc::middleware::server::auth::RequestExt;
 use error_stack::Report;
 use futures::StreamExt;
@@ -21,6 +23,7 @@ use meteroid_store::clients::usage::{
 };
 use meteroid_store::repositories::CustomersInterface;
 use meteroid_store::repositories::billable_metrics::BillableMetricInterface;
+use meteroid_store::repositories::customers::CustomersInterfaceAuto;
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
 use tonic::{Request, Response, Status};
@@ -53,7 +56,7 @@ fn not_yet_discoverable(context: &str, error: &Report<StoreError>) -> Result<(),
 
 /// Parse a yyyy-mm-dd date into UTC-midnight epoch seconds for a ClickHouse bound.
 fn date_to_epoch(value: &str, field: &str) -> Result<i64, Status> {
-    parse_date(value, field).map(|d| d.and_time(chrono::NaiveTime::MIN).and_utc().timestamp())
+    parse_date(value, field).map(|d| Timezone::UTC.start_of(d).timestamp())
 }
 
 fn parse_date(value: &str, field: &str) -> Result<NaiveDate, Status> {
@@ -78,9 +81,11 @@ fn decimal_to_f64(value: Decimal) -> f64 {
 }
 
 /// `customer_names` is set under a customer breakdown, whose points are labelled by customer.
+/// `calendar` dates the point's window: the customer's for one customer's usage, else UTC.
 fn point_to_grpc(
     point: MetricUsagePoint,
     customer_names: Option<&HashMap<CustomerId, String>>,
+    calendar: &TimezoneHistory,
 ) -> grpc::MetricUsagePoint {
     let mut dimensions = point.dimensions;
     if let Some(names) = customer_names {
@@ -91,8 +96,8 @@ fn point_to_grpc(
         dimensions.insert(CUSTOMER_DIMENSION.to_string(), label);
     }
     grpc::MetricUsagePoint {
-        window_start: point.window_start.date().to_string(),
-        window_end: point.window_end.date().to_string(),
+        window_start: calendar.day_of(point.window_start.and_utc()).to_string(),
+        window_end: calendar.day_of(point.window_end.and_utc()).to_string(),
         value: decimal_to_f64(point.value),
         dimensions,
         customer_id: point
@@ -404,6 +409,7 @@ impl EventInsightsService for EventInsightsServiceComponents {
                     grain,
                     top_n,
                     period,
+                    calendar: None,
                 },
             )
             .await
@@ -432,7 +438,7 @@ impl EventInsightsService for EventInsightsServiceComponents {
         Ok(Response::new(grpc::QueryMetricUsageResponse {
             points: points
                 .into_iter()
-                .map(|p| point_to_grpc(p, names.as_ref()))
+                .map(|p| point_to_grpc(p, names.as_ref(), &TimezoneHistory::UTC))
                 .collect(),
         }))
     }
@@ -445,9 +451,15 @@ impl EventInsightsService for EventInsightsServiceComponents {
         let tenant_id = request.tenant()?;
         let req = request.into_inner();
         let customer_id = CustomerId::from_proto(&req.customer_id)?;
+        let timezone_history = self
+            .store
+            .find_customer_by_id(customer_id, tenant_id)
+            .await
+            .map_err(|e| store_status("Failed to load the customer", &e))?
+            .timezone_history;
 
         let to = match req.to.as_str() {
-            "" => common_clock::now().naive_utc().date(),
+            "" => timezone_history.day_of(common_clock::now()),
             s => parse_date(s, "to")?,
         };
         let from = match req.from.as_str() {
@@ -456,8 +468,10 @@ impl EventInsightsService for EventInsightsServiceComponents {
         };
         // Both dates are inclusive; metering ranges are half-open.
         let period = usage_period(
-            from.and_time(chrono::NaiveTime::MIN),
-            (to + chrono::Duration::days(1)).and_time(chrono::NaiveTime::MIN),
+            timezone_history.start_of(from).naive_utc(),
+            timezone_history
+                .start_of(to + chrono::Duration::days(1))
+                .naive_utc(),
         )?;
 
         let mut billable = self
@@ -475,6 +489,7 @@ impl EventInsightsService for EventInsightsServiceComponents {
         let usage_client = &self.usage_client;
         let customer_ids = std::slice::from_ref(&customer_id);
         let period = &period;
+        let timezone_history = &timezone_history;
 
         // A metric whose daily read fails is left out rather than failing the page.
         let metrics: Vec<grpc::CustomerUsageMetric> =
@@ -488,6 +503,7 @@ impl EventInsightsService for EventInsightsServiceComponents {
                         grain,
                         top_n: None,
                         period: period.clone(),
+                        calendar: Some(timezone_history),
                     };
                     let daily = match usage_client
                         .query_metric_usage(&tenant_id, query(Some(TenantUsageGrain::Day)))
@@ -518,7 +534,10 @@ impl EventInsightsService for EventInsightsServiceComponents {
                         code: m.code,
                         aggregation: aggregation_label(m.aggregation_type).to_string(),
                         total: decimal_to_f64(total),
-                        trend: daily.into_iter().map(|p| point_to_grpc(p, None)).collect(),
+                        trend: daily
+                            .into_iter()
+                            .map(|p| point_to_grpc(p, None, timezone_history))
+                            .collect(),
                     })
                 })
                 .buffer_unordered(CUSTOMER_USAGE_CONCURRENCY)
@@ -536,13 +555,17 @@ impl EventInsightsService for EventInsightsServiceComponents {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use common_domain::timezone::UtcDay;
     use rust_decimal_macros::dec;
 
     fn day(day: u32, value: Decimal) -> MetricUsagePoint {
         let start = NaiveDate::from_ymd_opt(2026, 1, day).unwrap();
         MetricUsagePoint {
-            window_start: start.and_time(chrono::NaiveTime::MIN),
-            window_end: start.succ_opt().unwrap().and_time(chrono::NaiveTime::MIN),
+            window_start: start.utc_and_time(chrono::NaiveTime::MIN),
+            window_end: start
+                .succ_opt()
+                .unwrap()
+                .utc_and_time(chrono::NaiveTime::MIN),
             value,
             dimensions: HashMap::new(),
             customer_id: None,
@@ -607,7 +630,7 @@ mod tests {
         let at = |d: u32| {
             NaiveDate::from_ymd_opt(2026, 1, d)
                 .unwrap()
-                .and_time(chrono::NaiveTime::MIN)
+                .utc_and_time(chrono::NaiveTime::MIN)
         };
         assert!(usage_period(at(2), at(1)).is_err());
         assert!(usage_period(at(1), at(1)).is_err());
@@ -619,7 +642,7 @@ mod tests {
     fn the_other_customer_point_is_labelled() {
         let mut point = day(1, dec!(3));
         point.other = true;
-        let out = point_to_grpc(point, Some(&HashMap::new()));
+        let out = point_to_grpc(point, Some(&HashMap::new()), &TimezoneHistory::UTC);
         assert_eq!(
             out.dimensions.get(CUSTOMER_DIMENSION).map(String::as_str),
             Some(OTHER_LABEL)
@@ -629,14 +652,18 @@ mod tests {
         let id = CustomerId::from(uuid::Uuid::from_u128(7));
         let mut point = day(1, dec!(3));
         point.customer_id = Some(id);
-        let out = point_to_grpc(point, Some(&HashMap::from([(id, "Acme".to_string())])));
+        let out = point_to_grpc(
+            point,
+            Some(&HashMap::from([(id, "Acme".to_string())])),
+            &TimezoneHistory::UTC,
+        );
         assert_eq!(
             out.dimensions.get(CUSTOMER_DIMENSION).map(String::as_str),
             Some("Acme")
         );
         assert_eq!(out.customer_id, id.as_proto());
 
-        let out = point_to_grpc(day(1, dec!(3)), None);
+        let out = point_to_grpc(day(1, dec!(3)), None, &TimezoneHistory::UTC);
         assert!(out.dimensions.is_empty());
     }
 }

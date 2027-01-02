@@ -91,13 +91,14 @@ impl Services {
     ) -> StoreResult<()> {
         let mut conn = self.store.get_conn().await?;
         // Tenant check.
-        let row = SubscriptionRow::get_subscription_by_id(&mut conn, &tenant_id, subscription_id)
-            .await
-            .map_err(Into::<Report<StoreError>>::into)?
-            .subscription;
+        let displayed =
+            SubscriptionRow::get_subscription_by_id(&mut conn, &tenant_id, subscription_id)
+                .await
+                .map_err(Into::<Report<StoreError>>::into)?;
         // From today, held inside the stored period: the period the subscription's rows are read
         // on, before a scheduled change's from its end.
-        let today = common_clock::now().date_naive();
+        let today = displayed.timezone_history()?.day_of(common_clock::now());
+        let row = displayed.subscription;
         let today = row
             .current_period_end
             .and_then(|end| end.pred_opt())
@@ -165,11 +166,14 @@ impl Services {
         tenant_id: TenantId,
         subscription_id: SubscriptionId,
     ) -> StoreResult<()> {
-        let today = common_clock::now().date_naive();
         let mut details = self
             .store
             .get_subscription_details_with_conn(conn, tenant_id, subscription_id)
             .await?;
+        let today = details
+            .subscription
+            .timezone_history
+            .day_of(common_clock::now());
         let precision =
             Currencies::resolve_currency_precision(&details.subscription.currency).unwrap_or(2);
         let component_lines = calculate_components_mrr_with_slots(

@@ -339,8 +339,8 @@ pub async fn data(reader: &impl Reader, event: &OutboxEvent) -> Result<Value, Pr
                 customer,
                 wallet,
                 credit_grant: grant(reader, tenant_id, e.customer_id, e.credit_grant_id).await?,
-                effective_at: e.effective_at.into(),
-                expires_at: e.expires_at.map(Into::into),
+                effective_at: ApiDateTime::utc(e.effective_at),
+                expires_at: e.expires_at.map(ApiDateTime::utc),
             })
         }
         OutboxEvent::WalletBalanceLow(e) => {
@@ -579,7 +579,7 @@ pub async fn data(reader: &impl Reader, event: &OutboxEvent) -> Result<Value, Pr
                     title: e.offer_title.clone(),
                 }),
                 effective_date: e.effective_date,
-                completed_at: e.completed_at.into(),
+                completed_at: ApiDateTime::utc(e.completed_at),
             })
         }
         OutboxEvent::RetentionContactRequested(e) => {
@@ -598,7 +598,7 @@ pub async fn data(reader: &impl Reader, event: &OutboxEvent) -> Result<Value, Pr
                     amount: e.mrr_cents,
                     currency: e.currency.clone(),
                 },
-                requested_at: e.requested_at.into(),
+                requested_at: ApiDateTime::utc(e.requested_at),
             })
         }
         OutboxEvent::FeatureRequestCreated(e) | OutboxEvent::FeatureRequestResolved(e) => {
@@ -617,7 +617,7 @@ pub async fn data(reader: &impl Reader, event: &OutboxEvent) -> Result<Value, Pr
             window_date: e.window_date,
             value: e.value,
             customers: e.customer_ids.clone(),
-            triggered_at: e.triggered_at.into(),
+            triggered_at: ApiDateTime::utc(e.triggered_at),
         }),
         OutboxEvent::CustomerMilestoneReached(e) => {
             let refs = refs(reader, tenant_id, |ids| ids.customers.push(e.customer_id)).await?;
@@ -626,7 +626,7 @@ pub async fn data(reader: &impl Reader, event: &OutboxEvent) -> Result<Value, Pr
                 code: e.code.clone(),
                 name: e.name.clone(),
                 kind: e.kind.to_ascii_lowercase(),
-                occurred_at: e.occurred_at.into(),
+                occurred_at: ApiDateTime::utc(e.occurred_at),
             })
         }
         OutboxEvent::CustomerActivated(e) => {
@@ -634,7 +634,7 @@ pub async fn data(reader: &impl Reader, event: &OutboxEvent) -> Result<Value, Pr
             to_value(&CustomerActivatedEventData {
                 customer: refs.customer(e.customer_id),
                 step: e.step.clone(),
-                activated_at: e.activated_at.into(),
+                activated_at: ApiDateTime::utc(e.activated_at),
                 definition_version: e.definition_version,
             })
         }
@@ -644,7 +644,7 @@ pub async fn data(reader: &impl Reader, event: &OutboxEvent) -> Result<Value, Pr
                 customer: refs.customer(e.customer_id),
                 reason: e.reason.to_ascii_lowercase(),
                 next_step: e.next_step.clone(),
-                stalled_since: e.stalled_since.into(),
+                stalled_since: ApiDateTime::utc(e.stalled_since),
                 mrr: Money {
                     amount: e.mrr_cents,
                     currency: e.currency.clone(),
@@ -662,7 +662,7 @@ pub async fn data(reader: &impl Reader, event: &OutboxEvent) -> Result<Value, Pr
             truncated: e.truncated,
             period_start: e.period_start,
             period_end: e.period_end,
-            ran_at: e.ran_at.into(),
+            ran_at: ApiDateTime::utc(e.ran_at),
             result_url: e.result_url.clone(),
         }),
         OutboxEvent::InvoiceFinalizeFailed(e) => {
@@ -702,7 +702,7 @@ pub async fn data(reader: &impl Reader, event: &OutboxEvent) -> Result<Value, Pr
                     amount: e.mrr_cents,
                     currency: e.currency.clone(),
                 },
-                notified_at: e.notified_at.into(),
+                notified_at: ApiDateTime::utc(e.notified_at),
             })
         }
         OutboxEvent::EntitlementOverrideEndingSoon(e)
@@ -719,7 +719,7 @@ pub async fn data(reader: &impl Reader, event: &OutboxEvent) -> Result<Value, Pr
                 resource: e.resource_id,
                 effect: e.effect.to_ascii_lowercase(),
                 value: e.value.clone(),
-                valid_until: e.valid_until.into(),
+                valid_until: ApiDateTime::utc(e.valid_until),
                 reason: e.reason.clone(),
             })
         }
@@ -759,8 +759,8 @@ pub async fn data(reader: &impl Reader, event: &OutboxEvent) -> Result<Value, Pr
                     message: e.error_message.clone().unwrap_or_default(),
                     step: e.failed_step.clone(),
                 }),
-                started_at: e.started_at.into(),
-                finished_at: e.finished_at.map(Into::into),
+                started_at: ApiDateTime::utc(e.started_at),
+                finished_at: e.finished_at.map(ApiDateTime::utc),
             },
         }),
         OutboxEvent::CustomerSignalRaised(e)
@@ -786,8 +786,8 @@ pub async fn data(reader: &impl Reader, event: &OutboxEvent) -> Result<Value, Pr
                     impact: e.impact_cents,
                     impact_currency: e.impact_currency.clone(),
                     window_date: e.window_date,
-                    fired_at: e.fired_at.into(),
-                    occurred_at: e.occurred_at.into(),
+                    fired_at: ApiDateTime::utc(e.fired_at),
+                    occurred_at: ApiDateTime::utc(e.occurred_at),
                     evidence: e.evidence.clone(),
                 },
             })
@@ -798,7 +798,7 @@ pub async fn data(reader: &impl Reader, event: &OutboxEvent) -> Result<Value, Pr
                 customer: refs.customer(e.customer_id),
                 subscription: subscription(reader, tenant_id, e.subscription_id).await?,
                 end_date: e.trial_end,
-                ended_at: e.ended_at.into(),
+                ended_at: ApiDateTime::utc(e.ended_at),
                 status: e.outcome.into(),
             })
         }
@@ -824,7 +824,7 @@ pub async fn data(reader: &impl Reader, event: &OutboxEvent) -> Result<Value, Pr
                     .iter()
                     .filter_map(|id| grants.get(id).cloned())
                     .collect(),
-                applied_at: e.applied_at.into(),
+                applied_at: ApiDateTime::utc(e.applied_at),
             })
         }
         OutboxEvent::OfferGrantEnded(e) => {
@@ -838,7 +838,7 @@ pub async fn data(reader: &impl Reader, event: &OutboxEvent) -> Result<Value, Pr
                     .remove(&e.grant_id)
                     .unwrap_or_else(|| json!({"id": e.grant_id.to_string()})),
                 reason: e.reason.into(),
-                ended_at: e.ended_at.into(),
+                ended_at: ApiDateTime::utc(e.ended_at),
             })
         }
         OutboxEvent::SubscriptionPriceChangeScheduled(e)
@@ -849,7 +849,7 @@ pub async fn data(reader: &impl Reader, event: &OutboxEvent) -> Result<Value, Pr
                 customer: refs.customer(e.customer_id),
                 subscription: subscription(reader, tenant_id, e.subscription_id).await?,
                 price_change: PriceChange::from(&**e),
-                occurred_at: e.occurred_at.into(),
+                occurred_at: ApiDateTime::utc(e.occurred_at),
             })
         }
         OutboxEvent::SpendLimitThresholdReached(e)

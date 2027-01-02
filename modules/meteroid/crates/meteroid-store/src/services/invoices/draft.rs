@@ -4,8 +4,9 @@ use crate::repositories::invoicing_entities::InvoicingEntityInterface;
 use crate::services::Services;
 use crate::services::evaluate::pricer::LeaveUnrated;
 use crate::store::PgConn;
-use chrono::{NaiveDate, NaiveTime};
+use chrono::NaiveDate;
 use common_domain::ids::{BaseId, InvoiceId, SubscriptionId, TenantId};
+use common_domain::timezone_history::TimezoneHistory;
 use diesel_models::credit_notes::CreditNoteRow;
 use diesel_models::invoices::InvoiceRow;
 use error_stack::{Report, ResultExt, bail};
@@ -268,9 +269,10 @@ impl Services {
             )
             .await?;
             (
-                backdated_cancellation(&endings),
+                backdated_cancellation(&subscription.timezone_history, &endings),
                 crate::services::subscriptions::terminate::ending_day_invoiced(
                     conn,
+                    &subscription.timezone_history,
                     tenant_id,
                     subscription.id,
                     &endings,
@@ -281,7 +283,7 @@ impl Services {
             (false, false)
         };
         let invoice_date = if backdated {
-            common_clock::now().date_naive()
+            subscription.timezone_history.day_of(common_clock::now())
         } else {
             subscription.current_period_start
         };
@@ -301,9 +303,12 @@ impl Services {
                 // what the ending cut after its day's invoice was written.
                 if !backdated
                     && !ending_day_invoiced
-                    && subscription
-                        .terminated_at
-                        .is_none_or(|at| at <= invoice_date.and_time(NaiveTime::MIN))
+                    && subscription.terminated_at.is_none_or(|at| {
+                        at <= subscription
+                            .timezone_history
+                            .start_of(invoice_date)
+                            .naive_utc()
+                    })
                 {
                     return Ok(None);
                 }
@@ -682,7 +687,7 @@ impl Services {
             })
             .collect();
 
-        let invoice_date = common_clock::now().date_naive();
+        let invoice_date = locked.lock.timezone_history().day_of(common_clock::now());
 
         let invoice_new = InvoiceNew {
             tenant_id: parent.tenant_id,
@@ -1110,6 +1115,7 @@ impl Services {
             conn,
             tenant_id,
             subscription_id,
+            &subscription.timezone_history,
             &overlay,
         )
         .await?;
@@ -1282,7 +1288,7 @@ impl Services {
             &Actor::System,
             tenant_id,
             subscription_id,
-            crate::services::evaluate::bill::midnight(on),
+            priced.subscription.timezone_history.start_of(on),
         )
         .await?;
         self.emit_subscription_updated_tx(
@@ -1323,11 +1329,12 @@ pub(crate) struct AdjustmentInvoiceContent {
 
 /// Whether the subscription's cancellation was requested after the day it ends.
 fn backdated_cancellation(
+    timezone_history: &TimezoneHistory,
     endings: &[diesel_models::subscription_facts::SubscriptionEndingRow],
 ) -> bool {
     endings
         .iter()
-        .any(diesel_models::subscription_facts::SubscriptionEndingRow::is_backdated_cancellation)
+        .any(|ending| ending.is_backdated_cancellation(timezone_history))
 }
 
 #[cfg(test)]

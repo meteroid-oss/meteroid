@@ -8,6 +8,7 @@ use crate::data::ids::*;
 use crate::data::payment::set_customer_default_payment_method;
 use crate::harness::{TestEnv, test_env};
 use common_domain::ids::{BaseId, CheckoutSessionId, CustomerPaymentMethodId};
+use common_domain::timezone::UtcDay;
 use diesel_models::customer_payment_methods::CustomerPaymentMethodRow;
 use diesel_models::enums::PaymentStatusEnum;
 use meteroid_domain::checkout_sessions::{CheckoutCompletionResult, CheckoutType};
@@ -25,7 +26,7 @@ fn start() -> NaiveDate {
 
 /// The day the checkout starts, when its cards are entered and it is opened.
 fn on_the_start(env: &TestEnv) {
-    env.set_now(start().and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(start().utc_and_hms_opt(9, 0, 0).unwrap().and_utc());
 }
 
 /// A self-serve checkout of the $99 paid-trial plan, charged at completion.

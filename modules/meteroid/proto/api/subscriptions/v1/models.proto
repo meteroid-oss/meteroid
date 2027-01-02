@@ -363,7 +363,7 @@ message CreateSubscription {
   string customer_id = 3;
   reserved 5, 32;
   reserved "trial_duration", "trial_offer_id";
-  // Unset: the server's today (UTC, or the tenant's test clock), whatever day the browser is on.
+  // Unset: the customer's today in their timezone (on the tenant's test clock, if any).
   optional string start_date = 6;
   optional string end_date = 7;
   optional uint32 billing_day_anchor = 8;

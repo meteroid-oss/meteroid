@@ -1,5 +1,4 @@
 import { create } from '@bufbuild/protobuf'
-import { timestampFromDate } from '@bufbuild/protobuf/wkt'
 import { describe, expect, it } from 'vitest'
 
 import { LineItemSchema } from '@/rpc/api/invoices/v1/models_pb'
@@ -19,7 +18,7 @@ import {
   creditSources,
   featurePeriodUsage,
   payingGroups,
-  refreshesAt,
+  refreshesOn,
   sourcesSummary,
   usageOfCredit,
 } from './creditPaidFeaturesModel'
@@ -45,7 +44,7 @@ const included = create(CreditGroupSchema, {
   label: 'Included with Studio',
   available: 5_620n,
   creditGrantIds: ['pack', 'rolled'],
-  nextLapseAt: timestampFromDate(new Date('2026-10-28T00:00:00Z')),
+  nextLapseAt: '2026-10-28T00:00:00+03:00',
 })
 const prepaid = create(CreditGroupSchema, {
   kind: CreditGrantKind.PREPAID,
@@ -139,10 +138,10 @@ describe('creditSources', () => {
   })
 })
 
-describe('refreshesAt', () => {
-  it('is the reset of the plan credit, none without plan credit', () => {
-    expect(refreshesAt([prepaid, included])).toEqual(included.nextLapseAt)
-    expect(refreshesAt([prepaid])).toBeUndefined()
+describe('refreshesOn', () => {
+  it("is the customer's day the plan credit resets, none without plan credit", () => {
+    expect(refreshesOn([prepaid, included])).toBe('2026-10-28')
+    expect(refreshesOn([prepaid])).toBeUndefined()
   })
 })
 

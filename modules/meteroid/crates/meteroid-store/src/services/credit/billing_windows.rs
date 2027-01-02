@@ -21,6 +21,7 @@ use common_domain::ids::{
     BillableMetricId, CreditUnitId, CustomerId, PlanVersionId, ProductId, SubscriptionAddOnId,
     SubscriptionId, SubscriptionPriceComponentId, TenantId,
 };
+use common_domain::timezone_history::TimezoneHistory;
 use diesel_models::subscriptions::SubscriptionRow;
 use error_stack::{Report, ResultExt};
 use meteroid_domain::StoreResult;
@@ -204,7 +205,7 @@ pub(crate) async fn resolve_window_taxes(
             customer_for_tax(&details.customer, &details.invoicing_entity, address),
             details.invoicing_entity.address().into(),
             probes,
-            now.date_naive(),
+            details.subscription.timezone_history.day_of(now),
         )
         .await
         .change_context(StoreError::TaxError)?;
@@ -343,6 +344,7 @@ pub(crate) async fn windows_at(
         rate_windows(
             conn,
             subscription.tenant_id,
+            &subscription.timezone_history,
             &subscription.currency,
             &mut planned,
         )
@@ -392,6 +394,7 @@ async fn resolve_overage_rates(
 async fn rate_windows(
     conn: &mut PgConn,
     tenant_id: common_domain::ids::TenantId,
+    timezone_history: &TimezoneHistory,
     currency: &str,
     planned: &mut [PlannedWindow],
 ) -> StoreResult<()> {
@@ -402,7 +405,7 @@ async fn rate_windows(
             continue;
         };
         let card = billing_core::pricing::CardRates {
-            on: window.start.date(),
+            on: timezone_history.day_of(window.start.and_utc()),
             ..rates.card_rates()
         };
         for dimension in &card.dimensions {
@@ -443,7 +446,7 @@ async fn rate_windows(
             }
         }
         window.card = Some(billing_core::pricing::CardRates {
-            on: window.start.date(),
+            on: timezone_history.day_of(window.start.and_utc()),
             ..meteroid_domain::price_components::card_rates_with_overrides(
                 card, multiplier, &overrides,
             )

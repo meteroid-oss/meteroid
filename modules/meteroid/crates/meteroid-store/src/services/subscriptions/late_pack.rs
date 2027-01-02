@@ -10,6 +10,7 @@ use crate::services::subscriptions::amendment::gather_period_credit_context;
 use crate::store::PgConn;
 use chrono::NaiveDate;
 use common_domain::ids::{CreditGrantId, SubscriptionId, TenantId};
+use common_domain::timezone_history::TimezoneHistory;
 use diesel_models::customer_credit::{CustomerCreditEntryRow, CustomerCreditGrantRow};
 use meteroid_domain::StoreResult;
 use meteroid_domain::credit::LedgerEntryKind;
@@ -20,6 +21,8 @@ use std::collections::HashMap;
 /// A period pack paid after its period was invoiced: its paid grant and its bonus, if any.
 pub(super) struct LatePack<'a> {
     pub subscription_id: SubscriptionId,
+    /// Its customer's billing calendar.
+    pub timezone_history: TimezoneHistory,
     pub period: (NaiveDate, NaiveDate),
     pub denomination: &'a str,
     pub paid: &'a CustomerCreditGrantRow,
@@ -104,7 +107,7 @@ pub(super) async fn pack_face_drawn_on_time_tx(
     let bound = pack
         .paid
         .lapses_at
-        .unwrap_or_else(|| end.and_time(chrono::NaiveTime::MIN).and_utc());
+        .unwrap_or_else(|| pack.timezone_history.start_of(end));
     let ids = budgets.keys().copied().collect::<Vec<_>>();
     let mut lapsing = Vec::new();
     // Other credit lapsing with the pack pays beside it, as much as it did pay.

@@ -17,7 +17,7 @@ use meteroid_grpc::meteroid::portal::wallets::v1::{
 use meteroid_grpc_mapping::utils::PaginationExt;
 use meteroid_grpc_mapping::wallets::portal::{portal_error, quote_to_server};
 use meteroid_store::repositories::credit::CustomerCreditWalletsInterface;
-use meteroid_store::repositories::customers::CustomersInterfaceAuto;
+use meteroid_store::repositories::customers::{CustomersInterface, CustomersInterfaceAuto};
 use tonic::{Request, Response, Status};
 
 const TOP_UP_NOT_OFFERED: &str =
@@ -81,6 +81,11 @@ impl PortalWalletsServiceComponents {
             )
             .await
             .map_err(portal_error)?;
+        let timezone_history = self
+            .store
+            .customer_timezone_history(tenant_id, customer_id)
+            .await
+            .map_err(portal_error)?;
         wallets
             .iter()
             .zip(&health)
@@ -94,6 +99,7 @@ impl PortalWalletsServiceComponents {
                     sales.get(&wallet.id),
                     &product_names,
                     &plans,
+                    &timezone_history,
                 )
             })
             .collect()
@@ -266,6 +272,11 @@ impl PortalWalletsService for PortalWalletsServiceComponents {
             .portal_automatic_top_up_grants(tenant_id, customer_id)
             .await
             .map_err(portal_error)?;
+        let timezone_history = self
+            .store
+            .customer_timezone_history(tenant_id, customer_id)
+            .await
+            .map_err(portal_error)?;
         Ok(Response::new(ListLedgerResponse {
             entries: entries
                 .iter()
@@ -275,6 +286,7 @@ impl PortalWalletsService for PortalWalletsServiceComponents {
                         &wallet,
                         &automatic_top_up_grants,
                         &invoice_numbers,
+                        &timezone_history,
                     )
                 })
                 .collect(),
@@ -288,6 +300,11 @@ impl PortalWalletsService for PortalWalletsServiceComponents {
         request: Request<GetCreditOverviewRequest>,
     ) -> Result<Response<GetCreditOverviewResponse>, Status> {
         let (tenant_id, customer_id) = portal_customer(&request)?;
+        let customer = self
+            .store
+            .find_customer_by_id(customer_id, tenant_id)
+            .await
+            .map_err(portal_error)?;
         let mut overview = self
             .services
             .portal_credit_overview(tenant_id, customer_id)
@@ -350,6 +367,7 @@ impl PortalWalletsService for PortalWalletsServiceComponents {
                         &product_names,
                         &plans,
                         &overview.outlooks,
+                        &customer.timezone_history,
                     )
                 })
                 .collect::<Result<_, _>>()?,
@@ -362,10 +380,7 @@ impl PortalWalletsService for PortalWalletsServiceComponents {
                 .iter()
                 .map(|id| id.as_proto())
                 .collect(),
-            customer_currency: self
-                .customer_currency(tenant_id, customer_id)
-                .await?
-                .unwrap_or_default(),
+            customer_currency: customer.currency.unwrap_or_default(),
             auto_top_up_configurable: self.auto_top_up_configurable(tenant_id).await?,
         }))
     }

@@ -219,6 +219,7 @@ pub fn ends_on(sub: &SignalSubscriptionRow) -> Option<NaiveDate> {
 mod tests {
     use super::*;
     use crate::utils::datetime::elapsed_fraction;
+    use common_domain::timezone::{UtcDay, UtcDayOf};
     use rust_decimal_macros::dec;
 
     fn d(y: i32, m: u32, day: u32) -> NaiveDate {
@@ -236,15 +237,48 @@ mod tests {
 
     #[test]
     fn elapsed_and_days_left_use_the_exclusive_end() {
-        let at = |date: NaiveDate, h: u32| date.and_hms_opt(h, 0, 0).unwrap();
+        let at = |date: NaiveDate, h: u32| date.utc_and_hms_opt(h, 0, 0).unwrap();
         let (start, end) = (d(2026, 9, 1), d(2026, 10, 1));
         let noon = at(d(2026, 9, 30), 12);
-        assert_eq!(days_left(end, noon.date()), 1);
-        assert!((elapsed_fraction(start, end, noon) - 0.9833).abs() < 1e-3);
+        assert_eq!(days_left(end, noon.utc_day()), 1);
+        assert!(
+            (elapsed_fraction(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
+                start,
+                end,
+                noon
+            ) - 0.9833)
+                .abs()
+                < 1e-3
+        );
         assert_eq!(days_left(end, end), 0);
-        assert_eq!(elapsed_fraction(start, end, at(end, 0)), 1.0);
-        assert_eq!(elapsed_fraction(start, end, at(d(2026, 8, 20), 0)), 0.0);
-        assert_eq!(elapsed_fraction(start, start, at(start, 5)), 1.0);
+        assert_eq!(
+            elapsed_fraction(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
+                start,
+                end,
+                at(end, 0)
+            ),
+            1.0
+        );
+        assert_eq!(
+            elapsed_fraction(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
+                start,
+                end,
+                at(d(2026, 8, 20), 0)
+            ),
+            0.0
+        );
+        assert_eq!(
+            elapsed_fraction(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
+                start,
+                start,
+                at(start, 5)
+            ),
+            1.0
+        );
         assert_eq!(days_left(end, d(2026, 10, 5)), 0);
     }
 

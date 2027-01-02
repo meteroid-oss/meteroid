@@ -253,6 +253,7 @@ fn upcoming_invoice(
     let subscription = &details.subscription;
     let entity = &details.invoicing_entity;
     let (finalized_on, due_date) = recurring_issue_and_due(
+        &subscription.timezone_history,
         forecast.invoice_date,
         subscription.net_terms,
         entity.grace_period_hours,

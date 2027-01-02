@@ -27,6 +27,7 @@ use rust_decimal_macros::dec;
 use crate::data::ids::*;
 use crate::data::plans::{PlanSeed, SeedComp};
 use crate::harness::{TestEnv, test_env};
+use common_domain::timezone::UtcDayOf;
 
 /// A typed Free plan of an included product whose column says USD.
 async fn typed_free(env: &TestEnv, name: &'static str) -> (PlanId, PlanVersionId) {
@@ -84,6 +85,7 @@ async fn signup_plan(env: &TestEnv, plan: PlanId) {
 
 fn customer_new(alias: &str, currency: Option<&str>) -> CustomerNew {
     CustomerNew {
+        timezone: None,
         name: alias.to_string(),
         alias: Some(alias.to_string()),
         billing_email: Some(format!("{alias}@example.com")),
@@ -279,7 +281,7 @@ fn quote_new(quote_id: QuoteId, customer_id: CustomerId, version: PlanVersionId)
         trial_plan_id: None,
         trial_end_action: Default::default(),
         resource_id: None,
-        billing_start_date: Some(chrono::Utc::now().date_naive()),
+        billing_start_date: Some(chrono::Utc::now().utc_day()),
         billing_end_date: None,
         billing_day_anchor: None,
         activation_condition: SubscriptionActivationCondition::OnStart,

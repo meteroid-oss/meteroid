@@ -63,8 +63,6 @@ message CreditGrant {
   optional int64 expired_amount = 7;
   // Lower values are drawn first.
   int32 priority = 8;
-  google.protobuf.Timestamp effective_at = 9;
-  optional google.protobuf.Timestamp expires_at = 10;
   optional string invoice_id = 11;
   optional string credit_note_id = 12;
   string reason = 13;
@@ -91,6 +89,11 @@ message CreditGrant {
   string kind_label = 26;
   // What it pays, e.g. "Pays Pro usage" or "Pays any invoice".
   string pays_for = 27;
+  // When it takes effect, in the customer's timezone (RFC 3339).
+  string effective_at = 28;
+  // When unspent credit lapses, in the customer's timezone (RFC 3339).
+  optional string expires_at = 29;
+  reserved 9, 10;
 }
 
 // The group a grant is shown in.
@@ -117,14 +120,16 @@ message CreditGroup {
   int64 available = 6;
   // Granted, taking effect later.
   int64 upcoming = 7;
-  // The soonest moment some of `available` lapses, and how much lapses then.
-  optional google.protobuf.Timestamp next_lapse_at = 8;
   int64 next_lapse_amount = 9;
   // Set when what lapses next rolls over instead.
   optional CreditRollover rollover = 10;
   repeated string credit_grant_ids = 11;
   // The products its credit is restricted to; empty for credit that pays any product.
   repeated string product_ids = 12;
+  // The soonest moment some of `available` lapses, in the customer's timezone (RFC 3339);
+  // `next_lapse_amount` lapses then.
+  optional string next_lapse_at = 13;
+  reserved 8;
 }
 
 message CreditRollover {
@@ -260,6 +265,7 @@ message Wallet {
   optional google.protobuf.Timestamp first_credit_at = 21;
   // Every type of credit it was ever granted.
   repeated CreditGrantType grant_types = 22;
+  reserved 23;
 }
 
 enum UsageAtZero {
@@ -371,12 +377,14 @@ message LedgerEntry {
   optional string credit_note_id = 9;
   string reason = 10;
   optional string reference = 11;
-  google.protobuf.Timestamp effective_at = 12;
   google.protobuf.Timestamp recorded_at = 13;
   // Share of its grant's cost this entry moved, signed like `amount`, in minor units of
   // `cost_currency`. Unset when the grant has no cost.
   optional int64 cost = 14;
   optional string cost_currency = 15;
+  // In the customer's timezone (RFC 3339).
+  string effective_at = 16;
+  reserved 12;
 }
 
 message WalletSummary {

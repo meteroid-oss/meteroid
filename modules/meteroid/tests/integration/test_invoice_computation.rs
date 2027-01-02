@@ -270,6 +270,7 @@ async fn create_french_b2b_customer(
     };
 
     let customer_row = CustomerRowNew {
+        timezone: common_domain::timezone::Timezone::UTC,
         id: customer_id,
         name: "French Business Customer SAS".to_string(),
         created_at: Some(chrono::Utc::now().naive_utc()),
@@ -837,6 +838,7 @@ async fn create_german_b2b_customer(
     };
 
     let customer_row = CustomerRowNew {
+        timezone: common_domain::timezone::Timezone::UTC,
         id: customer_id,
         name: "German Business Customer GmbH".to_string(),
         created_at: Some(chrono::Utc::now().naive_utc()),
@@ -893,6 +895,7 @@ async fn create_customer_with_custom_tax_rate(
     };
 
     let customer_row = CustomerRowNew {
+        timezone: common_domain::timezone::Timezone::UTC,
         id: customer_id,
         name: "US Customer with Custom Tax".to_string(),
         created_at: Some(chrono::Utc::now().naive_utc()),

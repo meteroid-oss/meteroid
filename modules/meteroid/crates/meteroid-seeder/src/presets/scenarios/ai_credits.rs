@@ -821,9 +821,9 @@ fn quillbase() -> Customer {
                     grant(
                         GrantRef::PromoCode(LAUNCH_CODE),
                         dec!(100),
-                        Some(Expiry::After {
-                            from: redeemed,
-                            expiry: CreditExpiry::Day(25),
+                        Some(Expiry::DaysAfterGrant {
+                            granted: redeemed,
+                            days: 25,
                         }),
                     ),
                     grant(

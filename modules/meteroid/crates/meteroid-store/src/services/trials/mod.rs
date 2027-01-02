@@ -107,7 +107,9 @@ impl ServicesEdge {
             after_trial,
             has_payment_method,
             payment_method,
-            ended_on: trial.ended_at.map(|at| at.date()),
+            ended_on: trial
+                .ended_at
+                .map(|at| details.subscription.timezone_history.day_of(at.and_utc())),
             invoice_to_pay,
         }))
     }
@@ -230,18 +232,19 @@ impl ServicesEdge {
                 subscription_id,
             )
             .await,
-        )?
-        .subscription;
+        )?;
+        let timezone_history = row.timezone_history()?;
+        let row = row.subscription;
         let trial = db(SubscriptionTrialRow::find(&mut conn, subscription_id).await)?
             .ok_or_else(|| invalid("the subscription has no trial"))?;
         let outcome = trial.outcome.as_deref().and_then(TrialOutcome::parse);
-        let today = common_clock::now().date_naive();
+        let today = timezone_history.day_of(common_clock::now());
         if outcome != Some(TrialOutcome::AwaitingDecision)
             && (outcome.is_some() || trial.until_date <= today)
         {
             return Err(invalid(format!("the trial ended on {}", trial.until_date)));
         }
-        ending::preview_end_now_tx(&self.services, &mut conn, &row, &trial).await
+        ending::preview_end_now_tx(&self.services, &mut conn, &row, &trial, today).await
     }
 }
 

@@ -5,6 +5,7 @@ use crate::{helpers, meteroid_it};
 use backon::Retryable;
 use chrono::{Days, NaiveTime};
 use common_domain::ids::{BillableMetricId, TenantId};
+use common_domain::timezone::{UtcDay, UtcDayOf};
 use itertools::Itertools;
 use metering_grpc::meteroid::metering::v1::enqueue_event_change_request::EventChangeKind;
 use metering_grpc::meteroid::metering::v1::query_meter_request::QueryWindowSize;
@@ -168,8 +169,8 @@ async fn test_metering_ingestion() {
     // Usage periods are dates widened to midnight, so this instant is both period 1's end and
     // period 2's start.
     let period_boundary = period_2_start
-        .date_naive()
-        .and_time(NaiveTime::MIN)
+        .utc_day()
+        .utc_and_time(NaiveTime::MIN)
         .and_utc();
 
     // we consider a billing period 1, customer 1, inference endpoint
@@ -441,8 +442,8 @@ async fn test_metering_ingestion() {
         &metering_client,
         store.clone(),
         Period {
-            start: period_1_start.date_naive(),
-            end: period_2_start.date_naive(),
+            start: period_1_start.utc_day(),
+            end: period_2_start.utc_day(),
         },
     )
     .await
@@ -457,8 +458,8 @@ async fn test_metering_ingestion() {
         &metering_client,
         store.clone(),
         Period {
-            start: period_2_start.date_naive(),
-            end: period_2_start.date_naive() + chrono::Duration::days(1),
+            start: period_2_start.utc_day(),
+            end: period_2_start.utc_day() + chrono::Duration::days(1),
         },
     )
     .await
@@ -534,8 +535,8 @@ async fn test_metering_ingestion() {
             customer_ids: &[customer_1, customer_2],
             metric: &metric,
             group_by: None,
-            since: period_1_start.date_naive().and_time(NaiveTime::MIN),
-            until: period_2_start.date_naive().and_time(NaiveTime::MIN),
+            since: period_1_start.utc_day().utc_and_time(NaiveTime::MIN),
+            until: period_2_start.utc_day().utc_and_time(NaiveTime::MIN),
             origin: OriginFilter::All,
         })
         .await
@@ -581,8 +582,8 @@ async fn test_metering_ingestion() {
     };
 
     let period = Period {
-        start: period_1_start.date_naive(),
-        end: period_2_start.date_naive(),
+        start: period_1_start.utc_day(),
+        end: period_2_start.utc_day(),
     };
 
     // NOT_IN gpt_4: presence-required negation drops the single gpt_4 event.
@@ -905,8 +906,8 @@ async fn test_metering_ingestion() {
         &metering_client,
         store.clone(),
         Period {
-            start: period_1_start.date_naive(),
-            end: period_2_start.date_naive(),
+            start: period_1_start.utc_day(),
+            end: period_2_start.utc_day(),
         },
     )
     .await
@@ -935,8 +936,8 @@ async fn test_metering_ingestion() {
                     customer_ids: &[customer_1],
                     metric,
                     group_by: None,
-                    since: period_1_start.date_naive().and_time(NaiveTime::MIN),
-                    until: period_2_start.date_naive().and_time(NaiveTime::MIN),
+                    since: period_1_start.utc_day().utc_and_time(NaiveTime::MIN),
+                    until: period_2_start.utc_day().utc_and_time(NaiveTime::MIN),
                     origin: OriginFilter::All,
                 })
                 .await
@@ -1222,8 +1223,8 @@ async fn get_eventually_usage(
                 &ids::CUST_SPOTIFY_ID,
                 bm,
                 UsagePeriod {
-                    start: period_start.and_time(NaiveTime::MIN),
-                    end: period_end.and_time(NaiveTime::MIN),
+                    start: period_start.utc_and_time(NaiveTime::MIN),
+                    end: period_end.utc_and_time(NaiveTime::MIN),
                 },
             )
             .await

@@ -26,6 +26,7 @@ use super::amendment::create_rate_addon;
 use crate::data::ids::*;
 use crate::harness::{TestEnv, subscription, test_env};
 use crate::helpers::credit::{Grant, fund_grant};
+use common_domain::timezone::UtcDay;
 
 fn jan(day: u32) -> NaiveDate {
     NaiveDate::from_ymd_opt(2024, 1, day).unwrap()
@@ -37,7 +38,7 @@ fn apr(day: u32) -> NaiveDate {
 
 /// During the day, as a person previewing a change is.
 fn at(day: NaiveDate) -> DateTime<Utc> {
-    day.and_hms_opt(9, 0, 0).unwrap().and_utc()
+    day.utc_and_hms_opt(9, 0, 0).unwrap().and_utc()
 }
 
 /// Starter from `start`: Platform Fee 29.00 and one seat at 10.00, a month in advance. Its first
@@ -642,7 +643,7 @@ async fn a_seat_preview_is_what_the_seat_purchase_invoices(#[future] test_env: T
             COMP_STARTER_SEATS_ID,
             3,
             SlotUpgradeBillingMode::Optimistic,
-            Some(apr(16).and_hms_opt(9, 0, 0).unwrap()),
+            Some(apr(16).utc_and_hms_opt(9, 0, 0).unwrap()),
         )
         .await
         .expect("the seats");
@@ -711,7 +712,7 @@ async fn a_seat_purchase_is_issued_as_its_preview_quotes_it(#[future] test_env: 
             COMP_STARTER_SEATS_ID,
             3,
             SlotUpgradeBillingMode::Optimistic,
-            Some(apr(17).and_hms_opt(9, 0, 0).unwrap()),
+            Some(apr(17).utc_and_hms_opt(9, 0, 0).unwrap()),
         )
         .await
         .expect("the seats");

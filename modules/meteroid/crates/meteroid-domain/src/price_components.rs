@@ -1,4 +1,5 @@
 use crate::enums::UnitConversionRoundingEnum;
+use common_domain::timezone_history::TimezoneHistory;
 use error_stack::Report;
 use rust_decimal::Decimal;
 use std::collections::HashMap;
@@ -1525,28 +1526,30 @@ pub enum CreditExpiry {
 }
 
 impl CreditExpiry {
-    /// Relative expiry from `at`; `None` on overflow or when an invoice period is required.
+    /// Relative expiry from `at` (`CreditTerm::lapses_at`). `None` on overflow or when an
+    /// invoice period is required.
     pub fn resolve(
         &self,
+        timezone_history: &TimezoneHistory,
         at: chrono::DateTime<chrono::Utc>,
     ) -> Option<chrono::DateTime<chrono::Utc>> {
-        match self {
-            CreditExpiry::Day(days) => {
-                at.checked_add_signed(chrono::Duration::try_days(i64::from(*days))?)
-            }
-            CreditExpiry::Month(months) => at.checked_add_months(chrono::Months::new(*months)),
-            CreditExpiry::BillingPeriod => None,
-        }
+        let term = match self {
+            CreditExpiry::Day(days) => crate::credit::CreditTerm::Days(*days),
+            CreditExpiry::Month(months) => crate::credit::CreditTerm::Months(*months),
+            CreditExpiry::BillingPeriod => return None,
+        };
+        term.lapses_at(timezone_history, at)
     }
 
     pub fn resolve_for_period(
         &self,
+        timezone_history: &TimezoneHistory,
         at: chrono::DateTime<chrono::Utc>,
         period_end: chrono::NaiveDate,
     ) -> Option<chrono::DateTime<chrono::Utc>> {
         match self {
-            Self::BillingPeriod => Some(period_end.and_time(chrono::NaiveTime::MIN).and_utc()),
-            _ => self.resolve(at),
+            Self::BillingPeriod => Some(timezone_history.start_of(period_end)),
+            _ => self.resolve(timezone_history, at),
         }
     }
 }

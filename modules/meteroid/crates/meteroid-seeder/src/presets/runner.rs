@@ -30,12 +30,13 @@ use crate::presets::{
 };
 use crate::usage;
 use crate::utils::slugify;
-use chrono::{Datelike, NaiveDate, NaiveTime};
+use chrono::{Datelike, NaiveDate};
 use common_domain::actor::Actor;
 use common_domain::ids::{
     AddOnId, BaseId, CouponId, CustomerId, FeatureId, OrganizationId, PlanVersionId,
     ProductFamilyId, ProductId, QuoteId, QuoteTemplateId, RateCardId, TenantId,
 };
+use common_domain::timezone::Timezone;
 use common_utils::decimals::ToSubunit;
 use metering_grpc::meteroid::metering::v1::Event;
 use meteroid_domain::StoreResult;
@@ -112,7 +113,7 @@ pub async fn run_preset(
             &seeded_tenant,
             invoicing_entity,
             scenario,
-            now.date(),
+            Timezone::UTC.day_of(now.and_utc()),
             as_of,
             analytics.as_ref(),
         )
@@ -145,7 +146,7 @@ pub async fn run_preset_at(
         &tenant,
         invoicing_entity,
         scenario,
-        as_of.date(),
+        Timezone::UTC.day_of(as_of.and_utc()),
         as_of,
         no_analytics_hook().as_ref(),
     )
@@ -194,7 +195,7 @@ pub async fn seed_queued(
         &tenant,
         invoicing_entity,
         scenario,
-        Utc::now().naive_utc().date(),
+        Timezone::UTC.day_of(Utc::now()),
         as_of,
         analytics,
     )
@@ -791,7 +792,7 @@ async fn seed_sandbox_data(
                 history
                     .events
                     .iter()
-                    .map(|e| clock.resolve(e.at).date())
+                    .map(|e| Timezone::UTC.day_of(clock.resolve(e.at).and_utc()))
                     .min()
                     .unwrap_or(now)
             }
@@ -818,13 +819,14 @@ async fn seed_sandbox_data(
         };
 
         customers_to_create.push(store_domain::CustomerNew {
+            timezone: None,
             invoicing_entity_id: Some(invoicing_entity.id),
             billing_email: Some(customer.email.clone()),
             invoicing_emails: customer.invoicing_emails.clone(),
             phone: customer.phone.clone(),
             currency: Some(customer.currency),
             billing_address: customer.billing_address.clone(),
-            force_created_date: created_at.and_hms_opt(0, 0, 0),
+            force_created_date: Some(Timezone::UTC.start_of(created_at).naive_utc()),
             vat_number: customer.vat_number.clone(),
             legal_number: None,
             buyer_reference: None,
@@ -1289,12 +1291,12 @@ const SIGNED_DAYS_AHEAD: u64 = 7;
 /// subscription's or last change's) nor at seed time. Requested after its day, it would bill as a
 /// backdated cancellation (R-016), its credit note issued at seed time instead of at its ending.
 fn churn_requested_at(start: NaiveDate, end: NaiveDate) -> chrono::DateTime<Utc> {
-    end.checked_sub_days(Days::new(CHURN_NOTICE_DAYS))
+    let requested_on = end
+        .checked_sub_days(Days::new(CHURN_NOTICE_DAYS))
         .unwrap_or(end)
         .max(start)
-        .min(end)
-        .and_time(NaiveTime::MIN)
-        .and_utc()
+        .min(end);
+    Timezone::UTC.start_of(requested_on)
 }
 
 const CHURN_NOTICE_DAYS: u64 = 12;
@@ -1335,7 +1337,7 @@ async fn record_arrivals(
         let touched_at = signed_up
             .get(&customer.name)
             .and_then(|day| day.checked_sub_days(Days::new(u64::from(spec.touched_days_before))))
-            .and_then(|day| day.and_hms_opt(10, 0, 0));
+            .map(|day| Timezone::UTC.start_of(day).naive_utc() + chrono::Duration::hours(10));
         let text = |value: Option<&'static str>| value.map(str::to_string);
         store
             .record_customer_arrival(
@@ -1556,7 +1558,9 @@ async fn create_coupons(
                     description: coupon.name.to_string(),
                     tenant_id,
                     terms: CouponDiscount::Percentage(coupon.percent_off).into(),
-                    expires_at: coupon.expires_on.map(|day| day.and_time(NaiveTime::MIN)),
+                    expires_at: coupon
+                        .expires_on
+                        .map(|day| Timezone::UTC.start_of(day).naive_utc()),
                     redemption_limit: coupon.redemption_limit.map(|n| n as i32),
                     recurring_value: None,
                     reusable: false,
@@ -1565,7 +1569,9 @@ async fn create_coupons(
                 CouponOptions {
                     add_on_ids: vec![],
                     eligibility: coupon.eligibility.clone(),
-                    valid_from: coupon.valid_from.map(|day| day.and_time(NaiveTime::MIN)),
+                    valid_from: coupon
+                        .valid_from
+                        .map(|day| Timezone::UTC.start_of(day).naive_utc()),
                     fixed_amounts: Default::default(),
                     duration_months: coupon.months.map(|n| n as i32),
                     charges: Default::default(),
@@ -1961,7 +1967,7 @@ async fn backfill_usage(
                     .into_iter()
                     .map(|e| Contribution {
                         customer_id: e.customer_id,
-                        day: e.timestamp.date(),
+                        day: Timezone::UTC.day_of(e.timestamp.and_utc()),
                         value: match metric.aggregation_type {
                             Agg::Count => Decimal::ONE,
                             _ => e
@@ -2059,8 +2065,8 @@ fn expected_totals(
                 customer_id,
                 metric: metric.clone(),
                 period: store_domain::UsagePeriod {
-                    start: first.and_time(NaiveTime::MIN),
-                    end: (today + Days::new(1)).and_time(NaiveTime::MIN),
+                    start: Timezone::UTC.start_of(first).naive_utc(),
+                    end: Timezone::UTC.start_of(today + Days::new(1)).naive_utc(),
                 },
                 total,
             })
@@ -2166,7 +2172,7 @@ fn customer_events(
         }) if *metric_code == stream.metric_code => {
             let mut events: Vec<_> = generated()
                 .into_iter()
-                .filter(|e| e.timestamp.date() < cycle.start)
+                .filter(|e| Timezone::UTC.day_of(e.timestamp.and_utc()) < cycle.start)
                 .collect();
             events.extend(cycle_target_events(
                 stream,
@@ -2183,7 +2189,7 @@ fn customer_events(
             generated()
                 .into_iter()
                 .filter(|e| {
-                    if e.timestamp.date() < cycle.start {
+                    if Timezone::UTC.day_of(e.timestamp.and_utc()) < cycle.start {
                         return true;
                     }
                     in_cycle += 1;
@@ -2204,13 +2210,10 @@ fn cycle_target_events(
     today: NaiveDate,
 ) -> Vec<usage::GeneratedEvent> {
     let elapsed: Vec<NaiveDate> = cycle_start.iter_days().take_while(|d| *d < today).collect();
-    let (days, time) = if elapsed.is_empty() {
-        (vec![cycle_start], NaiveTime::MIN)
+    let (days, time_of_day) = if elapsed.is_empty() {
+        (vec![cycle_start], chrono::Duration::zero())
     } else {
-        (
-            elapsed,
-            NaiveTime::from_hms_opt(12, 0, 0).expect("valid midday"),
-        )
+        (elapsed, chrono::Duration::hours(12))
     };
     let per_day = (target / Decimal::from(days.len())).floor();
     let last = days.len() - 1;
@@ -2229,7 +2232,7 @@ fn cycle_target_events(
                 ),
                 code: stream.metric_code.clone(),
                 customer_id: customer.customer_id,
-                timestamp: day.and_time(time),
+                timestamp: Timezone::UTC.start_of(day).naive_utc() + time_of_day,
                 properties: vec![(
                     stream.value_key().to_string(),
                     value.normalize().to_string(),
@@ -2613,9 +2616,11 @@ async fn seed_quote(
         activation_condition: SubscriptionActivationCondition::OnStart,
         valid_until: None,
         expires_at: template.and_then(|t| {
-            Utc::now()
-                .naive_utc()
+            // Demo customers bill on UTC days.
+            Timezone::UTC
+                .day_of(Utc::now())
                 .checked_add_days(Days::new(u64::from(t.expires_after_days)))
+                .map(store_domain::quotes::QuoteExpiry::Day)
         }),
         internal_notes: None,
         cover_image: None,
@@ -2995,7 +3000,8 @@ async fn seed_quote_templates(
 mod tests {
     use super::*;
     use crate::presets::scenarios::pulse::pulse_scenario;
-    use chrono::NaiveDateTime;
+    use chrono::{NaiveDateTime, NaiveTime};
+    use common_domain::timezone::{UtcDay, UtcDayOf};
     use meteroid_domain::customer_summary::usage_pct;
     use meteroid_domain::utils::datetime::elapsed_fraction;
     use rust_decimal::prelude::ToPrimitive;
@@ -3008,17 +3014,14 @@ mod tests {
         let end = date((2026, 8, 27));
         for start in [date((2026, 3, 15)), date((2026, 8, 20)), end] {
             let requested = churn_requested_at(start, end);
+            assert!(requested.utc_day() <= end, "never a backdated cancellation");
             assert!(
-                requested.date_naive() <= end,
-                "never a backdated cancellation"
-            );
-            assert!(
-                requested.date_naive() >= start,
+                requested.utc_day() >= start,
                 "never before the subscription"
             );
         }
         assert_eq!(
-            churn_requested_at(date((2026, 3, 15)), end).date_naive(),
+            churn_requested_at(date((2026, 3, 15)), end).utc_day(),
             date((2026, 8, 15))
         );
     }
@@ -3085,7 +3088,7 @@ mod tests {
     fn total(events: &[usage::GeneratedEvent], from: NaiveDate, to: NaiveDateTime) -> Decimal {
         events
             .iter()
-            .filter(|e| e.timestamp.date() >= from && e.timestamp < to)
+            .filter(|e| e.timestamp.utc_day() >= from && e.timestamp < to)
             .map(|e| e.properties[0].1.parse::<Decimal>().unwrap())
             .sum()
     }
@@ -3176,22 +3179,22 @@ mod tests {
                     .events
                     .iter()
                     .cloned()
-                    .partition(|e| e.timestamp.date() < cycle.start);
+                    .partition(|e| e.timestamp.utc_day() < cycle.start);
                 assert!(!inside.is_empty());
-                assert!(inside.iter().all(|e| e.timestamp.date() <= today));
-                let end_of_today = today.succ_opt().unwrap().and_time(NaiveTime::MIN);
+                assert!(inside.iter().all(|e| e.timestamp.utc_day() <= today));
+                let end_of_today = today.succ_opt().unwrap().utc_and_time(NaiveTime::MIN);
                 assert_eq!(total(&inside, cycle.start, end_of_today), *target);
                 let generated_before: Vec<_> = s
                     .generated
                     .iter()
-                    .filter(|e| e.timestamp.date() < cycle.start)
+                    .filter(|e| e.timestamp.utc_day() < cycle.start)
                     .cloned()
                     .collect();
                 assert_eq!(
                     before, generated_before,
                     "{name}: history kept as generated"
                 );
-                assert!(before.iter().all(|e| e.timestamp.date() >= s.start));
+                assert!(before.iter().all(|e| e.timestamp.utc_day() >= s.start));
             }
         }
     }
@@ -3206,7 +3209,7 @@ mod tests {
         let in_cycle = |events: &[usage::GeneratedEvent]| {
             events
                 .iter()
-                .filter(|e| e.timestamp.date() >= cycle.start)
+                .filter(|e| e.timestamp.utc_day() >= cycle.start)
                 .count()
         };
         let generated = in_cycle(&s.generated);
@@ -3221,7 +3224,7 @@ mod tests {
     #[test]
     fn staged_usage_classifies_as_intended() {
         let today = date(TODAY);
-        let now = today.and_time(NaiveTime::MIN);
+        let now = today.utc_and_time(NaiveTime::MIN);
         let limit = dec!(20000);
 
         // The limit_burndown signal warns from 80% of the limit by default.
@@ -3245,13 +3248,20 @@ mod tests {
         );
         assert!(previous.end == current.start && previous.start >= s.start);
         let daily_rate = |from: NaiveDate, to: NaiveDateTime| {
-            let days = (to - from.and_time(NaiveTime::MIN)).num_seconds() as f64 / 86_400.0;
+            let days = (to - from.utc_and_time(NaiveTime::MIN)).num_seconds() as f64 / 86_400.0;
             total(&s.events, from, to).to_f64().unwrap() / days
         };
-        let previous_rate = daily_rate(previous.start, previous.end.and_time(NaiveTime::MIN));
+        let previous_rate = daily_rate(previous.start, previous.end.utc_and_time(NaiveTime::MIN));
         let ratio = daily_rate(current.start, now) / previous_rate;
         assert!(previous_rate >= 1.0, "previous rate {previous_rate}");
         assert!(ratio < 0.5, "ratio {ratio}");
-        assert!(elapsed_fraction(current.start, current.end, now) >= 0.25);
+        assert!(
+            elapsed_fraction(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
+                current.start,
+                current.end,
+                now,
+            ) >= 0.25
+        );
     }
 }

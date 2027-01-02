@@ -3,6 +3,7 @@
 //! back on notes, latest lines first or by unused time past an ending (R-077, R-078).
 
 use crate::services::invoices::AdjustmentCoupons;
+use common_domain::timezone_history::TimezoneHistory;
 use std::collections::{BTreeSet, HashMap};
 
 use billing_core::charge::{ChargeKey, ChargeKind, Fee};
@@ -18,7 +19,7 @@ use diesel_models::slot_transactions::SlotTransactionRow;
 use error_stack::Report;
 use rust_decimal::Decimal;
 
-use super::bill::{Decision, as_written, decide, lineages_of, midnight, render, row_of};
+use super::bill::{Decision, as_written, decide, lineages_of, render, row_of};
 use super::issued::{Issued, load_billed, noted_from};
 use super::load::{Overlay, load_facts_with};
 use super::pricer::{StoreFee, StorePricer};
@@ -87,15 +88,16 @@ pub(in crate::services) struct Change {
 }
 
 impl Change {
-    /// Fee rows or seats written from `on`, read at its midnight.
+    /// Fee rows or seats written from `on`, read at its start in the customer's calendar.
     pub(in crate::services) fn of_rows(
+        timezone_history: &TimezoneHistory,
         on: NaiveDate,
         give_back: GiveBack,
         label: &'static str,
     ) -> Self {
         Change {
             on,
-            at: midnight(on),
+            at: timezone_history.start_of(on),
             touched: Touched::Changed,
             give_back,
             previous_period_start: None,
@@ -341,8 +343,9 @@ fn plan(
     touched: &BTreeSet<Fee>,
     change: &Change,
     own: &[DocumentSlot],
+    timezone_history: &TimezoneHistory,
     watermark: Option<NaiveDate>,
-    noted: &HashMap<String, Vec<(NaiveDate, i64)>>,
+    noted: &HashMap<String, Vec<(DateTime<Utc>, i64)>>,
     read: &[UsagePeriod],
     drafts: &BTreeSet<String>,
     ending: Option<NaiveDate>,
@@ -506,7 +509,8 @@ fn plan(
                 watermark.map(|w| {
                     (
                         w,
-                        owed_since(evaluation, &charge.key, w) + noted_from(noted, &lines, w),
+                        owed_since(evaluation, &charge.key, timezone_history, w)
+                            + noted_from(noted, &lines, timezone_history, w),
                     )
                 }),
                 false,
@@ -564,12 +568,19 @@ fn plan(
 }
 
 /// What the charges of `key` due on or after the watermark `w` owe.
-fn owed_since(evaluation: &Evaluation, key: &ChargeKey, w: NaiveDate) -> i64 {
+fn owed_since(
+    evaluation: &Evaluation,
+    key: &ChargeKey,
+    timezone_history: &TimezoneHistory,
+    w: NaiveDate,
+) -> i64 {
     evaluation
         .charges
         .iter()
         .filter(|charge| {
-            charge.key == *key && !charge.is_commitment() && charge.due_at >= midnight(w)
+            charge.key == *key
+                && !charge.is_commitment()
+                && charge.due_at >= timezone_history.start_of(w)
         })
         .map(|charge| charge.amount)
         .sum()
@@ -648,7 +659,7 @@ async fn with_usage_past_the_cutoff(
         !line.voided
             && touched.contains(&line.key.fee)
             && matches!(line.key.kind, ChargeKind::Usage { .. })
-            && midnight(line.until) > change.at
+            && loaded.facts.timezone_history.start_of(line.until) > change.at
     }) {
         let period = UsagePeriod {
             key: line.key.clone(),
@@ -659,8 +670,8 @@ async fn with_usage_past_the_cutoff(
     }
     let within = |period: &UsagePeriod, need: &billing_core::evaluate::UsageNeed| {
         need.fee == period.key.fee
-            && midnight(period.key.from) <= need.read.window.from
-            && need.read.window.until <= midnight(period.key.until)
+            && loaded.facts.timezone_history.start_of(period.key.from) <= need.read.window.from
+            && need.read.window.until <= loaded.facts.timezone_history.start_of(period.key.until)
     };
     let needs: Vec<_> = evaluation
         .usage_needed
@@ -828,6 +839,7 @@ async fn evaluated(
         &touched,
         change,
         &own,
+        &loaded.facts.timezone_history,
         loaded.facts.reconcile_from,
         &billed.noted,
         &read,
@@ -1201,10 +1213,11 @@ pub(in crate::services) async fn seat_purchase(
     conn: &mut PgConn,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
+    timezone_history: &TimezoneHistory,
     on: NaiveDate,
     bought: &Bought,
 ) -> StoreResult<Option<SeatDocuments>> {
-    let change = Change::of_rows(on, GiveBack::LatestFirst, "seats");
+    let change = Change::of_rows(timezone_history, on, GiveBack::LatestFirst, "seats");
     let hypothesis = Hypothesis {
         bought: Some(bought.clone()),
         ..Hypothesis::default()
@@ -1256,9 +1269,9 @@ pub(in crate::services) async fn fee_periods_on(
     lineages: &[Fee],
 ) -> StoreResult<Vec<Option<(NaiveDate, NaiveDate)>>> {
     let mut loaded = load_facts_with(conn, tenant_id, subscription_id, on, None, None).await?;
-    as_written(&mut loaded.facts, midnight(on));
-    let evaluation =
-        evaluate(&loaded.facts, midnight(on), None, &StorePricer).map_err(pricing_error)?;
+    let at = loaded.facts.timezone_history.start_of(on);
+    as_written(&mut loaded.facts, at);
+    let evaluation = evaluate(&loaded.facts, at, None, &StorePricer).map_err(pricing_error)?;
     Ok(lineages
         .iter()
         .map(|lineage| {
@@ -1284,9 +1297,15 @@ pub(in crate::services) async fn add_on_purchase(
     conn: &mut PgConn,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
+    timezone_history: &TimezoneHistory,
     overlay: &Overlay,
 ) -> StoreResult<ChangeDocuments> {
-    let change = Change::of_rows(overlay.rows.on, GiveBack::LatestFirst, "add-on purchase");
+    let change = Change::of_rows(
+        timezone_history,
+        overlay.rows.on,
+        GiveBack::LatestFirst,
+        "add-on purchase",
+    );
     let hypothesis = Hypothesis {
         bought: None,
         only: overlay
@@ -1579,6 +1598,7 @@ impl Services {
                 conn,
                 subscription.tenant_id,
                 subscription.id,
+                &subscription.timezone_history,
                 change.at,
                 requested_at,
             )
@@ -1630,6 +1650,7 @@ mod tests {
     use billing_core::facts::{Ending, EndingKind, PlanWindow, Start};
     use billing_core::issued::IssuedKind;
     use common_domain::ids::{PlanVersionId, SubscriptionPriceComponentId};
+    use common_domain::timezone::Timezone;
     use std::collections::BTreeMap;
 
     use crate::services::evaluate::pricer::UnitConversion;
@@ -1743,6 +1764,7 @@ mod tests {
                 pinned: BTreeMap::new(),
                 rate_card: None,
                 folded_dimensions: Vec::new(),
+                timezone_history: TimezoneHistory::UTC.clone(),
             },
         }
     }
@@ -1753,11 +1775,12 @@ mod tests {
         ending: Option<Ending>,
     ) -> Facts<StoreFee> {
         Facts {
+            timezone_history: TimezoneHistory::UTC.clone(),
             subscription: subscription(),
             billing_day_anchor: 1,
             start: Start {
                 date: start,
-                settled: Some(midnight(start)),
+                settled: Some(Timezone::UTC.start_of(start)),
                 checkout: false,
                 usage_from: None,
             },
@@ -1828,6 +1851,7 @@ mod tests {
             &touched(facts, change),
             change,
             own,
+            &facts.timezone_history,
             facts.reconcile_from,
             &HashMap::new(),
             &[],
@@ -1862,7 +1886,12 @@ mod tests {
             None,
         );
         let lines = [issued("starter", 1, d(1, 1), d(2, 1), 2_900)];
-        let change = Change::of_rows(d(1, 16), GiveBack::Unused, "plan change");
+        let change = Change::of_rows(
+            &common_domain::timezone_history::TimezoneHistory::UTC,
+            d(1, 16),
+            GiveBack::Unused,
+            "plan change",
+        );
         assert_eq!(
             planned(&facts, &lines, &change),
             Planned {
@@ -1889,7 +1918,12 @@ mod tests {
             None,
         );
         let lines = [issued("january", 1, d(1, 1), d(2, 1), 3_100)];
-        let change = Change::of_rows(d(1, 11), GiveBack::LatestFirst, "amendment");
+        let change = Change::of_rows(
+            &common_domain::timezone_history::TimezoneHistory::UTC,
+            d(1, 11),
+            GiveBack::LatestFirst,
+            "amendment",
+        );
         assert_eq!(
             planned(&facts, &lines, &change),
             Planned {
@@ -1915,7 +1949,12 @@ mod tests {
             None,
         );
         let lines = [issued("january", 1, d(1, 1), d(2, 1), 1_500)];
-        let change = Change::of_rows(d(1, 11), GiveBack::LatestFirst, "amendment");
+        let change = Change::of_rows(
+            &common_domain::timezone_history::TimezoneHistory::UTC,
+            d(1, 11),
+            GiveBack::LatestFirst,
+            "amendment",
+        );
         assert_eq!(
             planned(&facts, &lines, &change),
             Planned {
@@ -1941,16 +1980,17 @@ mod tests {
                 row(1, 11, 310, d(10, 1), Some(d(10, 11))),
                 row(1, 12, 620, d(10, 11), None),
             ],
-            Some(Ending {
-                at: midnight(d(10, 17)),
-                kind: EndingKind::Cancel,
-            }),
+            Some(Ending::new(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
+                Timezone::UTC.start_of(d(10, 17)),
+                EndingKind::Cancel,
+            )),
         );
         let lines = [
             issued("first", 1, d(10, 1), d(11, 1), 31_000),
             issued("raised", 1, d(10, 11), d(11, 1), 21_000),
         ];
-        let change = Change::of_ending(d(10, 17), midnight(d(10, 17)));
+        let change = Change::of_ending(d(10, 17), Timezone::UTC.start_of(d(10, 17)));
         let planned = planned(&facts, &lines, &change);
         let mut credits = planned.credits;
         credits.sort();
@@ -1976,16 +2016,17 @@ mod tests {
         let facts = facts(
             d(1, 1),
             vec![row(1, 11, 29, d(1, 1), None)],
-            Some(Ending {
-                at: midnight(d(2, 1)),
-                kind: EndingKind::Cancel,
-            }),
+            Some(Ending::new(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
+                Timezone::UTC.start_of(d(2, 1)),
+                EndingKind::Cancel,
+            )),
         );
         let lines = [
             issued("january", 1, d(1, 1), d(2, 1), 2_900),
             issued("february", 1, d(2, 1), d(3, 1), 2_900),
         ];
-        let change = Change::of_ending(d(2, 1), midnight(d(2, 1)));
+        let change = Change::of_ending(d(2, 1), Timezone::UTC.start_of(d(2, 1)));
         let planned = planned(&facts, &lines, &change);
         assert_eq!(planned.credits, vec![("february".to_owned(), 2_900)]);
         assert_eq!(
@@ -2033,7 +2074,12 @@ mod tests {
             None,
         );
         let lines = [issued("other", 1, d(1, 1), d(2, 1), 5_000)];
-        let change = Change::of_rows(d(1, 16), GiveBack::LatestFirst, "amendment");
+        let change = Change::of_rows(
+            &common_domain::timezone_history::TimezoneHistory::UTC,
+            d(1, 16),
+            GiveBack::LatestFirst,
+            "amendment",
+        );
         // 1000 × 16/31 = 516.13 → 516 for the add-on; lineage 1 untouched.
         assert_eq!(
             planned(&facts, &lines, &change),
@@ -2086,7 +2132,12 @@ mod tests {
             seats: i64::try_from(added).unwrap_or(i64::MAX),
         };
         with_bought(&mut facts, &bought, on);
-        let change = Change::of_rows(on, GiveBack::LatestFirst, "seats");
+        let change = Change::of_rows(
+            &common_domain::timezone_history::TimezoneHistory::UTC,
+            on,
+            GiveBack::LatestFirst,
+            "seats",
+        );
         let evaluation = evaluate(&facts, change.at, None, &StorePricer).unwrap();
         let touched: BTreeSet<Fee> = bought.lineages.iter().cloned().collect();
         let planned = plan(
@@ -2095,6 +2146,7 @@ mod tests {
             &touched,
             &change,
             own,
+            &facts.timezone_history,
             None,
             &HashMap::new(),
             &[],
@@ -2113,7 +2165,12 @@ mod tests {
     #[test]
     fn a_give_back_split_with_a_drafts_line_waits_for_the_draft() {
         let facts = facts(d(1, 1), vec![row(1, 10, 31, d(1, 1), Some(d(1, 20)))], None);
-        let change = Change::of_rows(d(1, 20), GiveBack::Unused, "plan change");
+        let change = Change::of_rows(
+            &common_domain::timezone_history::TimezoneHistory::UTC,
+            d(1, 20),
+            GiveBack::Unused,
+            "plan change",
+        );
         let evaluation = evaluate(&facts, change.at, None, &StorePricer).unwrap();
         let touched = BTreeSet::from([lineage(1)]);
         let mut january = issued("january", 1, d(1, 1), d(2, 1), 3100);
@@ -2125,6 +2182,7 @@ mod tests {
                 &touched,
                 &change,
                 &[],
+                &facts.timezone_history,
                 None,
                 &HashMap::new(),
                 &[],
@@ -2251,7 +2309,12 @@ mod tests {
             ],
             None,
         );
-        let change = Change::of_rows(d(1, 16), GiveBack::LatestFirst, "amendment");
+        let change = Change::of_rows(
+            &common_domain::timezone_history::TimezoneHistory::UTC,
+            d(1, 16),
+            GiveBack::LatestFirst,
+            "amendment",
+        );
         assert!(touched(&facts, &change).is_empty());
     }
 
@@ -2271,7 +2334,12 @@ mod tests {
         );
         facts.reconcile_from = Some(d(2, 1));
         let lines = [issued("january", 1, d(1, 1), d(2, 1), 100)];
-        let change = Change::of_rows(d(2, 1), GiveBack::LatestFirst, "amendment");
+        let change = Change::of_rows(
+            &common_domain::timezone_history::TimezoneHistory::UTC,
+            d(2, 1),
+            GiveBack::LatestFirst,
+            "amendment",
+        );
         assert_eq!(planned(&facts, &lines, &change), Planned::default());
     }
 
@@ -2297,7 +2365,12 @@ mod tests {
         );
         facts.reconcile_from = Some(d(2, 1));
         let lines = [issued("january", 1, d(1, 1), d(2, 1), 6_000)];
-        let change = Change::of_rows(d(2, 15), GiveBack::LatestFirst, "amendment");
+        let change = Change::of_rows(
+            &common_domain::timezone_history::TimezoneHistory::UTC,
+            d(2, 15),
+            GiveBack::LatestFirst,
+            "amendment",
+        );
         assert_eq!(
             planned(&facts, &lines, &change),
             Planned {

@@ -625,16 +625,16 @@ fn to_api(coupon: DomainCoupon, names: &CouponNames) -> Coupon {
         discount,
         duration,
         offer,
-        valid_from: coupon.valid_from.map(Into::into),
-        expires_at: coupon.expires_at.map(Into::into),
+        valid_from: coupon.valid_from.map(ApiDateTime::utc),
+        expires_at: coupon.expires_at.map(ApiDateTime::utc),
         redemption_limit: coupon.redemption_limit,
         reusable: coupon.reusable,
         redemption_count: coupon.redemption_count,
-        last_redemption_at: coupon.last_redemption_at.map(Into::into),
+        last_redemption_at: coupon.last_redemption_at.map(ApiDateTime::utc),
         disabled: coupon.disabled,
         archived: coupon.archived_at.is_some(),
-        created_at: coupon.created_at.into(),
-        updated_at: coupon.updated_at.into(),
+        created_at: ApiDateTime::utc(coupon.created_at),
+        updated_at: ApiDateTime::utc(coupon.updated_at),
     }
 }
 

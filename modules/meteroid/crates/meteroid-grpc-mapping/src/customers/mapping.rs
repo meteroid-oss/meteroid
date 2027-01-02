@@ -139,10 +139,20 @@ pub mod customer {
         type Error = Report<StoreError>;
 
         fn try_from(value: domain::Customer) -> Result<Self, Self::Error> {
+            let now = common_clock::now();
+            let timezone = value.timezone_at(now).name().to_owned();
+            let scheduled_timezone_change = value.scheduled_timezone_change(now).map(|switch| {
+                server::ScheduledTimezoneChange {
+                    timezone: switch.timezone.name().to_owned(),
+                    effective_on: Some(switch.effective_on.to_string()),
+                }
+            });
             Ok(ServerCustomerWrapper(server::Customer {
                 id: value.id.as_proto(),
                 local_id: value.id.as_proto(), // todo remove me
                 invoicing_entity_id: value.invoicing_entity_id.as_proto(),
+                timezone,
+                scheduled_timezone_change,
                 name: value.name,
                 customer_type: customer_type_to_server(value.customer_type) as i32,
                 first_name: value.first_name,

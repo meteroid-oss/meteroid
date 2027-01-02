@@ -186,14 +186,27 @@ impl ScheduleFixtures for Services {
     ) -> StoreResult<SubscriptionTerm> {
         let (actor, input, waiver) = (&actor, &input, &waiver);
         ScheduleKernel::of(self)
-            .under_lock(actor, tenant_id, subscription_id, |kernel, conn| {
-                async move {
-                    kernel
-                        .set_term_tx(conn, actor, tenant_id, subscription_id, input, Some(waiver))
-                        .await
-                }
-                .scope_boxed()
-            })
+            .under_lock(
+                actor,
+                tenant_id,
+                subscription_id,
+                |kernel, conn, timezone_history| {
+                    async move {
+                        kernel
+                            .set_term_tx(
+                                conn,
+                                actor,
+                                &timezone_history,
+                                tenant_id,
+                                subscription_id,
+                                input,
+                                Some(waiver),
+                            )
+                            .await
+                    }
+                    .scope_boxed()
+                },
+            )
             .await
     }
 
@@ -206,14 +219,26 @@ impl ScheduleFixtures for Services {
     ) -> StoreResult<TimelineItem> {
         let (actor, input) = (&actor, &input);
         ScheduleKernel::of(self)
-            .under_lock(actor, tenant_id, subscription_id, |kernel, conn| {
-                async move {
-                    kernel
-                        .write_item_tx(conn, actor, tenant_id, subscription_id, input)
-                        .await
-                }
-                .scope_boxed()
-            })
+            .under_lock(
+                actor,
+                tenant_id,
+                subscription_id,
+                |kernel, conn, timezone_history| {
+                    async move {
+                        kernel
+                            .write_item_tx(
+                                conn,
+                                actor,
+                                &timezone_history,
+                                tenant_id,
+                                subscription_id,
+                                input,
+                            )
+                            .await
+                    }
+                    .scope_boxed()
+                },
+            )
             .await
     }
 
@@ -226,14 +251,26 @@ impl ScheduleFixtures for Services {
     ) -> StoreResult<DatedDiscount> {
         let (actor, input) = (&actor, &input);
         ScheduleKernel::of(self)
-            .under_lock(actor, tenant_id, subscription_id, |kernel, conn| {
-                async move {
-                    kernel
-                        .write_discount_tx(conn, actor, tenant_id, subscription_id, input)
-                        .await
-                }
-                .scope_boxed()
-            })
+            .under_lock(
+                actor,
+                tenant_id,
+                subscription_id,
+                |kernel, conn, timezone_history| {
+                    async move {
+                        kernel
+                            .write_discount_tx(
+                                conn,
+                                actor,
+                                &timezone_history,
+                                tenant_id,
+                                subscription_id,
+                                input,
+                            )
+                            .await
+                    }
+                    .scope_boxed()
+                },
+            )
             .await
     }
 
@@ -246,14 +283,26 @@ impl ScheduleFixtures for Services {
     ) -> StoreResult<()> {
         let actor = &actor;
         ScheduleKernel::of(self)
-            .under_lock(actor, tenant_id, subscription_id, |kernel, conn| {
-                async move {
-                    kernel
-                        .remove_item_tx(conn, actor, tenant_id, subscription_id, item_id)
-                        .await
-                }
-                .scope_boxed()
-            })
+            .under_lock(
+                actor,
+                tenant_id,
+                subscription_id,
+                |kernel, conn, timezone_history| {
+                    async move {
+                        kernel
+                            .remove_item_tx(
+                                conn,
+                                actor,
+                                &timezone_history,
+                                tenant_id,
+                                subscription_id,
+                                item_id,
+                            )
+                            .await
+                    }
+                    .scope_boxed()
+                },
+            )
             .await
     }
 

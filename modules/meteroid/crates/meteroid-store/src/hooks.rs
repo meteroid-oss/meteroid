@@ -896,6 +896,22 @@ pub trait CreditControlHooks: Send + Sync {
     }
 }
 
+/// A module keeping times derived from a customer's days (ADR-0029): when the customer's zones
+/// change, it moves them in the caller's transaction, under the customer lock it holds.
+#[async_trait::async_trait]
+pub trait TimezoneHooks: Send + Sync {
+    /// The customer's zones change from `before` to `after`, both its full histories; nothing
+    /// before `from` moves.
+    async fn timezone_changed_tx(
+        &self,
+        conn: &mut PgConn,
+        lock: &CustomerLock,
+        before: &common_domain::timezone_history::TimezoneHistory,
+        after: &common_domain::timezone_history::TimezoneHistory,
+        from: DateTime<Utc>,
+    ) -> StoreResult<()>;
+}
+
 pub struct NoCreditControls;
 
 impl CreditControlHooks for NoCreditControls {}
@@ -908,6 +924,8 @@ pub struct StoreHooks {
     pub credit: Arc<dyn CreditControlHooks>,
     pub segments: Arc<dyn SegmentHooks>,
     pub email_audiences: Arc<dyn EmailAudiences>,
+    /// Every module keeping times derived from a customer's days.
+    pub timezone: Vec<Arc<dyn TimezoneHooks>>,
     /// Every module's configuration tables, copied after core's.
     pub tenant_copy: Vec<ModuleTenantCopy>,
 }
@@ -924,6 +942,7 @@ pub struct ModuleTenantCopy {
 impl Default for StoreHooks {
     fn default() -> Self {
         Self {
+            timezone: Vec::new(),
             signals: Arc::new(NoSignalHooks),
             members: Arc::new(NoMemberHooks),
             credit: Arc::new(NoCreditControls),

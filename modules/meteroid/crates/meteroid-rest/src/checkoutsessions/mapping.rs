@@ -3,6 +3,7 @@ use super::model::{
     CheckoutType as RestCheckoutType,
 };
 use meteroid_domain::checkout_sessions::{CheckoutSession, CheckoutSessionStatus, CheckoutType};
+use meteroid_rest_common::datetime::ApiDateTime;
 
 pub fn domain_to_rest(
     session: CheckoutSession,
@@ -23,9 +24,9 @@ pub fn domain_to_rest(
         trial_duration_days: session.trial_duration_days,
         status: status_domain_to_rest(session.status),
         checkout_type: checkout_type_domain_to_rest(session.checkout_type)?,
-        created_at: session.created_at.into(),
-        expires_at: session.expires_at.map(Into::into),
-        completed_at: session.completed_at.map(Into::into),
+        created_at: ApiDateTime::utc(session.created_at),
+        expires_at: session.expires_at.map(ApiDateTime::utc),
+        completed_at: session.completed_at.map(ApiDateTime::utc),
         subscription_id: session.subscription_id,
         checkout_url,
         payment_methods_config: session.payment_methods_config.map(Into::into),

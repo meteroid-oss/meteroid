@@ -245,6 +245,12 @@ async fn estimate_draft_units(
     at: DateTime<Utc>,
 ) -> StoreResult<()> {
     let overflow = || invalid("credit usage exceeds the supported range");
+    let timezone_history = diesel_models::customers::CustomerRow::timezone_history_of(
+        conn,
+        invoice.tenant_id,
+        invoice.customer_id,
+    )
+    .await?;
     let owners = LineOwners::load_tx(conn, invoice.tenant_id, &invoice.line_items).await?;
     // Per unit: what each subscription's lines show covered by the end of their dates, and the
     // periods they bill.
@@ -318,7 +324,7 @@ async fn estimate_draft_units(
         let held =
             settlement_holdings_tx(conn, invoice.tenant_id, &kept_settlements, GrantPool::All)
                 .await?;
-        let kept = assign_settled(&held, &shown)?;
+        let kept = assign_settled(&timezone_history, &held, &shown)?;
         let candidates = book.candidates_tx(conn, &code).await?;
         let fresh = allocate(&candidates, &shown.remainder(&kept)?, at, GrantPool::All)?;
         book.record(Drawn {
@@ -533,6 +539,17 @@ impl Services {
             .collect::<StoreResult<Vec<_>>>()?;
         let live = SubscriptionRow::find_active_by_customer(conn, customer_id, tenant_id).await?;
         let stops = list_scheduled_stops(conn, tenant_id, customer_id).await?;
+        let timezone_history = match subject {
+            Some(details) => details.subscription.timezone_history.clone(),
+            None => {
+                diesel_models::customers::CustomerRow::timezone_history_of(
+                    conn,
+                    tenant_id,
+                    customer_id,
+                )
+                .await?
+            }
+        };
         let shared_credit =
             CustomerCreditGrantRow::list_available_for_customers(conn, tenant_id, &[customer_id])
                 .await?
@@ -551,7 +568,7 @@ impl Services {
                 let stop = stops
                     .iter()
                     .filter(|(id, _)| *id == row.id)
-                    .map(|(_, at)| at.date())
+                    .map(|(_, at)| timezone_history.day_of(at.and_utc()))
                     .filter(|day| *day <= period_end)
                     .min();
                 Some(BillingSlot {

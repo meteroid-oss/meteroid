@@ -5,6 +5,7 @@
 //! a usage filter answers a check naming no resource.
 use chrono::{Datelike, Months, Utc};
 use common_domain::ids::{BaseId, CustomerId, TenantId};
+use common_domain::timezone::UtcDayOf;
 use meteroid::migrations;
 use meteroid_domain::entitlement_checks::{ResolvedCustomer, ResolvedLevel};
 use meteroid_domain::entitlement_fold::{GrantValue, LimitValue};
@@ -55,7 +56,7 @@ async fn upgrade(url: &str) -> Result<(), Box<dyn std::error::Error>> {
 async fn v2_3_3_entitlements_resolve_as_before_after_the_upgrade() -> TestResult {
     let (_container, base_url) = server("entitlements-v1-conversion").await;
     let AtV233 { url, db, tenant } = at_v2_3_3(&base_url).await?;
-    let today = Utc::now().date_naive();
+    let today = Utc::now().utc_day();
     let period_start = today.with_day(1).expect("the month's first day");
     let (start, next) = (period_start - Months::new(1), period_start + Months::new(1));
     let [

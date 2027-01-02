@@ -15,6 +15,7 @@ use common_domain::actor::Actor;
 use common_domain::ids::{
     AliasOr, BaseId, CustomerId, CustomerPaymentMethodId, EntitlementEntityId, ProductId, TenantId,
 };
+use common_domain::timezone::UtcDayOf;
 use diesel::{QueryableByName, sql_query, sql_types};
 use diesel_async::{AsyncConnection, SimpleAsyncConnection};
 use diesel_models::PgConn;
@@ -190,7 +191,7 @@ async fn customer_and_tenant_writers_bump_their_tokens() -> TestResult {
         Ok(subscription()
             .customer(CUST_UBER_ID)
             .plan_version(PLAN_VERSION_1_LEETCODE_ID)
-            .start_date(Utc::now().date_naive())
+            .start_date(Utc::now().utc_day())
             .on_start()
             .no_trial()
             .create(env.services())
@@ -222,7 +223,7 @@ async fn customer_and_tenant_writers_bump_their_tokens() -> TestResult {
     .await?;
 
     let draft = env
-        .insert_draft_invoice(subscription_id, Utc::now().date_naive() + Days::new(40))
+        .insert_draft_invoice(subscription_id, Utc::now().utc_day() + Days::new(40))
         .await;
     expect_bump(&mut conn, "draft delete", uber, async {
         env.store()

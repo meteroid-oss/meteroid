@@ -2,8 +2,9 @@ use crate::services::Services;
 use crate::services::subscriptions::mrr::subscription_movement;
 use crate::services::subscriptions::plan_change_credit::CancellationRecord;
 use crate::store::PgConn;
-use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
+use chrono::{NaiveDate, NaiveDateTime};
 use common_domain::ids::{SubscriptionId, TenantId};
+use common_domain::timezone_history::TimezoneHistory;
 use diesel_models::enums::{MrrMovementType, SubscriptionEventType};
 use diesel_models::invoices::InvoiceRow;
 use diesel_models::subscription_events::SubscriptionEventRow;
@@ -26,10 +27,16 @@ pub(in crate::services) fn issues_final_invoices() -> bool {
 }
 
 /// Whether an immediate cancellation at `usage_cutoff` left usage to bill on `on`, after midnight.
-fn final_window_open(on: NaiveDate, usage_cutoff: Option<NaiveDateTime>) -> bool {
+fn final_window_open(
+    timezone_history: &TimezoneHistory,
+    on: NaiveDate,
+    usage_cutoff: Option<NaiveDateTime>,
+) -> bool {
     ISSUES_FINAL_INVOICES
-        && usage_cutoff
-            .is_some_and(|cutoff| cutoff.date() == on && cutoff > on.and_time(NaiveTime::MIN))
+        && usage_cutoff.is_some_and(|cutoff| {
+            let cutoff = cutoff.and_utc();
+            timezone_history.day_of(cutoff) == on && cutoff > timezone_history.start_of(on)
+        })
 }
 
 /// Whether an immediate cancellation on `on` bills what the period consumed until then on a final
@@ -37,12 +44,16 @@ fn final_window_open(on: NaiveDate, usage_cutoff: Option<NaiveDateTime>) -> bool
 /// invoice billing in advance), and that invoice holds the period's key.
 pub(in crate::services) async fn ends_with_final_invoice(
     conn: &mut PgConn,
+    timezone_history: &TimezoneHistory,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
     on: NaiveDate,
     usage_cutoff: Option<NaiveDateTime>,
 ) -> StoreResult<bool> {
-    if !final_window_open(on, usage_cutoff) {
+    if !ISSUES_FINAL_INVOICES || usage_cutoff.is_none() {
+        return Ok(false);
+    }
+    if !final_window_open(timezone_history, on, usage_cutoff) {
         return Ok(false);
     }
     Ok(Box::pin(InvoiceRow::find_existing_recurring_invoice(
@@ -61,6 +72,7 @@ pub(in crate::services) async fn ends_with_final_invoice(
 /// cancellation was requested, or, for a backdated one, kept: any but a draft it closes.
 pub(in crate::services) async fn ending_day_invoiced(
     conn: &mut PgConn,
+    timezone_history: &TimezoneHistory,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
     endings: &[SubscriptionEndingRow],
@@ -72,13 +84,13 @@ pub(in crate::services) async fn ending_day_invoiced(
         conn,
         tenant_id,
         subscription_id,
-        cancel.at.date(),
+        timezone_history.day_of(cancel.at.and_utc()),
     )
     .await
     .map_err(Into::<Report<StoreError>>::into)?
     .is_some_and(|invoice| {
         use diesel_models::enums::InvoiceStatusEnum;
-        if cancel.is_backdated_cancellation() {
+        if cancel.is_backdated_cancellation(timezone_history) {
             // Written after the request (a voided period billed again), a draft is its own.
             !matches!(
                 invoice.status,

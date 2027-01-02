@@ -1,9 +1,11 @@
 //! A subscription's grants as read (ADR 0019 §6): each grant of the offers applied to it, its
 //! window's dates there, its status and the engine rows it wrote.
+use common_domain::timezone_history::TimezoneHistory;
 use std::collections::HashMap;
 
-use common_domain::ids::{OfferApplicationId, OfferGrantId, SubscriptionId, TenantId};
+use common_domain::ids::{CustomerId, OfferApplicationId, OfferGrantId, SubscriptionId, TenantId};
 use diesel_models::PgConn;
+use diesel_models::customers::CustomerRow;
 use diesel_models::offers::{OfferApplicationItemRow, OfferApplicationRow};
 use itertools::Itertools;
 
@@ -74,9 +76,23 @@ pub(crate) async fn subscription_grants_tx(
     .map(|row| (row.grant.id, (row.grant.effective_at, row.grant.expires_at)))
     .collect();
 
-    let today = common_clock::now().date_naive();
+    let mut timezone_histories: HashMap<CustomerId, TimezoneHistory> = HashMap::new();
+    let customer_ids: Vec<CustomerId> = applications
+        .iter()
+        .map(|a| a.customer_id)
+        .unique()
+        .collect();
+    for customer_id in customer_ids {
+        let timezone_history =
+            db(CustomerRow::timezone_history_of(conn, tenant_id, customer_id).await)?;
+        timezone_histories.insert(customer_id, timezone_history);
+    }
+
+    let now = common_clock::now();
     let mut out: HashMap<SubscriptionId, Vec<SubscriptionGrant>> = HashMap::new();
     for row in applications {
+        let timezone_history = &timezone_histories[&row.customer_id];
+        let today = timezone_history.day_of(now);
         let application = OfferApplication::try_from(row)?;
         for grant_id in &application.grant_ids {
             let Some(grant) = grants.get(grant_id) else {
@@ -101,7 +117,10 @@ pub(crate) async fn subscription_grants_tx(
                 .iter()
                 .find_map(|i| match GrantTarget::parse(&i.kind, i.target_id) {
                     Some(GrantTarget::CreditGrant(id)) => funded.get(&id).map(|(from, until)| {
-                        (from.date_naive(), until.map(|until| until.date_naive()))
+                        (
+                            timezone_history.day_of(*from),
+                            until.map(|until| timezone_history.day_of(until)),
+                        )
                     }),
                     _ => None,
                 })
@@ -123,7 +142,7 @@ pub(crate) async fn subscription_grants_tx(
                     .iter()
                     .filter_map(|i| i.ends_at)
                     .min()
-                    .map(|at| at.date())
+                    .map(|at| timezone_history.day_of(at.and_utc()))
             };
             let status = if application.withdrawn_at.is_some() {
                 GrantStatus::Withdrawn

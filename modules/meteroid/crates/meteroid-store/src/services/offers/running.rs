@@ -1,10 +1,11 @@
 //! A running subscription given an offer or a code (R-184), and its grants ended early (R-185).
-use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use common_domain::actor::Actor;
 use common_domain::ids::{
     AddOnId, BaseId, CouponId, CreditGrantId, CustomerId, OfferApplicationId, OfferGrantId,
     OfferId, SubscriptionId, TenantId,
 };
+use common_domain::timezone_history::TimezoneHistory;
 use diesel_models::PgConn;
 use diesel_models::applied_coupons::{AppliedCouponDetailedRow, AppliedCouponRow};
 use diesel_models::customer_credit::CustomerCreditGrantRow;
@@ -32,25 +33,22 @@ use meteroid_domain::offers::{GrantDefinition, GrantTarget, Offer, OfferSource};
 use meteroid_domain::usage_alert_events::GrantEndReason;
 use meteroid_domain::{Subscription, SubscriptionDetails, SubscriptionStatusEnum};
 
-fn midnight(day: NaiveDate) -> DateTime<Utc> {
-    day.and_time(NaiveTime::MIN).and_utc()
-}
-
 fn not_found(message: impl Into<String>) -> Report<StoreError> {
     Report::new(StoreError::ValueNotFound(message.into()))
 }
 
 /// The customer of the subscription locked, its billing inputs bumped: open drafts recompute.
+/// Gives the customer's zones, read with the lock.
 async fn lock_tx(
     conn: &mut PgConn,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
-) -> StoreResult<()> {
+) -> StoreResult<TimezoneHistory> {
     let lock = SubscriptionRow::lock_customer_of_tenant(conn, tenant_id, subscription_id)
         .await
         .map_err(Into::<Report<StoreError>>::into)?;
     diesel_models::query::credit_inputs::bump_customer(conn, &lock).await?;
-    Ok(())
+    Ok(lock.timezone_history().clone())
 }
 
 /// A subscription given something mid-life runs: active or in its trial, activated, no
@@ -319,16 +317,17 @@ pub(in crate::services) async fn apply_now_tx(
         customer_id: subscription.customer_id,
         current_period_start: subscription.current_period_start,
         billing_day_anchor: u32::from(subscription.billing_day_anchor),
+        timezone_history: subscription.timezone_history.clone(),
     };
     let application = apply::insert_application_tx(
         conn,
         actor,
-        owner,
+        owner.clone(),
         offer.id,
         None,
         source,
         &offer.grants.iter().map(|g| g.id).collect::<Vec<_>>(),
-        now.date_naive(),
+        subscription.timezone_history.day_of(now),
         discounts_from,
         now.naive_utc(),
     )
@@ -527,7 +526,7 @@ pub(in crate::services) async fn end_grant_tx(
     subscription_id: SubscriptionId,
     grant_id: OfferGrantId,
 ) -> StoreResult<()> {
-    lock_tx(conn, tenant_id, subscription_id).await?;
+    let timezone_history = lock_tx(conn, tenant_id, subscription_id).await?;
     let application =
         db(OfferApplicationRow::list_by_subscriptions(conn, &tenant_id, &[subscription_id]).await)?
             .into_iter()
@@ -537,7 +536,16 @@ pub(in crate::services) async fn end_grant_tx(
                     "grant {grant_id} is not given to subscription {subscription_id}"
                 ))
             })?;
-    end_grants_tx(services, conn, actor, tenant_id, &application, &[grant_id]).await
+    end_grants_tx(
+        services,
+        conn,
+        actor,
+        tenant_id,
+        &timezone_history,
+        &application,
+        &[grant_id],
+    )
+    .await
 }
 
 /// The redemption of `coupon_id` on the subscription ended now (R-185): every grant of the
@@ -551,13 +559,22 @@ pub(in crate::services) async fn end_coupon_tx(
     subscription_id: SubscriptionId,
     coupon_id: CouponId,
 ) -> StoreResult<()> {
-    lock_tx(conn, tenant_id, subscription_id).await?;
+    let timezone_history = lock_tx(conn, tenant_id, subscription_id).await?;
     if let Some(application) =
         db(OfferApplicationRow::find_by_coupon(conn, &tenant_id, subscription_id, coupon_id).await)?
     {
         let grant_ids: Vec<OfferGrantId> =
             application.grant_ids.iter().flatten().copied().collect();
-        return end_grants_tx(services, conn, actor, tenant_id, &application, &grant_ids).await;
+        return end_grants_tx(
+            services,
+            conn,
+            actor,
+            tenant_id,
+            &timezone_history,
+            &application,
+            &grant_ids,
+        )
+        .await;
     }
     let redeemed: Vec<AppliedCouponRow> =
         db(AppliedCouponDetailedRow::list_by_subscription_id(conn, &subscription_id).await)?
@@ -623,6 +640,7 @@ async fn end_grants_tx(
     conn: &mut PgConn,
     actor: &Actor,
     tenant_id: TenantId,
+    timezone_history: &TimezoneHistory,
     application: &OfferApplicationRow,
     grant_ids: &[OfferGrantId],
 ) -> StoreResult<()> {
@@ -653,7 +671,7 @@ async fn end_grants_tx(
     }
 
     let now = common_clock::now();
-    let today = now.date_naive();
+    let today = timezone_history.day_of(now);
     let mut credit: Vec<CreditGrantId> = Vec::new();
     for item in &open {
         let credit_grant = grants
@@ -668,13 +686,21 @@ async fn end_grants_tx(
             }
             Some(GrantTarget::CreditGrant(id)) => credit.push(id),
             Some(GrantTarget::Entitlement(lineage)) => {
-                end_entitlement_tx(conn, actor, tenant_id, lineage, today).await?;
+                end_entitlement_tx(
+                    conn,
+                    actor,
+                    tenant_id,
+                    lineage,
+                    timezone_history.start_of(today),
+                )
+                .await?;
             }
             Some(GrantTarget::AddOn { item_id, .. }) => {
                 move_add_on_end_tx(
                     services,
                     conn,
                     actor,
+                    timezone_history,
                     tenant_id,
                     application.subscription_id,
                     item_id,
@@ -732,20 +758,19 @@ async fn end_grants_tx(
     Ok(())
 }
 
-/// An entitlement grant's row ended today 00:00 UTC by a successor in its lineage, revoked when
-/// it had not started; one ending earlier is left as it is.
+/// An entitlement grant's row ended `until` (the start of the customer's today) by a successor
+/// in its lineage, revoked when it had not started; one ending earlier is left as it is.
 async fn end_entitlement_tx(
     conn: &mut PgConn,
     actor: &Actor,
     tenant_id: TenantId,
     lineage: common_domain::ids::EntitlementId,
-    today: NaiveDate,
+    until: DateTime<Utc>,
 ) -> StoreResult<()> {
     if !db(EntitlementRow::has_open(conn, tenant_id, lineage).await)? {
         return Ok(());
     }
     let open = db(EntitlementRow::lock_open(conn, tenant_id, lineage).await)?;
-    let until = midnight(today);
     if open
         .valid_until
         .is_some_and(|valid_until| valid_until <= until)

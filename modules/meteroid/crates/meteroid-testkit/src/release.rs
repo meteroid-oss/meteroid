@@ -3,6 +3,7 @@
 //! events, as main leaves them.
 use crate::BlockingPgConnection;
 use chrono::{Datelike, Months, NaiveDate};
+use common_domain::timezone::Timezone;
 use diesel::Connection;
 use diesel::migration::{Migration, MigrationSource};
 use diesel::pg::Pg;
@@ -332,7 +333,7 @@ pub async fn at_main(base_url: &str) -> Result<AtMain, Box<dyn std::error::Error
     .await;
     migrate(&url, "", Some(FIRST_AFTER_MAIN)).await?;
 
-    let today = common_clock::now().date_naive();
+    let today = Timezone::UTC.day_of(common_clock::now());
     let period_start = today.with_day(1).expect("the month's first day");
     let next = period_start + Months::new(1);
     let db = client(&url).await;

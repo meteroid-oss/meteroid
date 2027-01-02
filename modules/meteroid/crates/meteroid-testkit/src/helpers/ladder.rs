@@ -4,6 +4,7 @@ use common_domain::actor::Actor;
 use common_domain::ids::{
     BaseId, PlanId, PlanVersionId, PriceComponentId, PriceId, SubscriptionId,
 };
+use common_domain::timezone::Timezone;
 use diesel_models::enums::BillingPeriodEnum as DieselBillingPeriodEnum;
 use meteroid_domain::PlanPatch;
 use meteroid_domain::portal_policy::{PortalAccess, PortalAction};
@@ -122,7 +123,7 @@ pub async fn monthly_subscription(env: &TestEnv, version: PlanVersionId) -> Subs
     let create = subscription()
         .customer(CUST_UBER_ID)
         .plan_version(version)
-        .start_date(common_clock::now().date_naive())
+        .start_date(Timezone::UTC.day_of(common_clock::now()))
         .on_start()
         .no_trial()
         .request();

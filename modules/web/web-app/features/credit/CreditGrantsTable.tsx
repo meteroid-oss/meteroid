@@ -21,7 +21,7 @@ import { Link } from 'react-router'
 import Pagination from '@/components/table/CustomTable/components/Pagination'
 import { ProductScopeBadge } from '@/features/credit/ProductScopeBadge'
 import { formatWalletAmount } from '@/features/credit/format'
-import { formatDate, grantSourceLabel } from '@/features/credit/labels'
+import { formatCustomerDate, grantSourceLabel } from '@/features/credit/labels'
 import {
   USED_UP_PAGE_SIZE,
   grantUsed,
@@ -32,7 +32,10 @@ import {
 import { FrameEmpty, framedTable } from '@/features/customers/cards/ContainedTableSection'
 import { QUIET_BUTTON, ROW_MENU } from '@/features/pricing/lines/editorStyles'
 import { useBasePath } from '@/hooks/useBasePath'
+import { useCustomerCalendar } from '@/hooks/useCustomerCalendar'
 import { useQuery } from '@/lib/connectrpc'
+import { customerDay } from '@/lib/utils/customerDay'
+import { formatDateOnly } from '@/lib/utils/date'
 import { formatCurrency } from '@/lib/utils/numbers'
 import {
   CreditAppliesTo,
@@ -206,6 +209,7 @@ const GrantRow = ({
   onRemove: () => void
 }) => {
   const [open, setOpen] = useState(false)
+  const { timeZone } = useCustomerCalendar(wallet.customerId)
   const amount = (minor: bigint) => formatWalletAmount(minor, wallet)
   const expired = grant.status === CreditGrantStatus.EXPIRED
   const pending = grant.status === CreditGrantStatus.PENDING
@@ -220,7 +224,7 @@ const GrantRow = ({
     invoiced === 0n && atExpiry === 0n && unbilled === 0n && removed === 0n && rolledOver === 0n
   const consumed = untouched
     ? pending
-      ? `Usable from ${formatDate(grant.effectiveAt)}`
+      ? `Usable from ${formatDateOnly(customerDay(grant.effectiveAt))}`
       : 'Not used yet'
     : [
         invoiced !== 0n && `${amount(invoiced)} invoiced`,
@@ -294,9 +298,9 @@ const GrantRow = ({
         </TableCell>
         <TableCell className="align-top whitespace-nowrap text-right">
           {grant.endedAt
-            ? `Ended ${formatDate(grant.endedAt)}`
+            ? `Ended ${formatCustomerDate(grant.endedAt, timeZone)}`
             : grant.expiresAt
-              ? formatDate(grant.expiresAt)
+              ? formatDateOnly(customerDay(grant.expiresAt))
               : 'Never'}
         </TableCell>
         <TableCell className="!pl-0 !pr-2 text-right">
@@ -327,7 +331,7 @@ const GrantRow = ({
           <TableCell colSpan={5} className="space-y-2 !py-3 !pl-10 text-xs">
             <p className="text-muted-foreground tabular-nums">
               {[
-                `Added ${formatDate(grant.effectiveAt)}`,
+                `Added ${formatDateOnly(customerDay(grant.effectiveAt))}`,
                 `${amount(grant.amount)} granted`,
                 activityState === 'ready' && consumed,
                 grant.endedAt && 'Ended with its subscription',

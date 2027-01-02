@@ -12,6 +12,7 @@ use meteroid_domain::enums::InvoiceStatusEnum;
 use crate::data::ids::*;
 use crate::harness::{TestEnv, subscription, test_env_with_seed};
 use crate::meteroid_it::container::SeedLevel;
+use common_domain::timezone::UtcDay;
 
 fn day(m: u32, d: u32) -> NaiveDate {
     NaiveDate::from_ymd_opt(2024, m, d).unwrap()
@@ -61,7 +62,7 @@ async fn an_invoice_clears_its_deadlines_once_it_no_longer_waits_for_them() {
     assert_eq!(finalized.status, InvoiceStatusEnum::Finalized);
     assert_eq!(deadlines(&env, renewal.id).await, (None, None));
 
-    let attempt = day(2, 5).and_hms_opt(9, 0, 0).unwrap();
+    let attempt = day(2, 5).utc_and_hms_opt(9, 0, 0).unwrap();
     diesel::update(i::invoice.filter(i::id.eq(renewal.id)))
         .set(i::next_payment_attempt_at.eq(Some(attempt)))
         .execute(&mut env.conn().await)

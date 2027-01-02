@@ -4,8 +4,9 @@
 
 use std::cmp::Ordering;
 
-use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
+use chrono::{NaiveDate, NaiveDateTime};
 use common_domain::ids::{CreditNoteId, InvoiceId, InvoicingEntityId, TenantId};
+use common_domain::timezone::Timezone;
 use diesel_models::credit_notes::CreditNoteRow;
 use diesel_models::invoices::InvoiceRow;
 use error_stack::Report;
@@ -38,7 +39,7 @@ fn db_error(e: impl Into<Report<StoreError>>) -> Report<StoreError> {
 }
 
 fn day_start(day: NaiveDate) -> NaiveDateTime {
-    day.and_time(NaiveTime::MIN)
+    Timezone::UTC.start_of(day).naive_utc()
 }
 
 /// The first day a source of `kind` still has documents on after `after`: within a day kinds
@@ -77,8 +78,8 @@ impl TaxReportInterface for Store {
             Some(TaxDocumentKey::Invoice { date, id }) => Some((date, id)),
             _ => None,
         };
-        let note_after: Option<(NaiveDateTime, CreditNoteId)> = match after {
-            Some(TaxDocumentKey::CreditNote { at, id }) => Some((at, id)),
+        let note_after: Option<(NaiveDate, CreditNoteId)> = match after {
+            Some(TaxDocumentKey::CreditNote { date, id }) => Some((date, id)),
             _ => None,
         };
         let void_after: Option<(NaiveDateTime, InvoiceId)> = match after {
@@ -125,8 +126,8 @@ impl TaxReportInterface for Store {
                         let rows = CreditNoteRow::list_for_tax_report_page(
                             conn,
                             tenant_id,
-                            day_start(day),
-                            end,
+                            day,
+                            to,
                             invoicing_entity_id,
                             note_after,
                             limit,

@@ -34,6 +34,7 @@ use crate::harness::{
     test_env_with_seed_and_usage,
 };
 use crate::meteroid_it::container::SeedLevel;
+use common_domain::timezone::UtcDay;
 use meteroid_domain::coupons::{CouponDiscount, CouponNew, CouponOptions};
 use meteroid_store::repositories::coupons::CouponInterface;
 use meteroid_store::repositories::subscriptions::SubscriptionInterfaceAuto;
@@ -531,8 +532,8 @@ async fn test_coupon_lasting_months_on_arrears_usage_discounts_twelve_periods() 
     for month in 0..18 {
         let from = start_date + chrono::Months::new(month);
         let (start, end) = (
-            from.and_time(NaiveTime::MIN),
-            (from + chrono::Months::new(1)).and_time(NaiveTime::MIN),
+            from.utc_and_time(NaiveTime::MIN),
+            (from + chrono::Months::new(1)).utc_and_time(NaiveTime::MIN),
         );
         // 1000 units at 0.01: 10.00 a month.
         usage.set_usage(
@@ -2404,8 +2405,8 @@ fn january_usage(usage: &meteroid_store::clients::usage::MutableMockUsageClient)
     use meteroid_store::clients::usage::{GroupedUsageData, MockUsageDataParams, UsageData};
     let day = |m, d| NaiveDate::from_ymd_opt(2024, m, d).unwrap();
     let (start, end) = (
-        day(1, 1).and_time(chrono::NaiveTime::MIN),
-        day(2, 1).and_time(chrono::NaiveTime::MIN),
+        day(1, 1).utc_and_time(chrono::NaiveTime::MIN),
+        day(2, 1).utc_and_time(chrono::NaiveTime::MIN),
     );
     usage.set_usage(
         MockUsageDataParams {

@@ -165,7 +165,7 @@ impl StoreInternal {
         let settings = self
             .get_email_settings_tx(conn, tenant_id, invoice.invoicing_entity_id)
             .await?;
-        let window = settings.send_window();
+        let window = settings.send_window(&customer.timezone_history()?);
         let row: Option<InvoicePaymentReminder> =
             InvoicePaymentReminderRow::find_by_invoice_id(conn, tenant_id, invoice_id)
                 .await

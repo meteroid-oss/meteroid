@@ -406,7 +406,11 @@ impl BillableMetricsService for BillableMetricsComponents {
 
         let parse_date = |s: &str| -> Result<chrono::NaiveDateTime, Status> {
             chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d")
-                .map(|d| d.and_hms_opt(0, 0, 0).unwrap())
+                .map(|d| {
+                    common_domain::timezone::Timezone::UTC
+                        .start_of(d)
+                        .naive_utc()
+                })
                 .map_err(|e| Status::invalid_argument(format!("invalid date '{s}': {e}")))
         };
 

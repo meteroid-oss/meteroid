@@ -1,6 +1,7 @@
 //! Usage delivered but not invoiced at an instant (ADR-0014 §4): each usage period open across it,
 //! priced by the path its period invoice is drafted on, metering read only up to the instant.
 
+use common_domain::timezone_history::TimezoneHistory;
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -9,6 +10,7 @@ use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
 use common_domain::ids::{
     BillableMetricId, CustomerId, InvoicingEntityId, ProductId, SubscriptionId, TenantId,
 };
+use common_domain::timezone::Timezone;
 use diesel::{BoolExpressionMethods, ExpressionMethods, QueryDsl};
 use diesel_models::errors::IntoDbResult;
 use diesel_models::invoices::InvoiceRow;
@@ -141,11 +143,12 @@ impl UsageClient for UsageUntil {
         customer_id: &CustomerId,
         metric: &meteroid_domain::BillableMetric,
         period: UsagePeriod,
+        timezone_history: &TimezoneHistory,
     ) -> StoreResult<WindowedUsageData> {
         match capped(period.clone(), self.until) {
             Some(period) => {
                 self.inner
-                    .fetch_windowed_usage(tenant_id, customer_id, metric, period)
+                    .fetch_windowed_usage(tenant_id, customer_id, metric, period, timezone_history)
                     .await
             }
             None => Ok(WindowedUsageData {
@@ -200,16 +203,29 @@ impl UsageClient for UsageUntil {
     }
 }
 
+/// A subscription that may hold a usage period open at an instant, with its customer's calendar.
+struct OpenSubscription {
+    id: SubscriptionId,
+    timezone_history: TimezoneHistory,
+}
+
 impl Services {
-    /// The subscriptions in `scope` that may hold a usage period open at `at`.
+    /// The subscriptions in `scope` that may hold a usage period open at `at`: started and not
+    /// ended on the day `at` falls on in their customer's calendar.
     async fn subscriptions_open_at(
         conn: &mut PgConn,
         tenant_id: TenantId,
         scope: &UnbilledScope,
         at: DateTime<Utc>,
-    ) -> StoreResult<Vec<SubscriptionId>> {
+    ) -> StoreResult<Vec<OpenSubscription>> {
         use diesel_models::schema::{customer, subscription};
-        let day = at.date_naive();
+        // No calendar's day is more than one day from UTC's: the query keeps those days, each
+        // subscription is then held to its own.
+        let utc_day = Timezone::UTC.day_of(at);
+        let (earliest, latest) = (
+            utc_day - chrono::Days::new(1),
+            utc_day + chrono::Days::new(1),
+        );
         let mut query = subscription::table
             .inner_join(customer::table)
             .filter(subscription::tenant_id.eq(tenant_id))
@@ -222,12 +238,12 @@ impl Services {
                 query.filter(subscription::customer_id.eq_any(customers.clone()))
             }
         };
-        query
-            .filter(subscription::start_date.le(day))
+        let rows = query
+            .filter(subscription::start_date.le(latest))
             .filter(
                 subscription::end_date
                     .is_null()
-                    .or(subscription::end_date.gt(day)),
+                    .or(subscription::end_date.gt(earliest)),
             )
             .filter(
                 subscription::terminated_at
@@ -235,11 +251,35 @@ impl Services {
                     .or(subscription::terminated_at.gt(at.naive_utc())),
             )
             .order(subscription::id.asc())
-            .select(subscription::id)
-            .load(conn)
+            .select((
+                subscription::id,
+                subscription::start_date,
+                subscription::end_date,
+                customer::timezone,
+                customer::timezone_history,
+            ))
+            .load::<(
+                SubscriptionId,
+                NaiveDate,
+                Option<NaiveDate>,
+                common_domain::timezone::Timezone,
+                Option<serde_json::Value>,
+            )>(conn)
             .await
             .into_db_result()
-            .map_err(Into::<Report<StoreError>>::into)
+            .map_err(Into::<Report<StoreError>>::into)?;
+        let mut open = Vec::new();
+        for (id, start_date, end_date, latest, earlier) in rows {
+            let timezone_history = diesel_models::customers::stored_history(latest, earlier)?;
+            let day = timezone_history.day_of(at);
+            if start_date <= day && end_date.is_none_or(|end| end > day) {
+                open.push(OpenSubscription {
+                    id,
+                    timezone_history,
+                });
+            }
+        }
+        Ok(open)
     }
 
     async fn unbilled_usage(
@@ -249,14 +289,15 @@ impl Services {
         scope: &UnbilledScope,
         at: DateTime<Utc>,
     ) -> StoreResult<Vec<UnbilledUsage>> {
-        let day = at.date_naive();
-        let instant = at.naive_utc();
         let as_of = self.reading_usage(Arc::new(UsageUntil {
             inner: self.usage_client.clone(),
             until: at.naive_utc(),
         }));
         let mut unbilled = Vec::new();
-        for subscription_id in Self::subscriptions_open_at(conn, tenant_id, scope, at).await? {
+        for open_subscription in Self::subscriptions_open_at(conn, tenant_id, scope, at).await? {
+            let subscription_id = open_subscription.id;
+            let timezone_history = open_subscription.timezone_history;
+            let day = timezone_history.day_of(at);
             let loaded = load_facts(conn, tenant_id, subscription_id, day, None).await?;
             let mut open: Vec<(NaiveDate, HashSet<BillableMetricId>)> = Vec::new();
             for need in plan_usage(&loaded, at)? {
@@ -327,7 +368,7 @@ impl Services {
                             is_usage_based_line(line)
                                 && line.credit_unit.is_none()
                                 && line.metric_id.is_some_and(|m| metrics.contains(&m))
-                                && line.start_date.and_time(chrono::NaiveTime::MIN) < instant
+                                && timezone_history.start_of(line.start_date) < at
                                 && line.end_date >= day
                                 && line.taxable_amount != 0
                         })
@@ -379,11 +420,12 @@ impl ServicesEdge {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use common_domain::timezone::UtcDay;
 
     fn at(day: u32) -> NaiveDateTime {
         NaiveDate::from_ymd_opt(2026, 11, day)
             .unwrap()
-            .and_hms_opt(0, 0, 0)
+            .utc_and_hms_opt(0, 0, 0)
             .unwrap()
     }
 

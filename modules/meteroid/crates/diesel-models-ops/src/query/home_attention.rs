@@ -4,7 +4,7 @@
 use crate::errors::IntoDbResult;
 use crate::{DbResult, PgConn};
 
-use chrono::{NaiveDate, NaiveDateTime};
+use chrono::NaiveDateTime;
 use common_domain::ids::{TenantId, WebhookEndpointId};
 use diesel::{QueryableByName, sql_types};
 use diesel_models_core::run::RunQueryDsl;
@@ -233,29 +233,33 @@ pub struct SubscriptionsAheadRow {
     pub cancelling_mrr: i64,
 }
 
-/// Per currency: running trials ending within `within_days` of `today` (as the subscription
-/// states count them), those resolving no payment method (as the subscription list's trial
+/// Per currency: running trials ending within `within_days` of their customer's today at `now`
+/// (as the subscription states count them), those resolving no payment method (as the subscription list's trial
 /// does), and live subscriptions with a cancellation after `now`, with their MRR.
 pub async fn subscriptions_ahead(
     conn: &mut PgConn,
     tenant_id: TenantId,
     now: NaiveDateTime,
-    today: NaiveDate,
     within_days: i32,
 ) -> DbResult<Vec<SubscriptionsAheadRow>> {
     diesel::sql_query(format!(
         r#"
         WITH ending_trial AS (
-            SELECT s.id, s.customer_id, s.payment_methods_config
+            SELECT s.id, s.customer_id, s.payment_methods_config, d.today
             FROM subscription s
             JOIN subscription_trial t ON t.subscription_id = s.id AND t.tenant_id = $1
+            JOIN customer c ON c.id = s.customer_id AND c.tenant_id = $1
+            CROSS JOIN LATERAL (
+                SELECT billing_day(customer_zone_at(c.timezone, c.timezone_history, $2), $2) AS today
+            ) d
             WHERE s.tenant_id = $1
               AND s.status = 'TRIAL_ACTIVE'
-              AND t.until_date BETWEEN $3::date AND $3::date + $4
+              AND t.until_date BETWEEN d.today AND d.today + $3
         ),
         trial_context AS (
             SELECT et.id,
                    et.customer_id,
+                   et.today,
                    COALESCE(et.payment_methods_config ->> 'type', 'online')                AS kind,
                    et.payment_methods_config ->> 'account_id'                             AS account_id,
                    COALESCE((et.payment_methods_config -> 'config' -> 'card' ->> 'enabled')::boolean,
@@ -285,7 +289,7 @@ pub async fn subscriptions_ahead(
                     AND cc.connector_id = tc.card_connector_id
                     AND (m.card_exp_year IS NULL OR m.card_exp_month IS NULL
                          OR (m.card_exp_year, m.card_exp_month)
-                            >= (EXTRACT(YEAR FROM $3::date)::int, EXTRACT(MONTH FROM $3::date)::int)))
+                            >= (EXTRACT(YEAR FROM tc.today)::int, EXTRACT(MONTH FROM tc.today)::int)))
                 OR (m.payment_method_type IN ('DIRECT_DEBIT_SEPA', 'DIRECT_DEBIT_ACH', 'DIRECT_DEBIT_BACS')
                     AND tc.direct_debit_enabled
                     AND cc.connector_id = tc.direct_debit_connector_id))
@@ -326,7 +330,6 @@ pub async fn subscriptions_ahead(
     ))
     .bind::<sql_types::Uuid, _>(tenant_id)
     .bind::<sql_types::Timestamp, _>(now)
-    .bind::<sql_types::Date, _>(today)
     .bind::<sql_types::Integer, _>(within_days)
     .get_results(conn)
     .await

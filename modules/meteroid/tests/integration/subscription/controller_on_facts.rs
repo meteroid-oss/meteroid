@@ -34,6 +34,7 @@ use crate::data::ids::*;
 use crate::data::plans::{PlanSeed, SeedComp};
 use crate::harness::{SubscriptionAssertExt, TestEnv, subscription, test_env, test_env_with_seed};
 use crate::meteroid_it::container::SeedLevel;
+use common_domain::timezone::{UtcDay, UtcDayOf};
 
 fn day(m: u32, d: u32) -> NaiveDate {
     NaiveDate::from_ymd_opt(2024, m, d).unwrap()
@@ -484,11 +485,11 @@ async fn a_settled_trial_whose_first_charge_fails_goes_through_dunning(
     // it; the first declines again, the second pays.
     let invoice_id = invoices[0].id;
     let first_retry = next_payment_attempt(&env, invoice_id).await;
-    assert_eq!(first_retry.date_naive(), day(1, 19));
+    assert_eq!(first_retry.utc_day(), day(1, 19));
     env.set_now(first_retry + chrono::Duration::minutes(1));
     env.settle().await;
     let second_retry = next_payment_attempt(&env, invoice_id).await;
-    assert_eq!(second_retry.date_naive(), day(1, 24));
+    assert_eq!(second_retry.utc_day(), day(1, 24));
     env.set_mock_charge_behavior(MockChargeBehavior::Succeeded)
         .await;
     env.set_now(second_retry + chrono::Duration::minutes(1));
@@ -1462,9 +1463,9 @@ async fn a_transition_is_stamped_at_its_facts_instant(#[future] test_env: TestEn
         .find(|ending| ending.kind == diesel_models::subscription_facts::ENDING_CANCEL)
         .expect("the cancellation fact")
         .at;
-    assert_eq!(ending.date(), day(2, 5));
+    assert_eq!(ending.utc_day(), day(2, 5));
     assert!(
-        ending > day(2, 5).and_hms_opt(15, 0, 0).unwrap(),
+        ending > day(2, 5).utc_and_hms_opt(15, 0, 0).unwrap(),
         "its instant"
     );
 
@@ -1940,7 +1941,7 @@ async fn free_plan_with_usage() -> (TestEnv, PlanVersionId) {
         std::sync::Arc::new(usage.clone()),
     )
     .await;
-    let midnight = day(1, 1).and_time(chrono::NaiveTime::MIN);
+    let midnight = day(1, 1).utc_and_time(chrono::NaiveTime::MIN);
     usage.set_usage_for_any_nonempty_window(
         METRIC_BANDWIDTH,
         UsageData {
@@ -2127,7 +2128,7 @@ async fn converted_plan_change(
     .bind::<diesel::sql_types::Uuid, _>(uuid::Uuid::now_v7())
     .bind::<diesel::sql_types::Uuid, _>(sub_id.as_uuid())
     .bind::<diesel::sql_types::Uuid, _>(TENANT_ID.as_uuid())
-    .bind::<diesel::sql_types::Timestamp, _>(on.and_time(chrono::NaiveTime::MIN))
+    .bind::<diesel::sql_types::Timestamp, _>(on.utc_and_time(chrono::NaiveTime::MIN))
     .bind::<diesel::sql_types::Jsonb, _>(data)
     .execute(&mut conn)
     .await

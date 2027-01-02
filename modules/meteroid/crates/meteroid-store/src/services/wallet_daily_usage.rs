@@ -13,8 +13,9 @@ use crate::services::invoice_lines::invoice_lines::BilledSpan;
 use crate::services::invoices::upcoming::upcoming_invoice_details_on;
 use crate::services::usage_grouping::foldable;
 use crate::store::PgConn;
-use chrono::{Duration, NaiveDate, NaiveDateTime, NaiveTime};
+use chrono::{Duration, NaiveDate, NaiveDateTime};
 use common_domain::ids::{BaseId, CustomerId, SubscriptionId, TenantId, WalletId};
+use common_domain::timezone_history::TimezoneHistory;
 use diesel_models::customer_credit::CustomerCreditAccountRow;
 use diesel_models::query::credit_usage::{
     ConsolidatedDrafts, RecurringInvoiceCycle, list_draft_recurring_periods,
@@ -171,6 +172,7 @@ impl ServicesEdge {
                 cycle.invoice_type.clone().into();
             let (anchor, span) = crate::services::invoice_lines::invoice_lines::billed_at(
                 conn,
+                &subscription_details.subscription.timezone_history,
                 tenant_id,
                 cycle.subscription_id,
                 BilledSpan::of(&invoice_type),
@@ -235,23 +237,27 @@ pub async fn draft_pinned_prices(
     Ok(pins)
 }
 
-/// One UTC day of a window: the usage up to `until` (the next midnight, or the window's end) is
-/// what the day closes on.
+/// One billing day of a window: the usage up to `until` (the next day's start, or the window's
+/// end) is what the day closes on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct DayCut {
     date: NaiveDate,
     until: NaiveDateTime,
 }
 
-/// The UTC days `[from, to)` spans.
-fn day_cuts(from: NaiveDateTime, to: NaiveDateTime) -> Vec<DayCut> {
+/// The billing days `[from, to)` spans.
+fn day_cuts(
+    timezone_history: &TimezoneHistory,
+    from: NaiveDateTime,
+    to: NaiveDateTime,
+) -> Vec<DayCut> {
     let mut cuts = Vec::new();
-    let mut date = from.date();
-    while date.and_time(NaiveTime::MIN) < to && cuts.len() < MAX_WINDOW_DAYS {
+    let mut date = timezone_history.day_of(from.and_utc());
+    while timezone_history.start_of(date).naive_utc() < to && cuts.len() < MAX_WINDOW_DAYS {
         let next = date + Duration::days(1);
         cuts.push(DayCut {
             date,
-            until: next.and_time(NaiveTime::MIN).min(to),
+            until: timezone_history.start_of(next).naive_utc().min(to),
         });
         date = next;
     }
@@ -341,6 +347,7 @@ fn add_usage(
 /// A summable metric's usage at each day's end: the opening plus the daily points so far, per
 /// group of the dimensions it is priced by.
 fn running_usage(
+    timezone_history: &TimezoneHistory,
     opening: &[GroupedUsageData],
     points: &[UsageSeriesPoint],
     cuts: &[DayCut],
@@ -352,7 +359,7 @@ fn running_usage(
     let mut by_day: BTreeMap<NaiveDate, Vec<&UsageSeriesPoint>> = BTreeMap::new();
     for point in points {
         by_day
-            .entry(point.window_start.date())
+            .entry(timezone_history.day_of(point.window_start.and_utc()))
             .or_default()
             .push(point);
     }
@@ -390,10 +397,15 @@ impl ServicesEdge {
         subscription_id: Option<SubscriptionId>,
         span: WalletUsageSpan,
     ) -> StoreResult<WalletDailyUsage> {
-        let now = common_clock::now().naive_utc();
-        let today_ends = (now.date() + Duration::days(1)).and_time(NaiveTime::MIN);
-        let (windows, pins) = {
+        let (timezone_history, windows, pins) = {
             let mut conn = self.store.get_conn().await?;
+            let timezone_history = diesel_models::customers::CustomerRow::timezone_history_of(
+                &mut conn,
+                tenant_id,
+                customer_id,
+            )
+            .await
+            .map_err(Into::<Report<StoreError>>::into)?;
             let wallet = CustomerCreditAccountRow::find_by_id(&mut conn, tenant_id, wallet_id)
                 .await
                 .map_err(Into::<Report<StoreError>>::into)?
@@ -411,7 +423,14 @@ impl ServicesEdge {
             }
             let denomination = normalized_currency(&wallet.currency);
             let windows = self
-                .span_windows(&mut conn, tenant_id, customer_id, subscription_id, span)
+                .span_windows(
+                    &mut conn,
+                    tenant_id,
+                    customer_id,
+                    &timezone_history,
+                    subscription_id,
+                    span,
+                )
                 .await?
                 .into_iter()
                 .filter(|read| read.window.currency == denomination && !read.window.fee.is_free())
@@ -421,14 +440,24 @@ impl ServicesEdge {
             } else {
                 draft_pinned_prices(&mut conn, tenant_id, customer_id).await?
             };
-            (windows, pins)
+            (timezone_history, windows, pins)
         };
+        let today = timezone_history.day_of(common_clock::now());
+        let today_ends = timezone_history
+            .start_of(today + Duration::days(1))
+            .naive_utc();
 
         let (from, to) = match span {
             WalletUsageSpan::Days { from, to } => (Some(from), Some(to)),
             WalletUsageSpan::CurrentPeriod | WalletUsageSpan::PreviousPeriod => (
-                windows.iter().map(|read| read.from.date()).min(),
-                windows.iter().map(|read| day_after(read.to)).max(),
+                windows
+                    .iter()
+                    .map(|read| timezone_history.day_of(read.from.and_utc()))
+                    .min(),
+                windows
+                    .iter()
+                    .map(|read| day_after(&timezone_history, read.to))
+                    .max(),
             ),
         };
 
@@ -446,6 +475,7 @@ impl ServicesEdge {
                 .window_daily_costs(
                     tenant_id,
                     customer_id,
+                    &timezone_history,
                     window,
                     &pinned,
                     read.from,
@@ -493,6 +523,7 @@ impl ServicesEdge {
         conn: &mut PgConn,
         tenant_id: TenantId,
         customer_id: CustomerId,
+        timezone_history: &TimezoneHistory,
         subscription_id: Option<SubscriptionId>,
         span: WalletUsageSpan,
     ) -> StoreResult<Vec<ReadWindow>> {
@@ -563,8 +594,8 @@ impl ServicesEdge {
                 Ok(windows.into_iter().map(whole).collect())
             }
             WalletUsageSpan::Days { from, to } => {
-                let start = from.and_time(NaiveTime::MIN);
-                let end = to.and_time(NaiveTime::MIN);
+                let start = timezone_history.start_of(from).naive_utc();
+                let end = timezone_history.start_of(to).naive_utc();
                 validate_range(start, end)?;
                 Ok(self
                     .customer_windows(conn, tenant_id, customer_id, from, to)
@@ -590,12 +621,13 @@ impl ServicesEdge {
         &self,
         tenant_id: TenantId,
         customer_id: CustomerId,
+        timezone_history: &TimezoneHistory,
         window: &PlannedWindow,
         pinned: &PinnedPrices,
         from: NaiveDateTime,
         to: NaiveDateTime,
     ) -> StoreResult<Vec<DailyCost>> {
-        let cuts = day_cuts(from, to);
+        let cuts = day_cuts(timezone_history, from, to);
         let Some(last) = cuts.last() else {
             return Ok(Vec::new());
         };
@@ -630,14 +662,20 @@ impl ServicesEdge {
                     start: from,
                     end: last.until,
                 },
+                timezone_history,
             )
             .await?;
         let closings = if foldable(&metric.aggregation_type) {
-            running_usage(opening.as_deref().unwrap_or_default(), &series, &cuts)
+            running_usage(
+                timezone_history,
+                opening.as_deref().unwrap_or_default(),
+                &series,
+                &cuts,
+            )
         } else {
             let active = series
                 .iter()
-                .map(|point| point.window_start.date())
+                .map(|point| timezone_history.day_of(point.window_start.and_utc()))
                 .collect::<HashSet<_>>();
             let reads = cuts
                 .iter()
@@ -679,11 +717,12 @@ impl ServicesEdge {
 }
 
 /// The day after the last one `[.., to)` touches.
-fn day_after(to: NaiveDateTime) -> NaiveDate {
-    if to.time() == NaiveTime::MIN {
-        to.date()
+fn day_after(timezone_history: &TimezoneHistory, to: NaiveDateTime) -> NaiveDate {
+    let day = timezone_history.day_of(to.and_utc());
+    if timezone_history.start_of(day).naive_utc() == to {
+        day
     } else {
-        to.date() + Duration::days(1)
+        day + Duration::days(1)
     }
 }
 
@@ -716,6 +755,7 @@ mod tests {
     use super::*;
     use crate::services::invoice_lines::invoice_lines::MeteredFee;
     use common_domain::ids::{BillableMetricId, ProductFamilyId};
+    use common_domain::timezone::UtcDay;
     use meteroid_domain::Period;
     use meteroid_domain::UsagePricingModel;
     use meteroid_domain::enums::BillingMetricAggregateEnum;
@@ -727,7 +767,9 @@ mod tests {
     }
 
     fn midnight(day: u32) -> NaiveDateTime {
-        june(day).and_time(NaiveTime::MIN)
+        common_domain::timezone::Timezone::UTC
+            .start_of(june(day))
+            .naive_utc()
     }
 
     fn metric() -> BillableMetric {
@@ -777,8 +819,12 @@ mod tests {
             tax_inclusive: false,
             taxes: Vec::new(),
             period: Period { start, end },
-            start: start.and_time(NaiveTime::MIN),
-            end: end.and_time(NaiveTime::MIN),
+            start: common_domain::timezone::Timezone::UTC
+                .start_of(start)
+                .naive_utc(),
+            end: common_domain::timezone::Timezone::UTC
+                .start_of(end)
+                .naive_utc(),
             currency: "USD".to_owned(),
             precision: 2,
             overage: None,
@@ -823,7 +869,11 @@ mod tests {
 
     /// The days of a window read from its start, `units[i]` metered on June `i + 1`.
     fn days_of(window: &PlannedWindow, units: &[Decimal]) -> Vec<DailyCost> {
-        let cuts = day_cuts(window.start, midnight(units.len() as u32 + 1));
+        let cuts = day_cuts(
+            &common_domain::timezone_history::TimezoneHistory::UTC,
+            window.start,
+            midnight(units.len() as u32 + 1),
+        );
         let points = units
             .iter()
             .enumerate()
@@ -833,7 +883,12 @@ mod tests {
             window,
             &PinnedPrices::default(),
             None,
-            running_usage(&[], &points, &cuts),
+            running_usage(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
+                &[],
+                &points,
+                &cuts,
+            ),
         )
         .unwrap()
     }
@@ -960,8 +1015,17 @@ mod tests {
             tiers: two_tiers(),
             block_size: None,
         });
-        let cuts = day_cuts(midnight(3), midnight(4));
-        let closings = running_usage(&usage(dec!(90)), &[point(3, dec!(20), None)], &cuts);
+        let cuts = day_cuts(
+            &common_domain::timezone_history::TimezoneHistory::UTC,
+            midnight(3),
+            midnight(4),
+        );
+        let closings = running_usage(
+            &common_domain::timezone_history::TimezoneHistory::UTC,
+            &usage(dec!(90)),
+            &[point(3, dec!(20), None)],
+            &cuts,
+        );
 
         let days = cumulative_daily_costs(
             &window,
@@ -984,7 +1048,11 @@ mod tests {
 
     #[test]
     fn running_usage_accumulates_each_group_apart() {
-        let cuts = day_cuts(midnight(1), midnight(4));
+        let cuts = day_cuts(
+            &common_domain::timezone_history::TimezoneHistory::UTC,
+            midnight(1),
+            midnight(4),
+        );
         let opening = vec![GroupedUsageData {
             value: dec!(5),
             dimensions: HashMap::from([("region".to_owned(), "eu".to_owned())]),
@@ -995,7 +1063,12 @@ mod tests {
             point(3, dec!(4), Some("eu")),
         ];
 
-        let closings = running_usage(&opening, &points, &cuts);
+        let closings = running_usage(
+            &common_domain::timezone_history::TimezoneHistory::UTC,
+            &opening,
+            &points,
+            &cuts,
+        );
 
         let by_region = |closing: &Closing| {
             let mut regions = closing
@@ -1018,11 +1091,15 @@ mod tests {
 
     #[test]
     fn days_are_cut_at_utc_midnight_and_at_the_window_end() {
-        let noon = june(1).and_hms_opt(12, 0, 0).unwrap();
-        let morning = june(3).and_hms_opt(6, 0, 0).unwrap();
+        let noon = june(1).utc_and_hms_opt(12, 0, 0).unwrap();
+        let morning = june(3).utc_and_hms_opt(6, 0, 0).unwrap();
 
         assert_eq!(
-            day_cuts(noon, morning),
+            day_cuts(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
+                noon,
+                morning
+            ),
             vec![
                 DayCut {
                     date: june(1),
@@ -1038,9 +1115,28 @@ mod tests {
                 },
             ]
         );
-        assert!(day_cuts(midnight(2), midnight(2)).is_empty());
-        assert_eq!(day_after(midnight(3)), june(3));
-        assert_eq!(day_after(morning), june(4));
+        assert!(
+            day_cuts(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
+                midnight(2),
+                midnight(2)
+            )
+            .is_empty()
+        );
+        assert_eq!(
+            day_after(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
+                midnight(3)
+            ),
+            june(3)
+        );
+        assert_eq!(
+            day_after(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
+                morning
+            ),
+            june(4)
+        );
     }
 
     #[test]

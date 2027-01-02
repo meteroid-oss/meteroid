@@ -5,6 +5,7 @@ use crate::meteroid_it::container::SeedLevel;
 use chrono::NaiveDate;
 use common_domain::country::CountryCode;
 use common_domain::ids::{BaseId, CustomerId, PlanVersionId, PriceComponentId};
+use common_domain::timezone::UtcDay;
 use diesel_models::enums::{PlanStatusEnum, PlanTypeEnum};
 use diesel_models::plan_versions::PlanVersionRowNew;
 use diesel_models::plans::{PlanRowNew, PlanRowPatch};
@@ -2300,6 +2301,7 @@ async fn create_customer_with_tax(conn: &mut PgConn) -> CustomerId {
     };
 
     let customer_row = CustomerRowNew {
+        timezone: common_domain::timezone::Timezone::UTC,
         id: customer_id,
         name: format!("Credit Note Test Customer {}", Uuid::new_v4()),
         created_at: Some(chrono::Utc::now().naive_utc()),
@@ -2888,7 +2890,7 @@ async fn a_reissued_invoice_gives_back_only_its_unused_days() {
     let at = |d: u32| {
         NaiveDate::from_ymd_opt(2024, 1, d)
             .unwrap()
-            .and_hms_opt(1, 0, 0)
+            .utc_and_hms_opt(1, 0, 0)
             .unwrap()
             .and_utc()
     };
@@ -2985,7 +2987,7 @@ async fn an_unresolvable_priced_row_reads_flagged_and_refuses_billing_and_quanti
     env.set_now(
         NaiveDate::from_ymd_opt(2024, 1, 1)
             .unwrap()
-            .and_hms_opt(1, 0, 0)
+            .utc_and_hms_opt(1, 0, 0)
             .unwrap()
             .and_utc(),
     );

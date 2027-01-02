@@ -19,7 +19,7 @@ diesel = { workspace = true, features = [
 ], optional = true }
 diesel-derive-newtype = { workspace = true, optional = true }
 utoipa = { workspace = true, optional = true }
-chrono = { workspace = true, features = ["alloc", "clock", "unstable-locales"] }
+chrono = { workspace = true, features = ["alloc", "clock", "serde", "unstable-locales"] }
 chrono-tz = { workspace = true }
 validator = { workspace = true, features = ["derive"] }
 sealed = { workspace = true }

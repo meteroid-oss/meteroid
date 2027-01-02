@@ -3,6 +3,7 @@
 //! keeps the advance billed. The milestones not billed yet are billed on the ending (R-197).
 use chrono::NaiveDate;
 use common_domain::ids::{BaseId, SubscriptionId, SubscriptionPriceComponentId, TenantId};
+use common_domain::timezone_history::TimezoneHistory;
 use diesel_models::PgConn;
 use diesel_models::contract_milestones::SubscriptionMilestoneRow;
 use diesel_models::subscription_components::SubscriptionComponentRow;
@@ -138,9 +139,18 @@ pub(crate) async fn assess_priced_tx(
         }));
     }
     let fee_subunit = match cancellation {
-        Cancellation::WithFee { fee } => {
-            Some(termination_fee_tx(conn, sub.tenant_id, sub.id, fee, on, free_on).await?)
-        }
+        Cancellation::WithFee { fee } => Some(
+            termination_fee_tx(
+                conn,
+                sub.tenant_id,
+                sub.id,
+                &sub.timezone_history,
+                fee,
+                on,
+                free_on,
+            )
+            .await?,
+        ),
         _ => None,
     };
     let milestones_subunit = db(SubscriptionMilestoneRow::list(conn, sub.tenant_id, sub.id).await)?
@@ -229,6 +239,7 @@ async fn termination_fee_tx(
     conn: &mut PgConn,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
+    timezone_history: &TimezoneHistory,
     fee: TerminationFee,
     on: NaiveDate,
     free_on: NaiveDate,
@@ -237,7 +248,15 @@ async fn termination_fee_tx(
         TerminationFee::Fixed { amount_subunit } => return Ok(amount_subunit),
         TerminationFee::Remaining { percent } => percent,
     };
-    let remaining = fixed_fees_between_tx(conn, tenant_id, subscription_id, on, free_on).await?;
+    let remaining = fixed_fees_between_tx(
+        conn,
+        tenant_id,
+        subscription_id,
+        timezone_history,
+        on,
+        free_on,
+    )
+    .await?;
     Ok((Decimal::from(remaining) * percent / Decimal::ONE_HUNDRED)
         .trunc()
         .to_i64()
@@ -251,6 +270,7 @@ async fn fixed_fees_between_tx(
     conn: &mut PgConn,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
+    timezone_history: &TimezoneHistory,
     from: NaiveDate,
     until: NaiveDate,
 ) -> StoreResult<i64> {
@@ -259,7 +279,7 @@ async fn fixed_fees_between_tx(
         conn,
         tenant_id,
         subscription_id,
-        common_clock::now().date_naive(),
+        timezone_history.day_of(common_clock::now()),
         None,
     )
     .await?;
@@ -267,7 +287,7 @@ async fn fixed_fees_between_tx(
     loaded.facts.ending_keeps_advance = false;
     let evaluation = billing_core::evaluate::evaluate(
         &loaded.facts,
-        until.and_time(chrono::NaiveTime::MIN).and_utc(),
+        timezone_history.start_of(until),
         None,
         &crate::services::evaluate::pricer::StorePricer,
     )

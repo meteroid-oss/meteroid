@@ -16,8 +16,9 @@ use common_domain::ids::{
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use meteroid_app::errors::RestApiError;
 use meteroid_domain::usage_costs::MetricProjection;
-use meteroid_domain::{BillableMetric, UsagePeriod, unattributed_default_range};
+use meteroid_domain::{BillableMetric, Period, UsagePeriod, unattributed_default_range};
 use meteroid_rest_common::QueryParams;
+use meteroid_rest_common::datetime::ApiDateTime;
 use meteroid_rest_common::error::RestErrorResponse;
 use meteroid_rest_common::extract::{ApiPath, ApiValid};
 use meteroid_store::repositories::CustomersInterface;
@@ -67,23 +68,26 @@ pub async fn get_customer_usage(
 
     let metrics = load_metrics(&app_state, authorized_state.tenant_id, query.metric_id).await?;
 
-    let period = UsagePeriod {
-        start: query.start_date.and_time(chrono::NaiveTime::MIN),
-        end: query.end_date.and_time(chrono::NaiveTime::MIN),
-    };
+    let period = UsagePeriod::of(
+        &customer.timezone_history,
+        &Period {
+            start: query.start_date,
+            end: query.end_date,
+        },
+    );
 
     let usage = fetch_usage_for_metrics(
         &app_state,
         &authorized_state.tenant_id,
         Some(&customer.id),
         &metrics,
-        period.clone(),
+        period,
     )
     .await?;
 
     Ok(Json(UsageResponse {
-        period_start: period.start.date(),
-        period_end: period.end.date(),
+        period_start: query.start_date,
+        period_end: query.end_date,
         usage,
         computed_at: None,
         totals: None,
@@ -130,7 +134,9 @@ pub async fn get_unattributed_usage(
         .find_customer_by_id_or_alias(customer_id_or_alias, authorized_state.tenant_id)
         .await
         .map_err(RestApiError::from)?;
-    let (default_start, default_end) = unattributed_default_range(common_clock::now().date_naive());
+    let timezone_history = customer.timezone_history.clone();
+    let (default_start, default_end) =
+        unattributed_default_range(timezone_history.day_of(common_clock::now()));
     let period_start = query.start_date.unwrap_or(default_start);
     let period_end = query.end_date.unwrap_or(default_end);
     bounded(period_start, period_end)?;
@@ -141,8 +147,8 @@ pub async fn get_unattributed_usage(
         .unattributed_usage(
             authorized_state.tenant_id,
             customer.id,
-            period_start.and_time(chrono::NaiveTime::MIN),
-            period_end.and_time(chrono::NaiveTime::MIN),
+            timezone_history.start_of(period_start).naive_utc(),
+            timezone_history.start_of(period_end).naive_utc(),
         )
         .await
         .map_err(RestApiError::from)?;
@@ -156,8 +162,8 @@ pub async fn get_unattributed_usage(
                 metric_id: usage.metric.id,
                 metric_name: usage.metric.name,
                 metric_code: usage.metric.code,
-                from: usage.from.into(),
-                until: usage.until.into(),
+                from: ApiDateTime::utc(usage.from),
+                until: ApiDateTime::utc(usage.until),
                 total_value: usage.quantity,
             })
             .collect(),
@@ -232,14 +238,14 @@ pub async fn get_subscription_usage(
             RestApiError::from(e)
         })?;
 
+    let timezone_history = details.subscription.timezone_history.clone();
     let period_start = query
         .start_date
         .unwrap_or(details.subscription.current_period_start);
     let period_end = query.end_date.unwrap_or_else(|| {
-        details
-            .subscription
-            .current_period_end
-            .unwrap_or_else(|| common_clock::now().date_naive() + chrono::Duration::days(1))
+        details.subscription.current_period_end.unwrap_or_else(|| {
+            timezone_history.day_of(common_clock::now()) + chrono::Duration::days(1)
+        })
     });
     bounded(period_start, period_end)?;
 
@@ -253,23 +259,26 @@ pub async fn get_subscription_usage(
         None => details.metrics,
     };
 
-    let period = UsagePeriod {
-        start: period_start.and_time(chrono::NaiveTime::MIN),
-        end: period_end.and_time(chrono::NaiveTime::MIN),
-    };
+    let period = UsagePeriod::of(
+        &timezone_history,
+        &Period {
+            start: period_start,
+            end: period_end,
+        },
+    );
 
     let usage = fetch_usage_for_metrics(
         &app_state,
         &authorized_state.tenant_id,
         Some(&details.subscription.customer_id),
         &metrics,
-        period.clone(),
+        period,
     )
     .await?;
 
     Ok(Json(UsageResponse {
-        period_start: period.start.date(),
-        period_end: period.end.date(),
+        period_start,
+        period_end,
         usage,
         computed_at: None,
         totals: None,
@@ -308,23 +317,27 @@ pub async fn get_usage_summary(
     rate_limit_usage_costs(&app_state, &authorized_state).await?;
     let metrics = load_metrics(&app_state, authorized_state.tenant_id, query.metric_id).await?;
 
-    let period = UsagePeriod {
-        start: query.start_date.and_time(chrono::NaiveTime::MIN),
-        end: query.end_date.and_time(chrono::NaiveTime::MIN),
-    };
+    // Across customers: UTC days.
+    let period = UsagePeriod::of(
+        &common_domain::timezone_history::TimezoneHistory::UTC,
+        &Period {
+            start: query.start_date,
+            end: query.end_date,
+        },
+    );
 
     let usage = fetch_usage_for_metrics(
         &app_state,
         &authorized_state.tenant_id,
         None,
         &metrics,
-        period.clone(),
+        period,
     )
     .await?;
 
     Ok(Json(UsageResponse {
-        period_start: period.start.date(),
-        period_end: period.end.date(),
+        period_start: query.start_date,
+        period_end: query.end_date,
         usage,
         computed_at: None,
         totals: None,
@@ -441,17 +454,14 @@ pub(crate) async fn current_period_usage(
         .get_subscription_details(tenant_id, subscription_id)
         .await
         .map_err(RestApiError::from)?;
-    let period = UsagePeriod {
-        start: details
-            .subscription
-            .current_period_start
-            .and_time(chrono::NaiveTime::MIN),
-        end: details
-            .subscription
-            .current_period_end
-            .unwrap_or_else(|| common_clock::now().date_naive() + chrono::Duration::days(1))
-            .and_time(chrono::NaiveTime::MIN),
+    let timezone_history = details.subscription.timezone_history.clone();
+    let days = Period {
+        start: details.subscription.current_period_start,
+        end: details.subscription.current_period_end.unwrap_or_else(|| {
+            timezone_history.day_of(common_clock::now()) + chrono::Duration::days(1)
+        }),
     };
+    let period = UsagePeriod::of(&timezone_history, &days);
 
     // Usage is still served when pricing it fails; the reading then carries no costs.
     let running = app_state
@@ -476,14 +486,14 @@ pub(crate) async fn current_period_usage(
         &tenant_id,
         Some(&details.subscription.customer_id),
         &metrics,
-        period.clone(),
+        period,
     )
     .await?;
 
     let Some(running) = running else {
         return Ok(std::sync::Arc::new(UsageResponse {
-            period_start: period.start.date(),
-            period_end: period.end.date(),
+            period_start: days.start,
+            period_end: days.end,
             usage,
             computed_at: None,
             totals: None,
@@ -521,10 +531,10 @@ pub(crate) async fn current_period_usage(
     );
     let projected_totals = projected_totals(&usage);
     Ok(std::sync::Arc::new(UsageResponse {
-        period_start: period.start.date(),
-        period_end: period.end.date(),
+        period_start: days.start,
+        period_end: days.end,
         usage,
-        computed_at: Some(running.computed_at.into()),
+        computed_at: Some(ApiDateTime::utc(running.computed_at)),
         totals: Some(totals),
         projected_totals,
         unpriced: false,

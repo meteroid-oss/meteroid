@@ -226,10 +226,17 @@ pub(crate) async fn mint_coupon_credit_tx(
         let amount_minor = discount.credit_minor().ok_or_else(|| {
             invalid("promotional credit has more decimal places than its currency allows")
         })?;
+        // The caller holds the customer's lock: re-taking it reads the zones the grant lapses in.
+        let lock = crate::repositories::credit::customer_credit::lock_customer_tx(
+            conn,
+            tenant_id,
+            applied_coupon.customer_id,
+        )
+        .await?;
         let expires_at = expires_in_days
             .map(|days| {
-                chrono::Duration::try_days(i64::from(days))
-                    .and_then(|term| at.checked_add_signed(term))
+                meteroid_domain::credit::CreditTerm::Days(days)
+                    .lapses_at(lock.timezone_history(), at)
                     .ok_or_else(|| invalid("the promotional credit expiry is out of range"))
             })
             .transpose()?;
@@ -397,7 +404,7 @@ async fn redeem_coupon_credit_code_tx(
     at: DateTime<Utc>,
     replayed: bool,
 ) -> StoreResult<CouponCreditRedemption> {
-    credit::lock_customer_tx(conn, tenant_id, customer_id).await?;
+    let lock = credit::lock_customer_tx(conn, tenant_id, customer_id).await?;
     let mut subscriptions = SubscriptionRow::find_active_by_customer(conn, customer_id, tenant_id)
         .await
         .map_err(Into::<Report<StoreError>>::into)?;
@@ -511,7 +518,7 @@ async fn redeem_coupon_credit_code_tx(
             checked: &checked,
             source: OfferSource::Coupon,
             anchoring: Anchoring::Running {
-                discounts_from: at.date_naive(),
+                discounts_from: lock.timezone_history().day_of(at),
             },
         }],
         at,

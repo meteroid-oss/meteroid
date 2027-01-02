@@ -817,6 +817,7 @@ pub fn discount_fee(fee: &SubscriptionFee, percent: Decimal, precision: u32) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use common_domain::timezone::UtcDay;
     use rust_decimal_macros::dec;
 
     fn document(coupons: Vec<QuoteDocumentCoupon>) -> QuoteDocument {
@@ -1085,6 +1086,27 @@ mod tests {
         let read: QuoteDocument = serde_json::from_value(json).unwrap();
         assert!(read.offer.is_none());
         assert_eq!(read.hash(), without.hash());
+    }
+
+    /// The expiry is signed as its instant alone: the customer's day it falls on is read when
+    /// shown, so a document recorded before the customer's timezone was stored keeps its hash.
+    #[test]
+    fn an_expiry_is_hashed_as_its_instant_alone() {
+        let mut expiring = document(vec![]);
+        expiring.expires_at = Some(
+            chrono::NaiveDate::from_ymd_opt(2027, 3, 1)
+                .unwrap()
+                .utc_and_hms_opt(21, 0, 0)
+                .unwrap(),
+        );
+        let json = serde_json::to_value(&expiring).unwrap();
+        let keys: Vec<&String> = json
+            .as_object()
+            .unwrap()
+            .keys()
+            .filter(|k| k.starts_with("expires"))
+            .collect();
+        assert_eq!(keys, vec!["expires_at"]);
     }
 
     fn grant(seq: u32, definition: GrantDefinition) -> OfferGrant {

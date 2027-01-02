@@ -29,6 +29,12 @@ pub struct OutlookSubscriptionRow {
     pub customer_id: CustomerId,
     #[diesel(sql_type = sql_types::Text)]
     pub customer_name: String,
+    /// The zone from the customer's last switch on: read with `timezone_history` through
+    /// `timezone_history()`, never alone.
+    #[diesel(sql_type = sql_types::Text)]
+    pub timezone: common_domain::timezone::Timezone,
+    #[diesel(sql_type = sql_types::Nullable<sql_types::Jsonb>)]
+    pub timezone_history: Option<serde_json::Value>,
     #[diesel(sql_type = sql_types::Text)]
     pub currency: String,
     #[diesel(sql_type = sql_types::Text)]
@@ -60,6 +66,13 @@ pub struct OutlookSubscriptionRow {
     pub unbooked_created_mrr: i64,
     #[diesel(sql_type = sql_types::Bool)]
     pub invoiced_today: bool,
+}
+
+impl OutlookSubscriptionRow {
+    /// Its customer's zones (ADR-0029).
+    pub fn timezone_history(&self) -> DbResult<common_domain::timezone_history::TimezoneHistory> {
+        diesel_models_core::customers::stored_history(self.timezone, self.timezone_history.clone())
+    }
 }
 
 pub async fn list_subscriptions(
@@ -99,7 +112,8 @@ pub async fn list_subscriptions(
                AND i.subscription_id IS NOT NULL
              GROUP BY i.subscription_id
          )
-         SELECT s.id, s.customer_id, c.name AS customer_name, s.currency::text AS currency,
+         SELECT s.id, s.customer_id, c.name AS customer_name, c.timezone, c.timezone_history,
+                s.currency::text AS currency,
                 s.status::text AS status, s.start_date, s.billing_day_anchor,
                 s.period::text AS period, s.mrr_cents,
                 (ss.subscription_id IS NOT NULL) AS start_settled,

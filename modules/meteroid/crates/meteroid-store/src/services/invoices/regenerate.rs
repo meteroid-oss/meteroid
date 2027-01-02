@@ -89,6 +89,10 @@ impl Services {
                     tenant_id,
                     subscription_id,
                     voided.billing_period_start,
+                    subscription
+                        .timezone_history
+                        .start_of(voided.billing_period_start)
+                        .naive_utc(),
                     voided.created_at,
                 )
                 .await

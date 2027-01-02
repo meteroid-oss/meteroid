@@ -15,6 +15,7 @@ use meteroid_domain::price_components::{
     PriceComponentNewInternal, PriceEntry, PriceInput, ProductRef,
 };
 use meteroid_domain::prices::{FeeStructure, Pricing, UsageModel};
+use meteroid_rest_common::datetime::ApiDateTime;
 use std::collections::HashMap;
 
 // ── Domain → REST (response mapping) ──────────────────────────
@@ -50,7 +51,7 @@ pub fn plan_to_rest(
         id: plan.id,
         name: plan.name,
         description: plan.description,
-        created_at: plan.created_at.into(),
+        created_at: ApiDateTime::utc(plan.created_at),
         plan_type: plan.plan_type.into(),
         status: plan.status.into(),
         self_service_rank: plan.self_service_rank,
@@ -529,7 +530,7 @@ pub fn plan_version_to_rest(v: &domain::PlanVersion) -> Result<PlanVersionSummar
         version: v.version,
         is_draft: v.is_draft_version,
         currency: currencies::mapping::from_str(&v.currency)?,
-        created_at: v.created_at.into(),
+        created_at: ApiDateTime::utc(v.created_at),
     })
 }
 

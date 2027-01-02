@@ -20,6 +20,7 @@ use rust_decimal::Decimal;
 use crate::data::ids::*;
 use crate::data::plans::{PlanSeed, SeedComp};
 use crate::harness::{InvoicesAssertExt, SubscriptionAssertExt, TestEnv, subscription, test_env};
+use common_domain::timezone::{UtcDay, UtcDayOf};
 
 const STARTER_MONTH: i64 = 3_900;
 
@@ -111,7 +112,7 @@ async fn on_free_plan_until(
     };
     let sub_id = builder.create(env.services()).await;
     run(env).await;
-    env.set_now(until.and_hms_opt(12, 0, 0).unwrap().and_utc());
+    env.set_now(until.utc_and_hms_opt(12, 0, 0).unwrap().and_utc());
     run(env).await;
     env.process_due_events().await;
     assert!(
@@ -990,7 +991,7 @@ async fn leaving_a_free_plan_with_a_metered_fee_bills_none_of_its_usage() {
         std::sync::Arc::new(usage.clone()),
     )
     .await;
-    let midnight = day(1, 1).and_time(chrono::NaiveTime::MIN);
+    let midnight = day(1, 1).utc_and_time(chrono::NaiveTime::MIN);
     usage.set_usage_for_any_nonempty_window(
         METRIC_BANDWIDTH,
         UsageData {
@@ -1152,7 +1153,7 @@ async fn leaving_a_free_plan_cancelled_for_its_period_end_bills_up_to_the_cancel
     assert_eq!(
         pending
             .iter()
-            .map(|ending| ending.at.date())
+            .map(|ending| ending.at.utc_day())
             .collect::<Vec<_>>(),
         vec![day(4, 1)],
         "the cancellation keeps its date"
@@ -1352,7 +1353,7 @@ async fn leaving_a_provisional_free_subscription_bills_in_the_currency_it_is_fix
     };
     let env = test_env.await;
     let on = |m: u32, d: u32| NaiveDate::from_ymd_opt(2025, m, d).unwrap();
-    env.set_now(on(1, 1).and_hms_opt(12, 0, 0).unwrap().and_utc());
+    env.set_now(on(1, 1).utc_and_hms_opt(12, 0, 0).unwrap().and_utc());
     let free = typed_free_plan(&env, "Free").await;
     let pro = paid_plan(
         &env,
@@ -1365,7 +1366,7 @@ async fn leaving_a_provisional_free_subscription_bills_in_the_currency_it_is_fix
         set_currency(&env, customer, currency).await;
     }
     assert!(env.get_subscription(sub_id).await.currency_provisional);
-    env.set_now(on(1, 15).and_hms_opt(12, 0, 0).unwrap().and_utc());
+    env.set_now(on(1, 15).utc_and_hms_opt(12, 0, 0).unwrap().and_utc());
 
     let summary = env
         .services()

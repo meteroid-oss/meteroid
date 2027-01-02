@@ -49,8 +49,9 @@ fn decimal(value: &str) -> Result<Decimal, Status> {
         .map_err(|_| Status::invalid_argument(format!("not a decimal: {value}")))
 }
 
+/// Rate cards belong to the catalog, not to a customer: their today is the UTC day.
 fn today() -> NaiveDate {
-    common_clock::now().date_naive()
+    common_domain::timezone::Timezone::UTC.day_of(common_clock::now())
 }
 
 #[tonic::async_trait]

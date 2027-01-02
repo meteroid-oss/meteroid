@@ -384,3 +384,18 @@ pub struct QuoteComponentRowNew {
     pub discount_percent: Option<rust_decimal::Decimal>,
     pub list_fee: Option<serde_json::Value>,
 }
+
+#[derive(Debug)]
+pub struct QuoteLockRow {
+    pub lock: crate::lock::CustomerLock,
+    pub quote: QuoteRow,
+}
+
+/// An open quote's expiry, as a change of its customer's zones reads it.
+#[derive(Debug, Clone, Queryable)]
+pub struct QuoteExpiryRow {
+    pub id: QuoteId,
+    pub quote_number: String,
+    pub status: QuoteStatusEnum,
+    pub expires_at: NaiveDateTime,
+}

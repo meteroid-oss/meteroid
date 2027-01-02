@@ -458,3 +458,58 @@ async fn test_a_keep_last_resend_is_filtered_on_its_last_version() {
         "the explorer lists last copies only"
     );
 }
+
+/// Windows are cut on the customer's calendar and come back as UTC instants: New York's Jun 1
+/// starts at 04:00 UTC, and its Nov 1 lasts 25 hours, to the clocks going back.
+#[tokio::test]
+async fn test_windows_in_a_zone_west_of_utc_are_its_days() {
+    use metering::domain::WindowSize;
+    let env = setup().await;
+    let utc = |m, d, h| Utc.with_ymd_and_hms(2026, m, d, h, 0, 0).unwrap();
+    env.insert(&[
+        row("west", "1", utc(6, 1, 2)),
+        row("west", "2", utc(6, 1, 6)),
+        row("west", "4", utc(11, 1, 12)),
+    ])
+    .await;
+
+    let windows = |window_size| {
+        let mut params = env.params("west", MeterAggregation::Sum);
+        params.window_size = Some(window_size);
+        params.window_time_zone =
+            Some(common_domain::identifiers::parse_timezone("America/New_York").unwrap());
+        params.from = utc(5, 25, 4);
+        params.to = Some(utc(11, 3, 5));
+        let connector = env.connector.clone();
+        async move {
+            let mut usage = connector.query_meter(params).await.expect("query_meter");
+            usage.sort_by_key(|u| u.window_start);
+            usage
+                .into_iter()
+                .map(|u| match u.value {
+                    MeterValue::Exact(value) => (u.window_start, u.window_end, value),
+                    other => panic!("{other:?}"),
+                })
+                .collect::<Vec<_>>()
+        }
+    };
+
+    assert_eq!(
+        windows(WindowSize::Day).await,
+        vec![
+            (utc(5, 31, 4), utc(6, 1, 4), dec!(1)),
+            (utc(6, 1, 4), utc(6, 2, 4), dec!(2)),
+            (utc(11, 1, 4), utc(11, 2, 5), dec!(4)),
+        ],
+        "each event lands on its New York day"
+    );
+    assert_eq!(
+        windows(WindowSize::Week).await,
+        vec![
+            (utc(5, 25, 4), utc(6, 1, 4), dec!(1)),
+            (utc(6, 1, 4), utc(6, 8, 4), dec!(2)),
+            (utc(10, 26, 4), utc(11, 2, 5), dec!(4)),
+        ],
+        "weeks start on New York's Monday"
+    );
+}

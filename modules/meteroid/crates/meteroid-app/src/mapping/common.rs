@@ -24,7 +24,7 @@ pub fn chrono_to_date(date: NaiveDate) -> Result<time::Date, MappingError> {
 pub fn chrono_to_datetime(
     datetime: NaiveDateTime,
 ) -> Result<time::PrimitiveDateTime, MappingError> {
-    let date = chrono_to_date(datetime.date())?;
+    let date = chrono_to_date(common_domain::timezone::Timezone::UTC.day_of(datetime.and_utc()))?;
     let time = time::Time::from_hms_milli(
         datetime.time().hour() as u8,
         datetime.time().minute() as u8,

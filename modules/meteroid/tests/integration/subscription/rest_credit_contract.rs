@@ -27,6 +27,7 @@ use meteroid_store::repositories::portal_tokens::PortalTokensInterface;
 use crate::data::ids::*;
 use crate::harness::{TestEnv, subscription, test_env_with_seed, test_env_with_seed_and_usage};
 use crate::meteroid_it::container::SeedLevel;
+use common_domain::timezone::{UtcDay, UtcDayOf};
 
 struct Rest {
     base: String,
@@ -236,10 +237,10 @@ async fn a_rest_round_trip_keeps_credit_pricing_and_bills_overage_at_its_rate() 
     env.process_cycle_transitions().await;
     let start = NaiveDate::from_ymd_opt(2024, 1, 1)
         .unwrap()
-        .and_time(NaiveTime::MIN);
+        .utc_and_time(NaiveTime::MIN);
     let end = NaiveDate::from_ymd_opt(2024, 2, 1)
         .unwrap()
-        .and_time(NaiveTime::MIN);
+        .utc_and_time(NaiveTime::MIN);
     usage.set_usage(
         MockUsageDataParams {
             metric_id: METRIC_BANDWIDTH,
@@ -668,7 +669,7 @@ async fn rest_subscription_coupon_codes_ignore_case_and_refuse_unknown_codes() {
         json!({
             "plan_id": PLAN_LEETCODE_ID.as_base62(),
             "customer_id_or_alias": CUST_UBER_ID.as_base62(),
-            "start_date": chrono::Utc::now().date_naive(),
+            "start_date": chrono::Utc::now().utc_day(),
             "activation_condition": "ON_START",
             "charge_automatically": false,
             "coupon_codes": codes,
@@ -759,7 +760,7 @@ async fn a_coupon_code_stored_with_surrounding_spaces_is_matched_by_the_code() {
             json!({
                 "plan_id": PLAN_LEETCODE_ID.as_base62(),
                 "customer_id_or_alias": CUST_UBER_ID.as_base62(),
-                "start_date": chrono::Utc::now().date_naive(),
+                "start_date": chrono::Utc::now().utc_day(),
                 "activation_condition": "ON_START",
                 "charge_automatically": false,
                 "coupon_codes": ["SAVE10"],
@@ -1305,7 +1306,7 @@ async fn the_messages_of_refused_codes_are_unchanged_in_api_v1() {
         json!({
             "plan_id": PLAN_LEETCODE_ID.as_base62(),
             "customer_id_or_alias": customer.as_base62(),
-            "start_date": chrono::Utc::now().date_naive(),
+            "start_date": chrono::Utc::now().utc_day(),
             "activation_condition": "ON_START",
             "charge_automatically": false,
             "coupon_codes": [code],

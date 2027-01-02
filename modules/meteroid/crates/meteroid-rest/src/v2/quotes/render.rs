@@ -24,6 +24,7 @@ use meteroid_domain::enums::BillingPeriodEnum;
 use meteroid_domain::plan_minimums::MinimumScope;
 use meteroid_domain::quotes::{self as domain, DetailedQuote};
 use meteroid_domain::{PlanVersionFilter, SubscriptionFee};
+use meteroid_rest_common::datetime::ApiDateTime;
 use meteroid_store::repositories::add_ons::AddOnInterface;
 use meteroid_store::repositories::plans::PlansInterfaceAuto;
 use meteroid_store::repositories::{ManagedQuantitiesInterface, QuotesInterface};
@@ -132,6 +133,10 @@ fn base(
         .get(&quote.plan_version_id)
         .copied()
         .unwrap_or_else(|| (PlanId::default(), 0));
+    let timezone_history = refs
+        .customer_timezone_history(quote.customer_id)
+        .cloned()
+        .unwrap_or_default();
     Quote {
         id: quote.id,
         number: quote.quote_number.clone(),
@@ -209,12 +214,19 @@ fn base(
         conversion_error: None,
         offer: None,
         offer_grants: None,
-        expires_at: quote.expires_at.map(Into::into),
-        sent_at: quote.last_sent_at.or(quote.published_at).map(Into::into),
-        accepted_at: quote.accepted_at.map(Into::into),
-        declined_at: quote.declined_at.map(Into::into),
+        expires_at: quote.expires_at.map(ApiDateTime::utc),
+        timezone: timezone_history
+            .zone_at(common_clock::now())
+            .name()
+            .to_owned(),
+        sent_at: quote
+            .last_sent_at
+            .or(quote.published_at)
+            .map(ApiDateTime::utc),
+        accepted_at: quote.accepted_at.map(ApiDateTime::utc),
+        declined_at: quote.declined_at.map(ApiDateTime::utc),
         decline_reason: quote.decline_reason.clone(),
-        converted_at: quote.converted_at.map(Into::into),
+        converted_at: quote.converted_at.map(ApiDateTime::utc),
         overview: quote.overview.clone(),
         terms: quote.terms_and_services.clone(),
         sections: quote
@@ -234,8 +246,8 @@ fn base(
             quote.custom_properties.clone()
         },
         warnings: quote.warnings.clone(),
-        created_at: quote.created_at.into(),
-        updated_at: quote.updated_at.unwrap_or(quote.created_at).into(),
+        created_at: ApiDateTime::utc(quote.created_at),
+        updated_at: ApiDateTime::utc(quote.updated_at.unwrap_or(quote.created_at)),
     }
 }
 
@@ -531,7 +543,7 @@ async fn offer_grants(
     Ok(QuoteOfferGrants {
         offer,
         grants: view.grants.iter().map(|grant| names.grant(grant)).collect(),
-        frozen_at: view.frozen_at.map(Into::into),
+        frozen_at: view.frozen_at.map(ApiDateTime::utc),
     })
 }
 
@@ -708,7 +720,7 @@ pub async fn whole(
                 email: signature.signed_by_email.clone(),
                 title: signature.signed_by_title.clone(),
                 role: signature.signer_role.into(),
-                signed_at: signature.signed_at.into(),
+                signed_at: ApiDateTime::utc(signature.signed_at),
             })
             .collect(),
     );
@@ -728,7 +740,7 @@ pub async fn whole(
         .as_ref()
         .map(|failure| ConversionError {
             message: failure.error.clone(),
-            failed_at: failure.failed_at.into(),
+            failed_at: ApiDateTime::utc(failure.failed_at),
         });
     read.totals = totals(reader, tenant_id, detailed).await;
     Ok(read)

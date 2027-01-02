@@ -7,6 +7,7 @@ use crate::helpers::rest_v2::{Fixture, fixture};
 use crate::helpers::rest_v2::{seed, seed_sites, site};
 use common_domain::ids::{BaseId, SubscriptionId};
 use common_domain::pgmq::{MessageReadQty, MessageReadVtSec};
+use common_domain::timezone::UtcDayOf;
 use diesel_models::run::RunQueryDsl;
 use meteroid_domain::outbox_event::{OutboxEvent, SubscriptionUpdateType};
 use meteroid_domain::pgmq::PgmqQueue;
@@ -92,7 +93,7 @@ async fn test_rest_v2_checkout_sessions() {
     assert_eq!(after_trial["currency"], "EUR", "{session:#}");
     assert_eq!(
         after_trial["start_date"],
-        (chrono::Utc::now().date_naive() + chrono::Duration::days(14)).to_string()
+        (chrono::Utc::now().utc_day() + chrono::Duration::days(14)).to_string()
     );
     let recurring = after_trial["recurring"].as_array().expect("per cadence");
     assert_eq!(recurring.len(), 2, "{after_trial}");
@@ -404,7 +405,7 @@ async fn test_rest_v2_checkout_session_for_a_resource() {
 async fn test_rest_v2_checkout_session_reads_back_its_trial() {
     let f = fixture().await;
     seed(&f).await;
-    let end_date = (chrono::Utc::now().date_naive() + chrono::Duration::days(20)).to_string();
+    let end_date = (chrono::Utc::now().utc_day() + chrono::Duration::days(20)).to_string();
     let sent = [
         (Some(json!({"type": "plan"})), None),
         (Some(json!({"type": "none"})), Some(json!({"type": "none"}))),
@@ -700,6 +701,60 @@ async fn a_subscription_checkout_paid_before_its_start_date_starts_on_that_date(
         "{:#}",
         invoices.body
     );
+}
+
+/// A customer in Istanbul paying at 01:29 on June 2, still June 1 in UTC, starts on its own June 2:
+/// active from the payment, through the billing controller, and renewing on July 2.
+/// Rules: R-220
+#[tokio::test]
+async fn a_checkout_paid_after_local_midnight_starts_active_on_the_customers_day() {
+    let f = fixture().await;
+    seed(&f).await;
+    crate::data::payment::run_mock_payment_provider_seed(&f.setup.store.pool, false).await;
+    let moved = f
+        .patch(
+            "/api/v2/customers/spotify",
+            json!({"scheduled_timezone_change": {"timezone": "Europe/Istanbul"}}),
+        )
+        .await;
+    assert_eq!(moved.status, StatusCode::OK, "{:#}", moved.body);
+    assert_eq!(
+        moved.body["timezone"], "Europe/Istanbul",
+        "never billed: at once"
+    );
+
+    common_clock::test::set(at("2027-06-01T22:29:00Z"));
+    let created = f
+        .post_once(
+            "/api/v2/checkout-sessions",
+            "checkout-local-day",
+            json!({
+                "customer": "spotify",
+                "plan": "studio",
+                "option": "monthly",
+                "quantities": {"users": "2"},
+                "trial": {"type": "none"}
+            }),
+        )
+        .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{:#}", created.body);
+    let session = created.body["id"].as_str().unwrap();
+    let completed = f
+        .post(
+            &format!("/api/v2/checkout-sessions/{session}/complete"),
+            json!({}),
+        )
+        .await;
+    assert_eq!(completed.status, StatusCode::OK, "{:#}", completed.body);
+    let subscription = completed.body["subscription"]["id"].as_str().unwrap();
+    let path = format!("/api/v2/subscriptions/{subscription}");
+
+    run_billing_controller(&f).await;
+    let paid = f.get(&path).await;
+    assert_eq!(paid.body["status"], "active", "{:#}", paid.body);
+    assert_eq!(paid.body["current_period"]["start"], "2027-06-02");
+    assert_eq!(paid.body["current_period"]["end"], "2027-07-02");
+    assert_eq!(activated_webhooks(&f, subscription).await, 1);
 }
 
 /// A subscription paid for before its start date and cancelled before it gives the payment back:

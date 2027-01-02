@@ -4,6 +4,7 @@ use common_domain::ids::{
     BaseId, CouponId, CustomerId, EntitlementEntityId, QuoteId, QuotePriceComponentId,
     StoredDocumentId, TenantId,
 };
+use common_domain::timezone_history::TimezoneHistory;
 use diesel_models::entitlements::EntitlementRow;
 use diesel_models::invoicing_entities::InvoicingEntityRow;
 use diesel_models::quote_add_ons::{QuoteAddOnRow, QuoteAddOnRowNew};
@@ -90,6 +91,36 @@ async fn ensure_quotable_customers(
     if let Some((id, name, _)) = found.iter().find(|(_, _, archived)| *archived) {
         return Err(StoreError::InvalidArgument(format!("{archived_error}: {name} ({id})")).into());
     }
+    Ok(())
+}
+
+/// Locks the customers quotes are written for, in id order: a change of their zones waits for the
+/// write, and each quote's expiry day is read in the zones it is shown in.
+async fn lock_quote_customers(
+    conn: &mut crate::store::PgConn,
+    tenant_id: TenantId,
+    customer_ids: &[CustomerId],
+) -> StoreResult<Vec<diesel_models::lock::CustomerLock>> {
+    diesel_models::customers::CustomerRow::lock_many(conn, tenant_id, customer_ids)
+        .await
+        .map_err(Into::into)
+}
+
+/// The quote's expiry as an instant, its day read in its customer's zones.
+fn resolve_expiry(
+    quote: &mut QuoteNew,
+    locks: &[diesel_models::lock::CustomerLock],
+) -> StoreResult<()> {
+    let Some(expiry) = quote.expires_at else {
+        return Ok(());
+    };
+    let lock = locks
+        .iter()
+        .find(|lock| lock.customer_id() == quote.customer_id)
+        .ok_or_else(|| {
+            StoreError::InvalidArgument(format!("Customer not found: {}", quote.customer_id))
+        })?;
+    quote.expires_at = Some(expiry.resolved(lock.timezone_history()));
     Ok(())
 }
 
@@ -346,6 +377,9 @@ impl QuotesInterface for Store {
         meteroid_domain::trials::refuse_billed(quote.trial_free)?;
         self.transaction(|conn| {
             async move {
+                let mut quote = quote;
+                let locks =
+                    lock_quote_customers(conn, quote.tenant_id, &[quote.customer_id]).await?;
                 ensure_quotable_customers(
                     conn,
                     quote.tenant_id,
@@ -353,6 +387,7 @@ impl QuotesInterface for Store {
                     "Cannot create quote for archived customer",
                 )
                 .await?;
+                resolve_expiry(&mut quote, &locks)?;
                 ensure_customer_currency(conn, quote.tenant_id, quote.customer_id, &quote.currency)
                     .await?;
 
@@ -367,7 +402,6 @@ impl QuotesInterface for Store {
                 }
                 let (tenant_id, quote_id, ask) = (quote.tenant_id, quote.id, quote.offer);
                 crate::services::quotes::refuse_unaskable_offer_tx(conn, tenant_id, ask).await?;
-                let mut quote = quote;
                 if quote.custom_properties.is_null() {
                     quote.custom_properties = serde_json::json!({});
                 }
@@ -395,11 +429,19 @@ impl QuotesInterface for Store {
             async move {
                 use itertools::Itertools;
 
+                let mut quotes = quotes;
                 let customer_ids: Vec<CustomerId> =
                     quotes.iter().map(|q| q.customer_id).unique().collect();
 
                 if !customer_ids.is_empty() {
                     let tenant_id = quotes.first().ok_or(StoreError::InsertError)?.tenant_id;
+                    if quotes.iter().any(|q| q.tenant_id != tenant_id) {
+                        return Err(StoreError::InvalidArgument(
+                            "Quotes written together belong to one tenant".to_string(),
+                        )
+                        .into());
+                    }
+                    let locks = lock_quote_customers(conn, tenant_id, &customer_ids).await?;
 
                     ensure_quotable_customers(
                         conn,
@@ -408,6 +450,9 @@ impl QuotesInterface for Store {
                         "Cannot create quote for archived customer",
                     )
                     .await?;
+                    for quote in &mut quotes {
+                        resolve_expiry(quote, &locks)?;
+                    }
                 }
                 for quote in &quotes {
                     ensure_customer_currency(
@@ -735,9 +780,11 @@ impl QuotesInterface for Store {
             let actor = &actor;
             async move {
                 let now = common_clock::now().naive_utc();
-                let locked = QuoteRow::find_by_id_for_update(conn, tenant_id, quote_id)
+                // With its customer: a change of the customer's zones reads sent quotes.
+                let locked = QuoteRow::lock_with_customer(conn, tenant_id, quote_id)
                     .await
-                    .map_err(Into::<Report<StoreError>>::into)?;
+                    .map_err(Into::<Report<StoreError>>::into)?
+                    .quote;
                 if locked.status != diesel_models::enums::QuoteStatusEnum::Draft {
                     return Err(StoreError::InvalidArgument(
                         "Only a draft quote can be published".to_string(),
@@ -943,6 +990,9 @@ impl QuotesInterface for Store {
         }
         self.transaction(|conn| {
             async move {
+                let mut quote = quote;
+                let locks =
+                    lock_quote_customers(conn, quote.tenant_id, &[quote.customer_id]).await?;
                 ensure_quotable_customers(
                     conn,
                     quote.tenant_id,
@@ -950,6 +1000,7 @@ impl QuotesInterface for Store {
                     "Cannot create quote for archived customer",
                 )
                 .await?;
+                resolve_expiry(&mut quote, &locks)?;
                 let warnings = quote_sale_warnings(conn, &quote, &components, &add_ons).await?;
 
                 let tenant_id = quote.tenant_id;
@@ -959,7 +1010,6 @@ impl QuotesInterface for Store {
 
                 // Validate user-supplied custom properties against the tenant's quote definitions.
                 // A null bag (not managed by the caller) becomes an empty object.
-                let mut quote = quote;
                 quote.custom_properties = self
                     .internal
                     .validate_and_normalize_custom_properties(
@@ -1114,8 +1164,22 @@ impl QuotesInterface for Store {
             async move {
                 let tenant_id = quote.tenant_id;
                 let quote_id = quote.id;
+                let mut quote = quote;
 
-                let existing = QuoteRow::find_by_id_for_update(conn, tenant_id, quote_id)
+                // Both the quote's customer and the one it is written for: either's change of
+                // zones waits for the edit.
+                let current = QuoteRow::customer_of(conn, tenant_id, quote_id)
+                    .await
+                    .map_err(Into::<Report<StoreError>>::into)?;
+                let locks =
+                    lock_quote_customers(conn, tenant_id, &[current, quote.customer_id]).await?;
+                let current_lock = locks
+                    .iter()
+                    .find(|lock| lock.customer_id() == current)
+                    .ok_or_else(|| {
+                        StoreError::InvalidArgument(format!("Customer not found: {current}"))
+                    })?;
+                let existing = QuoteRow::lock_by_id(conn, current_lock, quote_id)
                     .await
                     .map_err(Into::<Report<StoreError>>::into)?;
                 ensure_customer_currency(conn, tenant_id, quote.customer_id, &quote.currency)
@@ -1157,11 +1221,11 @@ impl QuotesInterface for Store {
                     "Cannot assign quote to archived customer",
                 )
                 .await?;
+                resolve_expiry(&mut quote, &locks)?;
                 let warnings = quote_sale_warnings(conn, &quote, &components, &add_ons).await?;
                 let offer = quote.offer;
                 crate::services::quotes::refuse_unaskable_offer_tx(conn, tenant_id, offer).await?;
 
-                let mut quote = quote;
                 quote.custom_properties = self
                     .internal
                     .validate_and_normalize_custom_properties(
@@ -1545,10 +1609,11 @@ impl QuotesInterface for Store {
         self.transaction(|conn| {
             let actor = &actor;
             async move {
-                // Get the quote with its details
-                let quote = QuoteRow::find_by_id_for_update(conn, tenant_id, quote_id)
+                // With its customer: a change of the customer's zones reads sent quotes.
+                let quote = QuoteRow::lock_with_customer(conn, tenant_id, quote_id)
                     .await
-                    .map_err(Into::<Report<StoreError>>::into)?;
+                    .map_err(Into::<Report<StoreError>>::into)?
+                    .quote;
 
                 // Only allow sending Draft or Pending quotes
                 match quote.status {
@@ -2021,11 +2086,20 @@ impl Store {
             use crate::repositories::subscriptions::usage_attribution as attribution;
             attribution::ensure_resource_for(conn, tenant_id, quote.customer_id, resource_id)
                 .await?;
+            let timezone_history = diesel_models::customers::CustomerRow::timezone_history_of(
+                conn,
+                tenant_id,
+                quote.customer_id,
+            )
+            .await
+            .map_err(Into::<Report<StoreError>>::into)?;
             attribution::ensure_resource_unsold(
                 conn,
                 tenant_id,
                 resource_id,
-                quote.billing_start_date.unwrap_or(now.date()),
+                quote
+                    .billing_start_date
+                    .unwrap_or_else(|| timezone_history.day_of(now.and_utc())),
                 quote.billing_end_date,
                 None,
             )
@@ -2114,10 +2188,12 @@ impl Store {
                 serde_json::from_value(quote.recipients.clone()).map_err(|e| {
                     StoreError::SerdeError("Failed to deserialize recipients".to_string(), e)
                 })?;
-            let accepted_on = quote
-                .accepted_at
-                .unwrap_or_else(|| common_clock::now().naive_utc())
-                .date();
+            let timezone_history = customer.timezone_history()?;
+            let accepted_on = timezone_history.day_of(
+                quote
+                    .accepted_at
+                    .map_or_else(common_clock::now, |at| at.and_utc()),
+            );
             for recipient in recipients {
                 let token = self
                     .quote_portal_token_tx(conn, tenant_id, quote, recipient.email.clone(), false)
@@ -2188,6 +2264,7 @@ impl Store {
         let customer = CustomerRow::find_by_id(conn, &quote.customer_id, &tenant_id)
             .await
             .map_err(Into::<Report<StoreError>>::into)?;
+        let timezone_history = customer.timezone_history()?;
         let invoicing_entity = InvoicingEntityRow::get_invoicing_entity_by_id_and_tenant(
             conn,
             customer.invoicing_entity_id,
@@ -2206,7 +2283,9 @@ impl Store {
             quote_id,
             invoicing_entity_id: customer.invoicing_entity_id,
             quote_number: quote.quote_number.clone(),
-            expires_at: quote.expires_at.map(|dt| dt.date()),
+            expires_at: quote
+                .expires_at
+                .map(|at| timezone_history.day_of(at.and_utc())),
             company_name: invoicing_entity.legal_name.clone(),
             logo_attachment_id: invoicing_entity.logo_attachment_id,
             recipient_emails: vec![recipient_email.to_string()],
@@ -2339,14 +2418,15 @@ async fn schedule_converts_tx(
     quote_id: QuoteId,
 ) -> StoreResult<()> {
     let detailed = detailed_quote_tx(conn, tenant_id, quote_id).await?;
-    check_signable(&detailed.quote)?;
+    let timezone_history = detailed.customer.timezone_history.clone();
+    check_signable(&detailed.quote, &timezone_history)?;
     if detailed.volume_agreement.is_some() {
         refuse_archived_agreement_tx(conn, tenant_id, quote_id).await?;
     }
     crate::services::plan_phases::check_quote_schedule(&detailed, &detailed.phases)?;
     crate::services::contract_milestones::check_quote_milestones(
         &detailed.milestones,
-        common_clock::now().date_naive(),
+        timezone_history.day_of(common_clock::now()),
     )?;
     crate::services::plan_phases::check_quote_term(&detailed, true)
 }
@@ -2376,7 +2456,7 @@ async fn refuse_archived_agreement_tx(
     }
 }
 
-fn check_signable(quote: &Quote) -> StoreResult<()> {
+fn check_signable(quote: &Quote, timezone_history: &TimezoneHistory) -> StoreResult<()> {
     if quote.recipients.is_empty() {
         return Err(StoreError::InvalidArgument(
             "A quote needs a recipient to be sent: add one".to_string(),
@@ -2386,7 +2466,9 @@ fn check_signable(quote: &Quote) -> StoreResult<()> {
     // Without a start date it starts the day it is signed: signed after its end, it cannot convert.
     if quote.billing_start_date.is_none()
         && let Some(end) = quote.billing_end_date
-        && quote.expires_at.is_none_or(|expires| expires.date() >= end)
+        && quote
+            .expires_at
+            .is_none_or(|expires| timezone_history.day_of(expires.and_utc()) >= end)
     {
         return Err(StoreError::InvalidArgument(format!(
             "A quote without a start date ending on {end} must expire before then: set its expiry or its start date"
@@ -2444,6 +2526,7 @@ pub(crate) async fn detailed_quote_tx(
 
         let prices_by_id = fetch_prices(
             conn,
+            &quote_with_customer.customer.timezone_history,
             tenant_id,
             comp_rows_with_price
                 .iter()

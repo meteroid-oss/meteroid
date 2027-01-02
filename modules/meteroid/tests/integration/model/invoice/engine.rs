@@ -303,6 +303,7 @@ impl Engine {
             .insert_customer(
                 Actor::System,
                 CustomerNew {
+                    timezone: None,
                     name: "Model".to_owned(),
                     alias: None,
                     billing_email: Some("billing@model.test".to_owned()),

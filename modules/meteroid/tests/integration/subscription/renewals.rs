@@ -21,6 +21,7 @@ use rstest::rstest;
 use crate::data::ids::*;
 use crate::harness::{TestEnv, subscription, test_env};
 use crate::helpers::phases::{at, day};
+use common_domain::timezone::UtcDay;
 
 /// A tenant without retention: only term renewals are noticed.
 struct NoRetention;
@@ -63,8 +64,13 @@ async fn set_term(
         .await
 }
 
+/// Noon UTC: the same day on every calendar the tests' customers keep.
+fn noon(day: NaiveDate) -> chrono::DateTime<chrono::Utc> {
+    day.utc_and_hms_opt(12, 0, 0).unwrap().and_utc()
+}
+
 async fn sweep(env: &TestEnv, today: NaiveDate) -> SweepReport {
-    renewals::sweep(env.store(), &NoRetention, today)
+    renewals::sweep(env.store(), &NoRetention, noon(today))
         .await
         .expect("sweep")
 }
@@ -136,8 +142,8 @@ async fn a_renewing_term_is_noticed_at_each_checkpoint_before_its_deadline(
 
     assert_eq!(sweep(&env, day(1, 21)).await.team, 0);
     let (a, b) = tokio::join!(
-        renewals::sweep(env.store(), &NoRetention, day(1, 22)),
-        renewals::sweep(env.store(), &NoRetention, day(1, 22)),
+        renewals::sweep(env.store(), &NoRetention, noon(day(1, 22))),
+        renewals::sweep(env.store(), &NoRetention, noon(day(1, 22))),
     );
     assert_eq!(a.expect("sweep").team + b.expect("sweep").team, 1);
     assert_eq!(sweep(&env, day(2, 1)).await.team, 0);
@@ -191,7 +197,7 @@ async fn an_opt_out_rearms_the_notices_as_an_ending(#[future] test_env: TestEnv)
             None
         ))
     );
-    let upcoming = renewals::list_upcoming(env.store(), TENANT_ID, 365, day(2, 1), true)
+    let upcoming = renewals::list_upcoming(env.store(), TENANT_ID, 365, noon(day(2, 1)), true)
         .await
         .expect("upcoming");
     assert!(upcoming.iter().all(|r| r.subscription_id != other));
@@ -353,7 +359,7 @@ async fn a_cancellation_before_the_term_end_supersedes_it(#[future] test_env: Te
         .await
         .expect("cancelled from April");
     assert_eq!(sweep(&env, day(3, 22)).await, SweepReport::default());
-    let upcoming = renewals::list_upcoming(env.store(), TENANT_ID, 365, day(3, 22), true)
+    let upcoming = renewals::list_upcoming(env.store(), TENANT_ID, 365, noon(day(3, 22)), true)
         .await
         .expect("upcoming");
     assert_eq!(

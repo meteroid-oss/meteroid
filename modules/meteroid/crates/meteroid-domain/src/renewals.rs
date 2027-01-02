@@ -81,6 +81,8 @@ pub struct Renewal {
     /// The last day the renewal can be opted out of, for a term renewing with notice.
     pub opt_out_deadline: Option<NaiveDate>,
     pub term: Option<RenewalTermSnapshot>,
+    /// The customer's day it was resolved on, which its days left count from.
+    pub as_of: NaiveDate,
 }
 
 impl Renewal {

@@ -20,6 +20,11 @@ fn not_applied() -> diesel::expression::SqlLiteral<diesel::sql_types::Bool> {
     diesel::dsl::sql::<diesel::sql_types::Bool>(NOT_APPLIED_SQL)
 }
 
+/// The day change `c` of subscription `$1` takes effect, on its customer's calendar.
+const CHANGE_DAY_SQL: &str = "billing_day((SELECT customer_zone_at(cu.timezone, cu.timezone_history, \
+     c.effective_at AT TIME ZONE 'UTC') FROM subscription s \
+     JOIN customer cu ON cu.id = s.customer_id WHERE s.id = $1), c.effective_at AT TIME ZONE 'UTC')";
+
 impl SubscriptionChangeRowNew {
     pub async fn insert(&self, conn: &mut PgConn) -> DbResult<SubscriptionChangeRow> {
         use crate::schema::subscription_change::dsl::subscription_change;
@@ -371,7 +376,7 @@ impl SubscriptionChangeRow {
         subscription_id: SubscriptionId,
         on: chrono::NaiveDate,
     ) -> DbResult<()> {
-        diesel::sql_query(
+        diesel::sql_query(format!(
             "UPDATE subscription_settlement_due d SET kind = 'PHASE'
              WHERE d.subscription_id = $1 AND d.effective_on = $2 AND d.kind = 'AMENDMENT'
                AND NOT EXISTS (SELECT 1 FROM subscription_event ev
@@ -379,8 +384,8 @@ impl SubscriptionChangeRow {
                                  AND ev.applies_to = $2 AND ev.details ->> 'mode' = 'immediate')
                AND EXISTS (SELECT 1 FROM subscription_change c
                            WHERE c.subscription_id = $1 AND c.kind = 'PHASE'
-                             AND c.withdrawn_at IS NULL AND c.effective_at::date = $2)",
-        )
+                             AND c.withdrawn_at IS NULL AND {CHANGE_DAY_SQL} = $2)"
+        ))
         .bind::<diesel::sql_types::Uuid, _>(subscription_id)
         .bind::<diesel::sql_types::Date, _>(on)
         .execute(conn)
@@ -411,32 +416,32 @@ impl SubscriptionChangeRow {
         subscription_id: SubscriptionId,
         on: chrono::NaiveDate,
     ) -> DbResult<()> {
-        diesel::sql_query(
+        diesel::sql_query(format!(
             "UPDATE subscription_settlement_due d SET kind = 'AMENDMENT'
              WHERE d.subscription_id = $1 AND d.effective_on = $2 AND d.kind = 'PHASE'
                AND NOT EXISTS (SELECT 1 FROM subscription_change c
                                WHERE c.subscription_id = $1 AND c.kind = 'PHASE'
-                                 AND c.withdrawn_at IS NULL AND c.effective_at::date = $2)
+                                 AND c.withdrawn_at IS NULL AND {CHANGE_DAY_SQL} = $2)
                AND (EXISTS (SELECT 1 FROM subscription_change c
                             WHERE c.subscription_id = $1 AND c.kind = 'AMENDMENT'
-                              AND c.withdrawn_at IS NULL AND c.effective_at::date = $2)
+                              AND c.withdrawn_at IS NULL AND {CHANGE_DAY_SQL} = $2)
                     OR EXISTS (SELECT 1 FROM subscription_event ev
                                WHERE ev.subscription_id = $1 AND ev.event_type = 'SWITCH'
-                                 AND ev.applies_to = $2 AND ev.details ->> 'mode' = 'immediate'))",
-        )
+                                 AND ev.applies_to = $2 AND ev.details ->> 'mode' = 'immediate'))"
+        ))
         .bind::<diesel::sql_types::Uuid, _>(subscription_id)
         .bind::<diesel::sql_types::Date, _>(on)
         .execute(conn)
         .await
         .attach("Error while handing a phase's settlement due to its day's amendment")
         .into_db_result()?;
-        diesel::sql_query(
+        diesel::sql_query(format!(
             "DELETE FROM subscription_settlement_due
              WHERE subscription_id = $1 AND effective_on = $2 AND kind = 'PHASE'
                AND NOT EXISTS (SELECT 1 FROM subscription_change c
                                WHERE c.subscription_id = $1 AND c.kind = 'PHASE'
-                                 AND c.withdrawn_at IS NULL AND c.effective_at::date = $2)",
-        )
+                                 AND c.withdrawn_at IS NULL AND {CHANGE_DAY_SQL} = $2)"
+        ))
         .bind::<diesel::sql_types::Uuid, _>(subscription_id)
         .bind::<diesel::sql_types::Date, _>(on)
         .execute(conn)
@@ -480,5 +485,50 @@ impl SubscriptionChangeRow {
         .optional()
         .attach("Error while taking a change's settlement due")
         .into_db_result()
+    }
+}
+
+/// A customer's stored instants, read and moved when its zones change (ADR-0029).
+impl SubscriptionChangeRow {
+    /// The customer's changes not withdrawn, taking effect at or after `from`.
+    pub async fn pending_of_customer_from(
+        conn: &mut PgConn,
+        customer_id: common_domain::ids::CustomerId,
+        from: chrono::NaiveDateTime,
+    ) -> DbResult<Vec<Self>> {
+        use crate::schema::subscription::dsl as s;
+        use crate::schema::subscription_change::dsl as c;
+
+        c::subscription_change
+            .filter(
+                c::subscription_id.eq_any(
+                    s::subscription
+                        .filter(s::customer_id.eq(customer_id))
+                        .select(s::id),
+                ),
+            )
+            .filter(c::withdrawn_at.is_null())
+            .filter(c::effective_at.ge(from))
+            .select(Self::as_select())
+            .load(conn)
+            .await
+            .attach("Error while reading a customer's pending changes")
+            .into_db_result()
+    }
+
+    pub async fn move_to(
+        conn: &mut PgConn,
+        id: &common_domain::ids::ScheduledEventId,
+        at: chrono::NaiveDateTime,
+    ) -> DbResult<()> {
+        use crate::schema::subscription_change::dsl as c;
+
+        diesel::update(c::subscription_change.filter(c::id.eq(id)))
+            .set(c::effective_at.eq(at))
+            .execute(conn)
+            .await
+            .attach("Error while moving a pending change")
+            .into_db_result()
+            .map(drop)
     }
 }

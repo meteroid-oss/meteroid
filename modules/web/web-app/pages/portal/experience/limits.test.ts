@@ -10,6 +10,7 @@ import {
   creditLimitReading,
   creditsLeft,
   limitSections,
+  limitWindow,
 } from './limits'
 
 const limit = (id: string, product?: { id: string; name: string }) =>
@@ -22,6 +23,23 @@ const limit = (id: string, product?: { id: string; name: string }) =>
 
 const api = { id: 'p-api', name: 'API' }
 const storage = { id: 'p-storage', name: 'Storage' }
+
+describe('limitWindow', () => {
+  it("reads the window from the customer's days, whatever the clocks did", () => {
+    // New York's March window: 30 days and 23 hours of instants, one month of days.
+    const march = create(UsageLimitStatusSchema, {
+      windowStart: '2027-03-01T00:00:00+00:00',
+      resetsAt: '2027-04-01T00:00:00+00:00',
+    })
+    expect(limitWindow(march)).toBe('Monthly')
+    const day = create(UsageLimitStatusSchema, {
+      windowStart: '2027-03-14T00:00:00+00:00',
+      resetsAt: '2027-03-15T00:00:00+00:00',
+    })
+    expect(limitWindow(day)).toBe('Daily')
+    expect(limitWindow(create(UsageLimitStatusSchema, {}))).toBeUndefined()
+  })
+})
 
 describe('limitSections', () => {
   it('heads the limits of each product, tenant-wide ones last', () => {

@@ -201,14 +201,56 @@ impl SubscriptionServiceComponents {
         tenant_id: TenantId,
         creates: &[meteroid_domain::CreateSubscription],
     ) -> Result<(), Status> {
+        use meteroid_store::repositories::customers::CustomersInterfaceAuto;
+        let mut starts = Vec::with_capacity(creates.len());
+        for create in creates {
+            let timezone_history = self
+                .store
+                .find_customer_by_id(create.subscription.customer_id, tenant_id)
+                .await
+                .map_err(Into::<SubscriptionApiError>::into)?
+                .timezone_history;
+            starts.push(meteroid_app::features::StartToCheck {
+                subscription: &create.subscription,
+                timezone_history,
+            });
+        }
         meteroid_app::features::check_subscription_starts(
             self.feature_resolver.as_ref(),
             organization_id,
             tenant_id,
-            creates.iter().map(|c| &c.subscription),
+            starts,
         )
         .await
         .map_err(Status::invalid_argument)
+    }
+
+    async fn subscription_timezone_history(
+        &self,
+        tenant_id: TenantId,
+        subscription_id: SubscriptionId,
+    ) -> Result<common_domain::timezone_history::TimezoneHistory, Status> {
+        Ok(self
+            .store
+            .get_subscription(tenant_id, subscription_id)
+            .await
+            .map_err(Into::<SubscriptionApiError>::into)?
+            .timezone_history)
+    }
+
+    async fn customer_timezone_history(
+        &self,
+        tenant_id: TenantId,
+        customer_id: &str,
+    ) -> Result<common_domain::timezone_history::TimezoneHistory, Status> {
+        use meteroid_store::repositories::customers::CustomersInterfaceAuto;
+        let customer_id = common_domain::ids::CustomerId::from_proto(customer_id)?;
+        Ok(self
+            .store
+            .find_customer_by_id(customer_id, tenant_id)
+            .await
+            .map_err(Into::<SubscriptionApiError>::into)?
+            .timezone_history)
     }
 
     /// A customer without a currency buys in the one named: the app asks it, the plan selling
@@ -294,7 +336,11 @@ impl SubscriptionsService for SubscriptionServiceComponents {
                 .map_err(Into::<SubscriptionApiError>::into)?;
         }
 
-        let mut subscription = mapping::subscriptions::create_proto_to_domain(subscription)?;
+        let timezone_history = self
+            .customer_timezone_history(tenant_id, &subscription.customer_id)
+            .await?;
+        let mut subscription =
+            mapping::subscriptions::create_proto_to_domain(subscription, &timezone_history)?;
         subscription.portal = portal;
         self.ensure_starts_allowed(
             organization_id,
@@ -350,11 +396,16 @@ impl SubscriptionsService for SubscriptionServiceComponents {
             )));
         }
 
-        let subscriptions = inner
-            .subscriptions
-            .into_iter()
-            .map(mapping::subscriptions::create_proto_to_domain)
-            .collect::<Result<Vec<_>, _>>()?;
+        let mut subscriptions = Vec::with_capacity(inner.subscriptions.len());
+        for subscription in inner.subscriptions {
+            let timezone_history = self
+                .customer_timezone_history(tenant_id, &subscription.customer_id)
+                .await?;
+            subscriptions.push(mapping::subscriptions::create_proto_to_domain(
+                subscription,
+                &timezone_history,
+            )?);
+        }
         self.ensure_starts_allowed(organization_id, tenant_id, &subscriptions)
             .await?;
         self.ensure_currency_named(tenant_id, &subscriptions)
@@ -400,7 +451,11 @@ impl SubscriptionsService for SubscriptionServiceComponents {
                 "No subscription provided".to_string(),
             ))?;
 
-        let create = mapping::subscriptions::create_proto_to_domain(subscription)?;
+        let timezone_history = self
+            .customer_timezone_history(tenant_id, &subscription.customer_id)
+            .await?;
+        let create =
+            mapping::subscriptions::create_proto_to_domain(subscription, &timezone_history)?;
         // The preview answers what the create would, refusal included.
         self.ensure_starts_allowed(organization_id, tenant_id, std::slice::from_ref(&create))
             .await?;
@@ -647,18 +702,23 @@ impl SubscriptionsService for SubscriptionServiceComponents {
             .list_trial_summaries(tenant_id, &ids)
             .await
             .map_err(Into::<SubscriptionApiError>::into)?;
-        let contracts = meteroid_store::services::renewals::list_contract_terms(
+        let now = common_clock::now();
+        let days = res
+            .items
+            .iter()
+            .map(|s| (s.id, s.timezone_history.day_of(now)))
+            .collect();
+        let contracts = meteroid_store::services::renewals::list_contract_terms_on(
             &self.store,
             tenant_id,
-            &ids,
-            common_clock::now().date_naive(),
+            &days,
         )
         .await
         .map_err(Into::<SubscriptionApiError>::into)?;
         // Invoice state follows the invoices area, as the receivables do.
         let past_due: std::collections::HashSet<SubscriptionId> = if reads_invoices {
             self.services
-                .past_due_subscriptions(tenant_id, &ids, common_clock::now().date_naive())
+                .past_due_subscriptions(tenant_id, &ids, common_clock::now())
                 .await
                 .map_err(Into::<SubscriptionApiError>::into)?
                 .into_iter()
@@ -1070,10 +1130,15 @@ impl SubscriptionsService for SubscriptionServiceComponents {
                     )
                     .await
                     .map_err(Into::<SubscriptionApiError>::into)?;
+                let timezone_history = self
+                    .subscription_timezone_history(tenant_id, subscription_id)
+                    .await?;
 
                 Ok(Response::new(SchedulePlanChangeResponse {
                     event_id: Some(event.id.to_string()),
-                    effective_date: event.scheduled_time.date().to_string(),
+                    effective_date: timezone_history
+                        .day_of(event.scheduled_time.and_utc())
+                        .to_string(),
                     invoice_id: None,
                 }))
             }
@@ -1490,10 +1555,15 @@ impl SubscriptionsService for SubscriptionServiceComponents {
                     .schedule_amendment(actor, subscription_id, tenant_id, amendment)
                     .await
                     .map_err(Into::<SubscriptionApiError>::into)?;
+                let timezone_history = self
+                    .subscription_timezone_history(tenant_id, subscription_id)
+                    .await?;
 
                 Ok(Response::new(ApplyAmendmentResponse {
                     event_id: Some(event.id.to_string()),
-                    effective_date: event.scheduled_time.date().to_string(),
+                    effective_date: timezone_history
+                        .day_of(event.scheduled_time.and_utc())
+                        .to_string(),
                     invoice_id: None,
                 }))
             }
@@ -1638,8 +1708,12 @@ impl SubscriptionsService for SubscriptionServiceComponents {
         let tenant_id = request.tenant()?;
         let inner = request.into_inner();
         let customer_id = CustomerId::from_proto(&inner.customer_id)?;
-        let (default_from, default_to) =
-            meteroid_domain::unattributed_default_range(common_clock::now().date_naive());
+        let timezone_history = self
+            .customer_timezone_history(tenant_id, &inner.customer_id)
+            .await?;
+        let (default_from, default_to) = meteroid_domain::unattributed_default_range(
+            timezone_history.day_of(common_clock::now()),
+        );
         let from = chrono::NaiveDate::from_proto_opt(inner.from)?.unwrap_or(default_from);
         let to = chrono::NaiveDate::from_proto_opt(inner.to)?.unwrap_or(default_to);
 
@@ -1648,8 +1722,8 @@ impl SubscriptionsService for SubscriptionServiceComponents {
             .unattributed_usage(
                 tenant_id,
                 customer_id,
-                from.and_time(chrono::NaiveTime::MIN),
-                to.and_time(chrono::NaiveTime::MIN),
+                timezone_history.start_of(from).naive_utc(),
+                timezone_history.start_of(to).naive_utc(),
             )
             .await
             .map_err(Into::<SubscriptionApiError>::into)?;
@@ -1762,6 +1836,7 @@ impl SubscriptionsService for SubscriptionServiceComponents {
                     invoice_number: o.invoice_number,
                     amount_due: o.amount_due_minor,
                     due_at: o.due_at.as_proto(),
+                    days_past_due: o.days_past_due,
                     last_failure_at: o.last_failure_at.as_proto(),
                     last_failure_reason: o.last_failure_reason,
                     next_retry_at: o.next_retry_at.as_proto(),

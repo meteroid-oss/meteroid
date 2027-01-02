@@ -9,6 +9,7 @@ use chrono::{Datelike, Days, Months};
 use common_domain::ids::{
     BaseId, CustomerId, InvoicingEntityId, PlanVersionId, SubscriptionId, TenantId,
 };
+use common_domain::timezone::UtcDayOf;
 use metering::ingest::domain::RawEventRow;
 use metering_grpc::meteroid::metering::v1::{Event, IngestRequest, event};
 use meteroid::clients::usage::MeteringUsageClient;
@@ -440,7 +441,7 @@ async fn test_metering_e2e() {
                         currency: None,
                         option: None,
                         plan_version_id: plan_version_id.clone(),
-                        start_date: Some(period_1_start.date_naive().to_string()),
+                        start_date: Some(period_1_start.utc_day().to_string()),
                         end_date: None,
                         net_terms: None,
                         invoice_memo: None,
@@ -485,8 +486,8 @@ async fn test_metering_e2e() {
 
     let subscription = subscription.into_inner().subscription.unwrap();
 
-    let _dbg_start_date = chrono_to_date(period_1_start.date_naive()).unwrap();
-    let _dbg_end_date = chrono_to_date(period_2_start.date_naive()).unwrap();
+    let _dbg_start_date = chrono_to_date(period_1_start.utc_day()).unwrap();
+    let _dbg_end_date = chrono_to_date(period_2_start.utc_day()).unwrap();
 
     let _invoice_p2 = store
         .insert_invoice(InvoiceNew {
@@ -501,15 +502,15 @@ async fn test_metering_e2e() {
             line_items: Vec::new(),
             coupons: vec![],
             data_updated_at: None,
-            invoice_date: period_2_start.date_naive(),
-            billing_period_start: period_2_start.date_naive(),
+            invoice_date: period_2_start.utc_day(),
+            billing_period_start: period_2_start.utc_day(),
             tax_inclusive: false,
             total: 100,
             amount_due: 100,
             applied_credits: 0,
             promotional_credits: 0,
             payment_terms: PaymentTerms::from_columns(
-                period_2_start.date_naive(),
+                period_2_start.utc_day(),
                 0,
                 Some(
                     period_2_start.naive_utc()

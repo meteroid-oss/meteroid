@@ -1,4 +1,3 @@
-import { timestampDate } from '@bufbuild/protobuf/wkt'
 import { createQueryOptions, useTransport } from '@connectrpc/connect-query'
 import { Badge, Skeleton, Tooltip, TooltipContent, TooltipTrigger } from '@md/ui'
 import { useQueries } from '@tanstack/react-query'
@@ -20,7 +19,7 @@ import {
   exhaustedRuleLabel,
   featurePeriodUsage,
   payingGroups,
-  refreshesAt,
+  refreshesOn,
   sourcesSummary,
   usageOfCredit,
 } from '@/features/entitlements/customer/creditPaidFeaturesModel'
@@ -158,7 +157,7 @@ const WalletStanding = ({
     metricId,
     upcoming.map(result => result.data?.invoice)
   )
-  const refreshes = refreshesAt(groups)
+  const refreshes = refreshesOn(groups)
   const amount = (minor: bigint) => formatWalletAmount(minor, wallet)
   const pct =
     used !== undefined && credit > 0n ? Math.min(100, (Number(used) / Number(credit)) * 100) : 0
@@ -203,9 +202,7 @@ const WalletStanding = ({
           <UsageMeter pct={pct} label="Usage against credit this period" />
           <div className="flex flex-wrap justify-between gap-2">
             <span className="tabular-nums">{usageOfCredit(used, credit, wallet)}</span>
-            {refreshes && (
-              <span>Refreshes {formatShortDay(timestampDate(refreshes).toISOString())}</span>
-            )}
+            {refreshes && <span>Refreshes {formatShortDay(refreshes)}</span>}
           </div>
         </>
       )}

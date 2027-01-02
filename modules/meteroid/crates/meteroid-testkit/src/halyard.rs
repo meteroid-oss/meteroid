@@ -5,11 +5,12 @@ use std::collections::{BTreeMap, HashMap};
 use std::str::FromStr;
 use std::sync::{Arc, Mutex};
 
-use chrono::{DateTime, Duration, NaiveDate, NaiveDateTime, NaiveTime, Utc};
+use chrono::{DateTime, Duration, NaiveDate, NaiveDateTime, Utc};
 use common_domain::actor::Actor;
 use common_domain::ids::{
     BaseId, CreditGrantId, CustomerId, InvoiceId, PlanVersionId, SubscriptionId, TenantId,
 };
+use common_domain::timezone::Timezone;
 use diesel::{ExpressionMethods, JoinOnDsl, QueryDsl};
 use diesel_async::RunQueryDsl;
 use diesel_models::customer_credit::{
@@ -61,14 +62,14 @@ pub fn day(month: u32, day: u32) -> NaiveDate {
 
 /// 00:00 UTC of a 2025 day.
 pub fn at(month: u32, d: u32) -> DateTime<Utc> {
-    day(month, d).and_time(NaiveTime::MIN).and_utc()
+    Timezone::UTC.start_of(day(month, d))
 }
 
 pub fn at_time(month: u32, d: u32, hour: u32, minute: u32, second: u32) -> DateTime<Utc> {
-    day(month, d)
-        .and_hms_opt(hour, minute, second)
-        .unwrap()
-        .and_utc()
+    Timezone::UTC.start_of(day(month, d))
+        + Duration::hours(i64::from(hour))
+        + Duration::minutes(i64::from(minute))
+        + Duration::seconds(i64::from(second))
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -244,6 +245,7 @@ impl UsageClient for ScenarioUsage {
         _customer_id: &CustomerId,
         _metric: &BillableMetric,
         period: UsagePeriod,
+        _timezone_history: &common_domain::timezone_history::TimezoneHistory,
     ) -> StoreResult<WindowedUsageData> {
         Ok(WindowedUsageData {
             data: vec![],
@@ -476,6 +478,7 @@ impl Halyard {
             .insert_customer(
                 Actor::System,
                 CustomerNew {
+                    timezone: None,
                     name: name.to_owned(),
                     alias: None,
                     billing_email: Some(format!("billing@{}.test", name.to_lowercase())),
@@ -561,11 +564,7 @@ impl Halyard {
 
     /// Starts `request` at its start date's midnight; returns it and its first invoice.
     pub async fn start(&self, request: CreateSubscription) -> (SubscriptionId, Option<Invoice>) {
-        let started = request
-            .subscription
-            .start_date
-            .and_time(NaiveTime::MIN)
-            .and_utc();
+        let started = Timezone::UTC.start_of(request.subscription.start_date);
         let (created, invoice) = self
             .services()
             .insert_subscription_started_at(

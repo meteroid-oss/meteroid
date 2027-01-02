@@ -18,6 +18,7 @@ use uuid::Uuid;
 use super::kit::{
     Halyard, LITE, M, STANDARD, Tax, at, at_time, day, expiring, grant, lines, money,
 };
+use common_domain::timezone::UtcDay;
 
 /// Movements as "KIND amount", with the reason of reversals and expiries.
 async fn ledger(h: &Halyard, grant: CreditGrantId) -> Vec<String> {
@@ -77,7 +78,7 @@ async fn entity_grace_hours(h: &Halyard, hours: i32) {
 /// the day it is decided (R-016) is issued before the test reads it, at whatever hour it runs.
 fn decided_later() -> chrono::DateTime<chrono::Utc> {
     chrono::NaiveDate::from_ymd_opt(2026, 3, 2)
-        .and_then(|day| day.and_hms_opt(13, 0, 0))
+        .and_then(|day| day.utc_and_hms_opt(13, 0, 0))
         .expect("a day")
         .and_utc()
 }

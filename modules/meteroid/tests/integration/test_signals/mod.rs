@@ -31,13 +31,14 @@ use rust_decimal::Decimal;
 
 use crate::data::ids::*;
 use crate::harness::{TestEnv, subscription, test_env, test_env_with_usage};
+use common_domain::timezone::UtcDay;
 
 fn now() -> NaiveDateTime {
     at(2026, 9, 15, 12)
 }
 
 fn at(y: i32, m: u32, d: u32, h: u32) -> NaiveDateTime {
-    date(y, m, d).and_hms_opt(h, 0, 0).unwrap()
+    date(y, m, d).utc_and_hms_opt(h, 0, 0).unwrap()
 }
 
 fn date(y: i32, m: u32, d: u32) -> NaiveDate {
@@ -113,7 +114,7 @@ async fn owed_invoice(
             tax_inclusive: false,
             plan_version_id: Some(sub.plan_version_id),
             invoice_type: InvoiceType::Recurring,
-            finalized_at: Some(invoice_date.and_hms_opt(0, 0, 0).unwrap()),
+            finalized_at: Some(invoice_date.utc_and_hms_opt(0, 0, 0).unwrap()),
             subtotal: amount_due,
             discount: 0,
             tax_amount: 0,
@@ -124,7 +125,7 @@ async fn owed_invoice(
             payment_terms: PaymentTerms::from_columns(
                 invoice_date,
                 10,
-                Some(due_on.and_hms_opt(0, 0, 0).unwrap()),
+                Some(due_on.utc_and_hms_opt(0, 0, 0).unwrap()),
                 None,
             ),
             reference: None,

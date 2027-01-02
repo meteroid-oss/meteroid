@@ -18,6 +18,7 @@ use rust_decimal_macros::dec;
 use crate::data::ids::*;
 use crate::harness::{TestEnv, subscription, test_env};
 use crate::helpers::phases::{at, day};
+use common_domain::timezone::UtcDay;
 
 async fn starter(env: &TestEnv) -> SubscriptionId {
     subscription()
@@ -427,9 +428,15 @@ async fn a_term_reads_in_lists_and_renewals(#[future] test_env: TestEnv) {
     let ids: Vec<SubscriptionId> = with_term.items.iter().map(|s| s.id).collect();
     assert!(ids.contains(&termed) && !ids.contains(&open), "{ids:?}");
 
-    let upcoming = renewals::list_upcoming(env.store(), TENANT_ID, 120, today, false)
-        .await
-        .expect("renewals");
+    let upcoming = renewals::list_upcoming(
+        env.store(),
+        TENANT_ID,
+        120,
+        today.utc_and_hms_opt(12, 0, 0).unwrap().and_utc(),
+        false,
+    )
+    .await
+    .expect("renewals");
     assert!(
         upcoming
             .iter()

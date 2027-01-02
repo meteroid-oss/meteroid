@@ -12,6 +12,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use common_domain::ids::{
     BaseId, CreditGrantId, CreditUnitId, CustomerId, InvoiceId, LedgerEntryId, TenantId, WalletId,
 };
+use common_domain::timezone_history::TimezoneHistory;
 use diesel_models::credit_units::CreditUnitRow;
 use diesel_models::customer_credit::{
     CustomerCreditAccountRow, CustomerCreditEntryRow, CustomerCreditGrantProductRow,
@@ -171,6 +172,13 @@ pub trait CustomerCreditWalletsInterface {
         limit: i64,
         offset: i64,
     ) -> StoreResult<(Vec<CreditLedgerEntry>, u64)>;
+
+    /// The zones of the customer the wallet belongs to.
+    async fn wallet_timezone_history(
+        &self,
+        tenant_id: TenantId,
+        wallet_id: WalletId,
+    ) -> StoreResult<TimezoneHistory>;
 
     /// A page of the customer's grants, newest first, and the number matching the filters.
     #[allow(clippy::too_many_arguments)]
@@ -402,6 +410,18 @@ impl CustomerCreditWalletsInterface for Store {
         let units = wallet_units(&mut conn, tenant_id, std::slice::from_ref(balance)).await?;
         let rules = plan_rules_of(&mut conn, tenant_id, account.customer_id).await?;
         wallet_view(balance, &units, &rules, now).map(Some)
+    }
+
+    async fn wallet_timezone_history(
+        &self,
+        tenant_id: TenantId,
+        wallet_id: WalletId,
+    ) -> StoreResult<TimezoneHistory> {
+        let mut conn = self.get_conn().await?;
+        let account = CustomerCreditAccountRow::find_by_id(&mut conn, tenant_id, wallet_id)
+            .await?
+            .ok_or_else(|| Report::new(StoreError::ValueNotFound("wallet".to_owned())))?;
+        Ok(CustomerRow::timezone_history_of(&mut conn, tenant_id, account.customer_id).await?)
     }
 
     async fn customer_credit_ledger(

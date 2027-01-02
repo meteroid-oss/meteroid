@@ -28,6 +28,7 @@ use meteroid_store::repositories::pgmq::PgmqInterface;
 
 use common_domain::ids::{BaseId, InvoiceId, PaymentTransactionId};
 use common_domain::pgmq::{MessageReadQty, MessageReadVtSec};
+use common_domain::timezone::{UtcDay, UtcDayOf};
 
 async fn transaction_for_invoice(
     env: &TestEnv,
@@ -1715,7 +1716,7 @@ async fn test_selfserve_checkout_with_existing_mandate_activates_in_flight(
         .await;
 
     let start = NaiveDate::from_ymd_opt(2024, 3, 1).unwrap();
-    env.set_now(start.and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(start.utc_and_hms_opt(9, 0, 0).unwrap().and_utc());
     let session = env
         .store()
         .create_checkout_session(CreateCheckoutSession {
@@ -1901,7 +1902,7 @@ async fn test_deferred_checkout_materialization_prices_at_charge_date(#[future] 
 
     // Simulate two days passing before the bank confirms: the charge keeps its
     // original (priced) creation day.
-    let priced_on = (chrono::Utc::now() - chrono::Duration::days(2)).date_naive();
+    let priced_on = (chrono::Utc::now() - chrono::Duration::days(2)).utc_day();
     {
         use diesel_models::schema::payment_transaction::dsl as pt;
         let mut conn = env.conn().await;

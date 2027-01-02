@@ -1,11 +1,12 @@
 //! What a subscription's issued invoices billed, line by line, as reconcile reads it (R-075,
 //! R-080). A line attached to no fee is listed apart: reconcile never guesses its charge.
 
+use common_domain::timezone_history::TimezoneHistory;
 use std::collections::HashMap;
 
 use billing_core::charge::{Denomination, Fee};
 use billing_core::issued::{IssuedKind, IssuedLine};
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use common_domain::ids::{InvoiceId, SubscriptionId, TenantId};
 use diesel_models::enums::InvoiceStatusEnum;
 use diesel_models::invoices::InvoiceRow;
@@ -36,15 +37,16 @@ pub struct Issued {
     pub lines: Vec<IssuedOn>,
     /// Lines naming no component or add-on: past the watermark they bill nothing.
     pub unattached: Vec<IssuedOn>,
-    /// What each line's corrections took back, by the day their note was finalized.
-    pub noted: HashMap<String, Vec<(NaiveDate, i64)>>,
+    /// What each line's corrections took back, by the instant their note was finalized.
+    pub noted: HashMap<String, Vec<(DateTime<Utc>, i64)>>,
 }
 
 /// What corrections dated from the watermark `w` took back from those of `lines` starting before
 /// it: activity from the watermark, counted with what falls due from it (R-094).
 pub fn noted_from(
-    noted: &HashMap<String, Vec<(NaiveDate, i64)>>,
+    noted: &HashMap<String, Vec<(DateTime<Utc>, i64)>>,
     lines: &[IssuedLine],
+    timezone_history: &TimezoneHistory,
     w: NaiveDate,
 ) -> i64 {
     lines
@@ -52,18 +54,18 @@ pub fn noted_from(
         .filter(|line| line.from < w && line.key.denomination == Denomination::Money)
         .filter_map(|line| noted.get(&line.id))
         .flatten()
-        .filter(|(day, _)| *day >= w)
+        .filter(|(at, _)| timezone_history.day_of(*at) >= w)
         .map(|(_, amount)| amount)
         .sum()
 }
 
 /// The corrections of `invoice_id`'s lines, as `load_credit_matching_context` counts them, by the
-/// day their note was finalized.
+/// instant their note was finalized.
 async fn corrections_by_day(
     conn: &mut PgConn,
     tenant_id: TenantId,
     invoice_id: InvoiceId,
-    into: &mut HashMap<String, Vec<(NaiveDate, i64)>>,
+    into: &mut HashMap<String, Vec<(DateTime<Utc>, i64)>>,
 ) -> StoreResult<()> {
     use diesel_models::credit_notes::CreditNoteRow;
     use diesel_models::enums::{CreditNoteOriginEnum, CreditNoteStatus};
@@ -91,7 +93,7 @@ async fn corrections_by_day(
         for line in lines.into_iter().filter(|line| line.amount_subtotal < 0) {
             into.entry(line.local_id)
                 .or_default()
-                .push((finalized.date(), -line.amount_subtotal));
+                .push((finalized.and_utc(), -line.amount_subtotal));
         }
     }
     Ok(())

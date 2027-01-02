@@ -28,13 +28,14 @@ use crate::data::ids::*;
 use crate::data::plans::{PlanSeed, SeedComp};
 use crate::harness::{TestEnv, subscription, test_env_with_seed_and_usage};
 use crate::meteroid_it::container::SeedLevel;
+use common_domain::timezone::UtcDay;
 
 fn day(m: u32, d: u32) -> NaiveDate {
     NaiveDate::from_ymd_opt(2025, m, d).unwrap()
 }
 
 fn at(m: u32, d: u32) -> chrono::DateTime<chrono::Utc> {
-    day(m, d).and_hms_opt(9, 0, 0).unwrap().and_utc()
+    day(m, d).utc_and_hms_opt(9, 0, 0).unwrap().and_utc()
 }
 
 fn region(value: &str) -> MatrixDimension {
@@ -52,8 +53,8 @@ fn set_usage(
     units: &[(&str, i64)],
 ) {
     let (start, end) = (
-        from.and_time(chrono::NaiveTime::MIN),
-        to.and_time(chrono::NaiveTime::MIN),
+        from.utc_and_time(chrono::NaiveTime::MIN),
+        to.utc_and_time(chrono::NaiveTime::MIN),
     );
     usage.set_usage(
         MockUsageDataParams {

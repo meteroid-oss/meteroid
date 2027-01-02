@@ -3,6 +3,8 @@
 use std::sync::Arc;
 
 use bytes::Bytes;
+use common_domain::timezone::Timezone;
+use diesel_models::run::RunQueryDsl;
 use meteroid::services::storage::ObjectKind;
 use meteroid::workers::pgmq::processors::{
     run_once_invoice_orchestration, run_once_payment_request,
@@ -121,13 +123,23 @@ impl TestEnv {
         common_clock::test::advance(by);
     }
 
-    /// Lives through every day until `until`, as the workers would: each day the clock is moved
-    /// to it, then due cycles, scheduled events and their outbox work run until nothing is left.
+    /// Lives through every day until `until`, as the workers would: the clock is moved to 1:00 of
+    /// each day in every zone the tenant's subscriptions bill in, in time order, and
+    /// due cycles, scheduled events and their outbox work run until nothing is left.
     pub async fn run_until(&self, until: chrono::NaiveDate) {
-        let mut day = common_clock::now().date_naive();
-        while day < until {
-            day = day.succ_opt().expect("a next day");
-            self.set_now(day.and_hms_opt(1, 0, 0).expect("1:00").and_utc());
+        let now = common_clock::now();
+        let mut steps: Vec<chrono::DateTime<chrono::Utc>> = Vec::new();
+        for timezone in self.subscriptions_timezones().await {
+            let mut day = timezone.day_of(now);
+            while day < until {
+                day = day.succ_opt().expect("a next day");
+                steps.push(timezone.start_of(day) + chrono::Duration::hours(1));
+            }
+        }
+        steps.sort();
+        steps.dedup();
+        for at in steps {
+            self.set_now(at);
             let mut settled = false;
             for _ in 0..50 {
                 let customers = self.run_billing_controller().await;
@@ -139,8 +151,39 @@ impl TestEnv {
             }
             assert!(
                 settled,
-                "billing on {day} never settled: a customer was still due after 50 passes"
+                "billing at {at} never settled: a customer was still due after 50 passes"
             );
+        }
+    }
+
+    /// Every zone the tenant's subscriptions bill on, earlier ones included, UTC alone while
+    /// there is none: their midnights start every customer day.
+    async fn subscriptions_timezones(&self) -> Vec<Timezone> {
+        #[derive(diesel::QueryableByName)]
+        struct Zone {
+            #[diesel(sql_type = diesel::sql_types::Text)]
+            timezone: Timezone,
+        }
+        let mut conn = self.store().get_conn().await.expect("db connection");
+        let timezones: Vec<Timezone> = diesel::sql_query(
+            "WITH billed AS (SELECT c.timezone, c.timezone_history FROM customer c \
+             WHERE EXISTS (SELECT 1 FROM subscription s WHERE s.customer_id = c.id \
+             AND s.tenant_id = $1)) \
+             SELECT timezone FROM billed \
+             UNION SELECT earlier->>'timezone' FROM billed, \
+             jsonb_array_elements(timezone_history) AS earlier",
+        )
+        .bind::<diesel::sql_types::Uuid, _>(TENANT_ID)
+        .load::<Zone>(&mut conn)
+        .await
+        .expect("subscriptions' timezones")
+        .into_iter()
+        .map(|zone| zone.timezone)
+        .collect();
+        if timezones.is_empty() {
+            vec![Timezone::UTC]
+        } else {
+            timezones
         }
     }
 

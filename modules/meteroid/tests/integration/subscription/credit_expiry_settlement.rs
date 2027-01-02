@@ -34,6 +34,7 @@ use crate::helpers::credit::{
     wallets,
 };
 use crate::meteroid_it::container::SeedLevel;
+use common_domain::timezone::{UtcDay, UtcDayOf};
 
 const GRANT: i64 = 5_000;
 
@@ -43,10 +44,10 @@ fn start_date() -> NaiveDate {
 
 /// 0.10 EUR per unit: `units` units are `units * 10` cents.
 fn set_period_usage(usage: &MutableMockUsageClient, units: i64) {
-    let start = start_date().and_time(NaiveTime::MIN);
+    let start = start_date().utc_and_time(NaiveTime::MIN);
     let end = NaiveDate::from_ymd_opt(2024, 2, 1)
         .unwrap()
-        .and_time(NaiveTime::MIN);
+        .utc_and_time(NaiveTime::MIN);
     usage.set_usage(
         MockUsageDataParams {
             metric_id: METRIC_BANDWIDTH,
@@ -330,13 +331,13 @@ async fn a_promotional_grant_pays_only_its_pre_expiry_usage_and_the_paid_grant_c
     // January 2024 is closed with a draft still in its grace; the promo's term is moved strictly
     // inside it (absolute, unlike `expire_grant`). Grant terms are immutable, so the trigger is
     // bypassed for this one write, as the shared `expire_grant` helper does.
-    let period_start = start_date().and_time(NaiveTime::MIN);
+    let period_start = start_date().utc_and_time(NaiveTime::MIN);
     let expiry = NaiveDate::from_ymd_opt(2024, 1, 15)
         .unwrap()
-        .and_time(NaiveTime::MIN);
+        .utc_and_time(NaiveTime::MIN);
     let period_end = NaiveDate::from_ymd_opt(2024, 2, 1)
         .unwrap()
-        .and_time(NaiveTime::MIN);
+        .utc_and_time(NaiveTime::MIN);
     env.conn()
         .await
         .batch_execute(&format!(
@@ -431,7 +432,7 @@ async fn a_promotional_grant_pays_only_its_pre_expiry_usage_and_the_paid_grant_c
         &mut env.conn().await,
         TENANT_ID,
         subscription_id,
-        period_start.date(),
+        period_start.utc_day(),
         "EUR",
     )
     .await
@@ -763,10 +764,10 @@ async fn a_promo_lapsing_during_a_free_trial_settles_no_trial_usage() {
         .await
         .expect("the promo lapses on Jan 10, inside the trial");
     let (from, until) = (
-        start_date().and_time(NaiveTime::MIN),
+        start_date().utc_and_time(NaiveTime::MIN),
         NaiveDate::from_ymd_opt(2024, 1, 10)
             .unwrap()
-            .and_time(NaiveTime::MIN),
+            .utc_and_time(NaiveTime::MIN),
     );
     usage.set_usage(
         MockUsageDataParams {
@@ -2166,9 +2167,19 @@ async fn a_capped_rollover_pays_the_usage_before_the_expiry_then_carries_the_cap
     );
     let expired_at = expired.expires_at.unwrap();
     assert_eq!(rolled.effective_at, expired_at);
+    let timezone_history = common_domain::timezone::Timezone::UTC;
     assert_eq!(
         rolled.expires_at,
-        expired_at.checked_add_months(chrono::Months::new(1))
+        Some(
+            timezone_history.start_of(
+                timezone_history
+                    .day_of(expired_at)
+                    .checked_add_months(chrono::Months::new(1))
+                    .and_then(|day| day.succ_opt())
+                    .unwrap()
+            )
+        ),
+        "a month after a mid-day expiry, rounded up to the customer's next midnight"
     );
     assert_eq!(
         s.grant_row(rolled.id).await.rollover,
@@ -2196,8 +2207,8 @@ async fn a_capped_rollover_pays_the_usage_before_the_expiry_then_carries_the_cap
 
 /// January's usage up to `until`: `units` units.
 fn set_usage_until(usage: &MutableMockUsageClient, until: NaiveDate, units: i64) {
-    let start = start_date().and_time(NaiveTime::MIN);
-    let end = until.and_time(NaiveTime::MIN);
+    let start = start_date().utc_and_time(NaiveTime::MIN);
+    let end = until.utc_and_time(NaiveTime::MIN);
     usage.set_usage(
         MockUsageDataParams {
             metric_id: METRIC_BANDWIDTH,
@@ -2488,10 +2499,10 @@ async fn an_expiring_promotional_grant_settles_first_and_the_invoice_keeps_it_be
         Grant::invoice(9_000),
     )
     .await;
-    let period_start = start_date().and_time(NaiveTime::MIN);
+    let period_start = start_date().utc_and_time(NaiveTime::MIN);
     let expiry = NaiveDate::from_ymd_opt(2024, 1, 15)
         .unwrap()
-        .and_time(NaiveTime::MIN);
+        .utc_and_time(NaiveTime::MIN);
     env.conn()
         .await
         .batch_execute(&format!(
@@ -2533,7 +2544,7 @@ async fn an_expiring_promotional_grant_settles_first_and_the_invoice_keeps_it_be
         &mut env.conn().await,
         TENANT_ID,
         subscription_id,
-        period_start.date(),
+        period_start.utc_day(),
         "EUR",
     )
     .await
@@ -2584,10 +2595,10 @@ async fn an_expiring_restricted_grant_settles_only_its_products() {
     };
     let elsewhere = restricted(5_000, PRODUCT_DB_STORAGE_ID).await;
     let api_calls = restricted(300, PRODUCT_API_CALLS_ID).await;
-    let period_start = start_date().and_time(NaiveTime::MIN);
+    let period_start = start_date().utc_and_time(NaiveTime::MIN);
     let expiry = NaiveDate::from_ymd_opt(2024, 1, 15)
         .unwrap()
-        .and_time(NaiveTime::MIN);
+        .utc_and_time(NaiveTime::MIN);
     for grant in [elsewhere, api_calls] {
         env.conn()
             .await
@@ -2632,7 +2643,7 @@ async fn an_expiring_restricted_grant_settles_only_its_products() {
         &mut env.conn().await,
         TENANT_ID,
         subscription_id,
-        period_start.date(),
+        period_start.utc_day(),
         "EUR",
     )
     .await
@@ -2699,10 +2710,10 @@ async fn expiring_paid_credit_settles_before_promotional_credit_and_never_lapses
         Grant::invoice(20_000),
     )
     .await;
-    let period_start = start_date().and_time(NaiveTime::MIN);
+    let period_start = start_date().utc_and_time(NaiveTime::MIN);
     let expiry = NaiveDate::from_ymd_opt(2024, 1, 15)
         .unwrap()
-        .and_time(NaiveTime::MIN);
+        .utc_and_time(NaiveTime::MIN);
     env.conn()
         .await
         .batch_execute(&format!(
@@ -2746,7 +2757,7 @@ async fn expiring_paid_credit_settles_before_promotional_credit_and_never_lapses
         &mut env.conn().await,
         TENANT_ID,
         subscription_id,
-        period_start.date(),
+        period_start.utc_day(),
         "EUR",
     )
     .await
@@ -2812,6 +2823,7 @@ async fn french_company(env: &TestEnv) -> common_domain::ids::CustomerId {
     let customer_id = common_domain::ids::CustomerId::from_proto(uuid::Uuid::new_v4().to_string())
         .expect("customer id");
     diesel_models::customers::CustomerRowNew {
+        timezone: common_domain::timezone::Timezone::UTC,
         id: customer_id,
         name: "Client SAS".to_string(),
         created_at: Some(Utc::now().naive_utc()),
@@ -2919,7 +2931,7 @@ async fn expiring_paid_credit_settles_usage_with_its_tax() {
     // Expiring with the period, so all of its usage was consumed before the expiry.
     let expiry = NaiveDate::from_ymd_opt(2024, 2, 1)
         .unwrap()
-        .and_time(NaiveTime::MIN);
+        .utc_and_time(NaiveTime::MIN);
     env.conn()
         .await
         .batch_execute(&format!(
@@ -2990,7 +3002,7 @@ async fn a_partial_paid_settlement_leaves_promotional_credit_the_usage_it_did_no
     .await;
     let expiry = NaiveDate::from_ymd_opt(2024, 2, 1)
         .unwrap()
-        .and_time(NaiveTime::MIN);
+        .utc_and_time(NaiveTime::MIN);
     env.conn()
         .await
         .batch_execute(&format!(
@@ -3130,10 +3142,10 @@ async fn a_settlement_rounds_tax_per_rate_like_the_invoice_taking_it_over() {
         .create(env.services())
         .await;
     let (start, end) = (
-        start_date().and_time(NaiveTime::MIN),
+        start_date().utc_and_time(NaiveTime::MIN),
         NaiveDate::from_ymd_opt(2024, 2, 1)
             .unwrap()
-            .and_time(NaiveTime::MIN),
+            .utc_and_time(NaiveTime::MIN),
     );
     for (metric, units) in [(METRIC_BANDWIDTH, 7), (METRIC_DATABASE_SIZE, 6)] {
         usage.set_usage(
@@ -3346,11 +3358,11 @@ async fn the_excess_of_a_settlement_returned_to_a_spendable_grant_pays_the_invoi
     // The period's usage is read when its draft is drafted, as it is at finalization.
     let lapse = NaiveDate::from_ymd_opt(2024, 1, 20)
         .unwrap()
-        .and_time(NaiveTime::MIN);
-    let period_start = start_date().and_time(NaiveTime::MIN);
+        .utc_and_time(NaiveTime::MIN);
+    let period_start = start_date().utc_and_time(NaiveTime::MIN);
     let period_end = NaiveDate::from_ymd_opt(2024, 2, 1)
         .unwrap()
-        .and_time(NaiveTime::MIN);
+        .utc_and_time(NaiveTime::MIN);
     for end in [lapse, period_end] {
         usage.set_usage(
             MockUsageDataParams {

@@ -1,12 +1,13 @@
 use super::ledger_export::{self, LedgerScope};
 use super::{WalletApiError, WalletServiceComponents};
 use super::{activity, mapping};
-use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use common_domain::actor::{Actor, ActorType};
 use common_domain::ids::{
     BaseId, BillableMetricId, CreditGrantId, CustomerId, CustomerPaymentMethodId, ProductId,
     RateCardId, SubscriptionId, TenantId, WalletId,
 };
+use common_domain::timezone_history::TimezoneHistory;
 use common_grpc::middleware::server::auth::RequestExt;
 use meteroid_app::features::gates;
 use meteroid_domain::credit::{
@@ -43,6 +44,7 @@ use meteroid_store::repositories::credit::customer_credit_wallets::{
 use meteroid_store::repositories::credit::{
     CustomerCreditActivityInterface, CustomerCreditWalletsInterface,
 };
+use meteroid_store::repositories::customers::CustomersInterface;
 use meteroid_store::repositories::entity_activity::EntityActivityInterface;
 use meteroid_store::repositories::products::ProductInterface;
 use meteroid_store::services::{SellCustomerCredit, TopUpWalletReceipt, UnitPriceSource};
@@ -75,6 +77,7 @@ const MAX_EXPIRY_MONTHS: u32 = 120;
 fn credit_expiry(
     expires_at: Option<prost_types::Timestamp>,
     expires_in_months: Option<u32>,
+    timezone_history: &TimezoneHistory,
     now: DateTime<Utc>,
 ) -> Result<Option<DateTime<Utc>>, Status> {
     match (expires_at, expires_in_months) {
@@ -82,21 +85,25 @@ fn credit_expiry(
             "choose absolute or relative credit expiry",
         )),
         (Some(at), None) => mapping::from_timestamp(at).map(Some),
-        (None, Some(months)) => months_after(now, months).map(Some),
+        (None, Some(months)) => months_after(timezone_history, now, months).map(Some),
         (None, None) => Ok(None),
     }
 }
 
-/// `months` after `from` in UTC, a day past the target month's end clamped to its last day, as a
-/// sold pack's expiry resolves.
-fn months_after(from: DateTime<Utc>, months: u32) -> Result<DateTime<Utc>, Status> {
+/// The customer's midnight starting the day `months` after the day holding `from`, a day past
+/// the target month's end clamped to its last day, as a sold pack's expiry resolves.
+fn months_after(
+    timezone_history: &TimezoneHistory,
+    from: DateTime<Utc>,
+    months: u32,
+) -> Result<DateTime<Utc>, Status> {
     if !(1..=MAX_EXPIRY_MONTHS).contains(&months) {
         return Err(Status::invalid_argument(format!(
             "credit expires between 1 and {MAX_EXPIRY_MONTHS} months from now"
         )));
     }
     CreditExpiry::Month(months)
-        .resolve(from)
+        .resolve(timezone_history, from)
         .ok_or_else(|| Status::invalid_argument("the credit expiry is out of range"))
 }
 
@@ -226,12 +233,15 @@ impl WalletServiceComponents {
             )
             .await
             .map_err(Into::<WalletApiError>::into)?;
+        let timezone_history = self
+            .customer_timezone_history(tenant_id, customer_id)
+            .await?;
         let period_start = self
             .store
             .customer_current_period_start(tenant_id, customer_id)
             .await
             .map_err(Into::<WalletApiError>::into)?
-            .map(|day| day.and_time(NaiveTime::MIN).and_utc());
+            .map(|day| timezone_history.start_of(day));
         let attesters: Vec<(ActorType, Uuid)> = wallets
             .iter()
             .filter_map(|(_, stored)| stored.as_ref()?.consent_attestation.as_ref())
@@ -265,9 +275,22 @@ impl WalletServiceComponents {
                     &plans,
                     &attester_names,
                     period_start,
+                    &timezone_history,
                 )
             })
             .collect()
+    }
+
+    async fn customer_timezone_history(
+        &self,
+        tenant_id: TenantId,
+        customer_id: CustomerId,
+    ) -> Result<TimezoneHistory, Status> {
+        Ok(self
+            .store
+            .customer_timezone_history(tenant_id, customer_id)
+            .await
+            .map_err(Into::<WalletApiError>::into)?)
     }
 
     /// The wallet as it now stands; its status depends on the customer's other wallets.
@@ -345,9 +368,17 @@ impl WalletsService for WalletServiceComponents {
             )
             .await
             .map_err(Into::<WalletApiError>::into)?;
+        let timezone_history = self
+            .store
+            .wallet_timezone_history(tenant_id, wallet_id)
+            .await
+            .map_err(Into::<WalletApiError>::into)?;
         let total_pages = u32::try_from(total.div_ceil(u64::from(per_page))).unwrap_or(u32::MAX);
         Ok(Response::new(ListLedgerEntriesResponse {
-            entries: entries.iter().map(mapping::ledger_entry).collect(),
+            entries: entries
+                .iter()
+                .map(|entry| mapping::ledger_entry(entry, &timezone_history))
+                .collect(),
             pagination_meta: req.pagination.into_response(total_pages, total, false),
         }))
     }
@@ -393,13 +424,25 @@ impl WalletsService for WalletServiceComponents {
             .credit_grants_activity(tenant_id, customer_id, &page.grants)
             .await
             .map_err(Into::<WalletApiError>::into)?;
+        let timezone_history = self
+            .customer_timezone_history(tenant_id, customer_id)
+            .await?;
         let total_pages =
             u32::try_from(page.total.div_ceil(u64::from(per_page))).unwrap_or(u32::MAX);
         Ok(Response::new(ListWalletGrantsResponse {
             grants: page
                 .grants
                 .iter()
-                .map(|grant| mapping::grant(grant, false, page.credit_unit, &product_names, &plans))
+                .map(|grant| {
+                    mapping::grant(
+                        grant,
+                        false,
+                        page.credit_unit,
+                        &product_names,
+                        &plans,
+                        &timezone_history,
+                    )
+                })
                 .collect::<Result<Vec<_>, _>>()?,
             activity: consumed.iter().map(activity::grant_activity).collect(),
             pagination_meta: req.pagination.into_response(total_pages, page.total, false),
@@ -530,7 +573,14 @@ impl WalletsService for WalletServiceComponents {
             amount_minor: req.amount,
             classification,
             priority: req.priority.unwrap_or(DEFAULT_PRIORITY),
-            expires_at: credit_expiry(req.expires_at, req.expires_in_months, common_clock::now())?,
+            expires_at: credit_expiry(
+                req.expires_at,
+                req.expires_in_months,
+                &self
+                    .customer_timezone_history(tenant_id, customer_id)
+                    .await?,
+                common_clock::now(),
+            )?,
             idempotency_key: idempotency_key(&req.idempotency_key)?,
             reason: req.reason,
             reference,
@@ -837,11 +887,14 @@ impl WalletsService for WalletServiceComponents {
             )
             .await
             .map_err(Into::<WalletApiError>::into)?;
+        let timezone_history = self
+            .customer_timezone_history(tenant_id, customer_id)
+            .await?;
         let total_pages = u32::try_from(total.div_ceil(u64::from(per_page))).unwrap_or(u32::MAX);
         Ok(Response::new(ListCustomerLedgerEntriesResponse {
             entries: entries
                 .iter()
-                .map(activity::labelled_ledger_entry)
+                .map(|entry| activity::labelled_ledger_entry(entry, &timezone_history))
                 .collect(),
             pagination_meta: req.pagination.into_response(total_pages, total, false),
         }))
@@ -932,17 +985,42 @@ fn usage_day(value: Option<&str>, name: &str) -> Result<NaiveDate, Status> {
 mod tests {
     use super::*;
     use chrono::TimeZone;
+    use common_domain::timezone::Timezone;
 
     #[test]
-    fn months_from_a_month_end_clamp_to_the_last_day_in_utc() {
-        let jan_31 = |year| Utc.with_ymd_and_hms(year, 1, 31, 23, 30, 0).unwrap();
+    fn months_from_a_month_end_clamp_to_the_last_day_and_lapse_at_the_next_midnight() {
+        let jan_31 = |year| Utc.with_ymd_and_hms(year, 1, 31, 20, 30, 0).unwrap();
         assert_eq!(
-            months_after(jan_31(2026), 1).unwrap(),
-            Utc.with_ymd_and_hms(2026, 2, 28, 23, 30, 0).unwrap()
+            months_after(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
+                jan_31(2026),
+                1
+            )
+            .unwrap(),
+            Utc.with_ymd_and_hms(2026, 3, 1, 0, 0, 0).unwrap()
         );
         assert_eq!(
-            months_after(jan_31(2028), 1).unwrap(),
-            Utc.with_ymd_and_hms(2028, 2, 29, 23, 30, 0).unwrap()
+            months_after(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
+                jan_31(2028),
+                1
+            )
+            .unwrap(),
+            Utc.with_ymd_and_hms(2028, 3, 1, 0, 0, 0).unwrap()
+        );
+        // 23:30 in Istanbul on Jan 31 is still Jan 31 there: Istanbul's Mar 1 starts at 21:00 UTC
+        // on Feb 28.
+        let istanbul = TimezoneHistory::from("Europe/Istanbul".parse::<Timezone>().unwrap());
+        assert_eq!(
+            months_after(&istanbul, jan_31(2026), 1).unwrap(),
+            Utc.with_ymd_and_hms(2026, 2, 28, 21, 0, 0).unwrap()
+        );
+        // 20:30 in New York on Jan 31 is Feb 1 in UTC; New York's own day counts.
+        let new_york = TimezoneHistory::from("America/New_York".parse::<Timezone>().unwrap());
+        let late = Utc.with_ymd_and_hms(2026, 2, 1, 1, 30, 0).unwrap();
+        assert_eq!(
+            months_after(&new_york, late, 1).unwrap(),
+            Utc.with_ymd_and_hms(2026, 3, 1, 5, 0, 0).unwrap()
         );
     }
 
@@ -953,12 +1031,13 @@ mod tests {
             seconds: now.timestamp() + 86_400,
             nanos: 0,
         };
-        assert!(credit_expiry(Some(at), Some(1), now).is_err());
-        assert!(credit_expiry(None, Some(0), now).is_err());
-        assert!(credit_expiry(None, Some(MAX_EXPIRY_MONTHS + 1), now).is_err());
-        assert_eq!(credit_expiry(None, None, now).unwrap(), None);
+        let utc = &TimezoneHistory::UTC;
+        assert!(credit_expiry(Some(at), Some(1), utc, now).is_err());
+        assert!(credit_expiry(None, Some(0), utc, now).is_err());
+        assert!(credit_expiry(None, Some(MAX_EXPIRY_MONTHS + 1), utc, now).is_err());
+        assert_eq!(credit_expiry(None, None, utc, now).unwrap(), None);
         assert_eq!(
-            credit_expiry(None, Some(12), now).unwrap(),
+            credit_expiry(None, Some(12), utc, now).unwrap(),
             Some(Utc.with_ymd_and_hms(2027, 3, 15, 0, 0, 0).unwrap())
         );
     }

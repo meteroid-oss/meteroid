@@ -119,7 +119,6 @@ pub fn settings_to_proto(
         reply_to: settings.reply_to.clone(),
         bcc: settings.bcc.clone(),
         kinds,
-        timezone: settings.timezone.clone(),
         reminder_send_hour: u32::from(settings.reminder_send_hour),
         // Read-only mirror of the entity's customer language: default first, then the extras.
         effective_locale: locales[0].to_string(),

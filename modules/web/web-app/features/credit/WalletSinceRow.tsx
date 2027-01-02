@@ -1,17 +1,16 @@
-import { timestampDate } from '@bufbuild/protobuf/wkt'
 import { createQueryOptions, useTransport } from '@connectrpc/connect-query'
 import { Skeleton } from '@md/ui'
 import { useQueries } from '@tanstack/react-query'
 
 import { formatWalletAmount } from '@/features/credit/format'
-import { formatDate, grantSourceLabel } from '@/features/credit/labels'
+import { formatCustomerDate, grantSourceLabel } from '@/features/credit/labels'
 import { MAX_FUNDING_SUBSCRIPTIONS } from '@/features/credit/useWalletPeriods'
 import { walletAverageUsage, walletMonthlyIncluded } from '@/features/credit/walletPeriodUsage'
 import { plural } from '@/features/subscriptions/subscriptionOverview'
 import { toMinor } from '@/features/subscriptions/subscriptionPrice'
 import { isUsageLine, periodUsageFor } from '@/features/subscriptions/subscriptionWallets'
+import { useCustomerCalendar } from '@/hooks/useCustomerCalendar'
 import { currencyPrecision } from '@/lib/data/currency-precision'
-import { formatDateOnly } from '@/lib/utils/date'
 import {
   getInvoice,
   listInvoices,
@@ -60,10 +59,7 @@ export const usedTaxBasis = (
 const USED_LABEL = { incl: 'Used · incl. tax', excl: 'Used · excl. tax', mixed: 'Used' } as const
 
 /** The wallet's first credit, else its creation. */
-const walletSince = (wallet: Wallet) => {
-  const since = wallet.firstCreditAt ?? wallet.createdAt
-  return since ? timestampDate(since) : undefined
-}
+const walletSince = (wallet: Wallet) => wallet.firstCreditAt ?? wallet.createdAt
 
 const Tile = ({ label, value, sub }: { label: string; value: string; sub?: string }) => (
   <div className="flex min-w-0 flex-col gap-0.5">
@@ -148,10 +144,11 @@ export const WalletSinceRow = ({
     ),
   })
   const since = walletSince(wallet)
+  const { timeZone } = useCustomerCalendar(wallet.customerId)
   const grid = 'grid grid-cols-2 gap-4 md:grid-cols-4'
   const heading = (
     <h4 className="text-sm font-medium text-foreground">
-      {since ? `Since ${formatDateOnly(since.toISOString())}` : 'Since the first credit'}
+      {since ? `Since ${formatCustomerDate(since, timeZone)}` : 'Since the first credit'}
     </h4>
   )
 
@@ -182,7 +179,7 @@ export const WalletSinceRow = ({
   const taxBasis = usedTaxBasis(wallet)
   const expirySub = [
     activity.removed > 0n && `${amount(activity.removed)} removed`,
-    activity.nextExpiry && `next expiry ${formatDate(activity.nextExpiry)}`,
+    activity.nextExpiry && `next expiry ${formatCustomerDate(activity.nextExpiry, timeZone)}`,
   ].filter((s): s is string => Boolean(s))
 
   const average = walletAverageUsage(recent.perSubscription)

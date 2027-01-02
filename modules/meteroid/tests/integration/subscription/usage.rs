@@ -19,6 +19,7 @@ use crate::harness::{
     InvoicesAssertExt, SubscriptionAssertExt, TestEnv, subscription, test_env_with_seed_and_usage,
 };
 use crate::meteroid_it::container::SeedLevel;
+use common_domain::timezone::{UtcDay, UtcDayOf};
 use diesel_models::enums::BillingPeriodEnum as DieselBillingPeriodEnum;
 use diesel_models::enums::SubscriptionStatusEnum;
 use meteroid_domain::enums::{FeeTypeEnum, InvoiceStatusEnum, InvoiceType};
@@ -48,8 +49,8 @@ pub(super) fn build_usage_client(
         data.insert(
             MockUsageDataParams {
                 metric_id: METRIC_BANDWIDTH,
-                period_start: start.and_time(NaiveTime::MIN),
-                period_end: end.and_time(NaiveTime::MIN),
+                period_start: start.utc_and_time(NaiveTime::MIN),
+                period_end: end.utc_and_time(NaiveTime::MIN),
             },
             UsageData {
                 data: vec![GroupedUsageData {
@@ -57,8 +58,8 @@ pub(super) fn build_usage_client(
                     dimensions: HashMap::new(),
                 }],
                 period: UsagePeriod {
-                    start: start.and_time(NaiveTime::MIN),
-                    end: end.and_time(NaiveTime::MIN),
+                    start: start.utc_and_time(NaiveTime::MIN),
+                    end: end.utc_and_time(NaiveTime::MIN),
                 },
             },
         );
@@ -472,8 +473,8 @@ async fn test_usage_only_late_import_during_grace_finalizes_with_usage() {
     usage.set_usage(
         MockUsageDataParams {
             metric_id: METRIC_BANDWIDTH,
-            period_start: start_date.and_time(NaiveTime::MIN),
-            period_end: period1_end.and_time(NaiveTime::MIN),
+            period_start: start_date.utc_and_time(NaiveTime::MIN),
+            period_end: period1_end.utc_and_time(NaiveTime::MIN),
         },
         UsageData {
             data: vec![GroupedUsageData {
@@ -481,8 +482,8 @@ async fn test_usage_only_late_import_during_grace_finalizes_with_usage() {
                 dimensions: std::collections::HashMap::new(),
             }],
             period: UsagePeriod {
-                start: start_date.and_time(NaiveTime::MIN),
-                end: period1_end.and_time(NaiveTime::MIN),
+                start: start_date.utc_and_time(NaiveTime::MIN),
+                end: period1_end.utc_and_time(NaiveTime::MIN),
             },
         },
     );
@@ -538,8 +539,8 @@ async fn test_manual_finalize_bills_usage_imported_after_draft() {
     usage.set_usage(
         MockUsageDataParams {
             metric_id: METRIC_BANDWIDTH,
-            period_start: start_date.and_time(NaiveTime::MIN),
-            period_end: period1_end.and_time(NaiveTime::MIN),
+            period_start: start_date.utc_and_time(NaiveTime::MIN),
+            period_end: period1_end.utc_and_time(NaiveTime::MIN),
         },
         UsageData {
             data: vec![GroupedUsageData {
@@ -547,8 +548,8 @@ async fn test_manual_finalize_bills_usage_imported_after_draft() {
                 dimensions: HashMap::new(),
             }],
             period: UsagePeriod {
-                start: start_date.and_time(NaiveTime::MIN),
-                end: period1_end.and_time(NaiveTime::MIN),
+                start: start_date.utc_and_time(NaiveTime::MIN),
+                end: period1_end.utc_and_time(NaiveTime::MIN),
             },
         },
     );
@@ -641,7 +642,7 @@ async fn test_first_period_termination_creates_draft_anchor() {
 
     // Terminate mid first period, before any renewal — cycle_index is still 0. The cancellation
     // is requested on the day it ends from.
-    env.set_now(cancel_date.and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(cancel_date.utc_and_hms_opt(9, 0, 0).unwrap().and_utc());
     env.services()
         .cancel_subscription(
             common_domain::actor::Actor::System,
@@ -704,7 +705,7 @@ async fn test_first_period_termination_bills_late_usage() {
         .await;
 
     // The day of the cancellation: its grace runs 30 days from there.
-    env.set_now(cancel_date.and_hms_opt(12, 0, 0).unwrap().and_utc());
+    env.set_now(cancel_date.utc_and_hms_opt(12, 0, 0).unwrap().and_utc());
     env.services()
         .cancel_subscription(
             common_domain::actor::Actor::System,
@@ -727,8 +728,8 @@ async fn test_first_period_termination_bills_late_usage() {
     usage.set_usage(
         MockUsageDataParams {
             metric_id: METRIC_BANDWIDTH,
-            period_start: start_date.and_time(NaiveTime::MIN),
-            period_end: cancel_date.and_time(NaiveTime::MIN),
+            period_start: start_date.utc_and_time(NaiveTime::MIN),
+            period_end: cancel_date.utc_and_time(NaiveTime::MIN),
         },
         UsageData {
             data: vec![GroupedUsageData {
@@ -736,8 +737,8 @@ async fn test_first_period_termination_bills_late_usage() {
                 dimensions: HashMap::new(),
             }],
             period: UsagePeriod {
-                start: start_date.and_time(NaiveTime::MIN),
-                end: cancel_date.and_time(NaiveTime::MIN),
+                start: start_date.utc_and_time(NaiveTime::MIN),
+                end: cancel_date.utc_and_time(NaiveTime::MIN),
             },
         },
     );
@@ -745,7 +746,7 @@ async fn test_first_period_termination_bills_late_usage() {
     // Past the grace, the deferred settle recomputes [start, cancel] and bills it.
     env.set_now(
         (cancel_date + chrono::Days::new(31))
-            .and_hms_opt(12, 0, 0)
+            .utc_and_hms_opt(12, 0, 0)
             .unwrap()
             .and_utc(),
     );
@@ -792,10 +793,10 @@ async fn test_immediate_cancel_same_day_bills_usage() {
             period: UsagePeriod {
                 start: NaiveDate::from_ymd_opt(2024, 1, 1)
                     .unwrap()
-                    .and_time(NaiveTime::MIN),
+                    .utc_and_time(NaiveTime::MIN),
                 end: NaiveDate::from_ymd_opt(2024, 1, 1)
                     .unwrap()
-                    .and_time(NaiveTime::MIN),
+                    .utc_and_time(NaiveTime::MIN),
             },
         },
     );
@@ -803,7 +804,7 @@ async fn test_immediate_cancel_same_day_bills_usage() {
     // finalized within this test instead of awaiting a scheduled grace finalization.
     env.set_consolidate_and_grace(false, -1).await;
 
-    let today = chrono::Utc::now().date_naive();
+    let today = chrono::Utc::now().utc_day();
     let sub_id = subscription()
         .plan_version(PLAN_VERSION_USAGE_ONLY_ID)
         .start_date(today)
@@ -872,10 +873,10 @@ async fn test_immediate_cancel_on_a_renewal_day_bills_its_usage_on_a_final_invoi
             period: UsagePeriod {
                 start: NaiveDate::from_ymd_opt(2024, 1, 1)
                     .unwrap()
-                    .and_time(NaiveTime::MIN),
+                    .utc_and_time(NaiveTime::MIN),
                 end: NaiveDate::from_ymd_opt(2024, 1, 1)
                     .unwrap()
-                    .and_time(NaiveTime::MIN),
+                    .utc_and_time(NaiveTime::MIN),
             },
         },
     );
@@ -960,10 +961,10 @@ async fn test_immediate_cancel_after_an_issued_renewal_bills_the_day_on_a_final_
             period: UsagePeriod {
                 start: NaiveDate::from_ymd_opt(2024, 1, 1)
                     .unwrap()
-                    .and_time(NaiveTime::MIN),
+                    .utc_and_time(NaiveTime::MIN),
                 end: NaiveDate::from_ymd_opt(2024, 1, 1)
                     .unwrap()
-                    .and_time(NaiveTime::MIN),
+                    .utc_and_time(NaiveTime::MIN),
             },
         },
     );
@@ -1048,16 +1049,16 @@ async fn test_date_cancel_same_day_settles_without_error() {
             period: UsagePeriod {
                 start: NaiveDate::from_ymd_opt(2024, 1, 1)
                     .unwrap()
-                    .and_time(NaiveTime::MIN),
+                    .utc_and_time(NaiveTime::MIN),
                 end: NaiveDate::from_ymd_opt(2024, 1, 1)
                     .unwrap()
-                    .and_time(NaiveTime::MIN),
+                    .utc_and_time(NaiveTime::MIN),
             },
         },
     );
     env.set_consolidate_and_grace(false, -1).await;
 
-    let today = chrono::Utc::now().date_naive();
+    let today = chrono::Utc::now().utc_day();
     let sub_id = subscription()
         .plan_version(PLAN_VERSION_USAGE_ONLY_ID)
         .start_date(today)
@@ -1191,8 +1192,8 @@ async fn test_draft_with_lines_is_not_closed_when_recompute_comes_back_empty() {
 
     let usage_params = || MockUsageDataParams {
         metric_id: METRIC_BANDWIDTH,
-        period_start: start_date.and_time(NaiveTime::MIN),
-        period_end: period1_end.and_time(NaiveTime::MIN),
+        period_start: start_date.utc_and_time(NaiveTime::MIN),
+        period_end: period1_end.utc_and_time(NaiveTime::MIN),
     };
 
     // Usage is present when the renewal drafts period 0, so the draft is created with real lines.
@@ -1204,8 +1205,8 @@ async fn test_draft_with_lines_is_not_closed_when_recompute_comes_back_empty() {
                 dimensions: std::collections::HashMap::new(),
             }],
             period: UsagePeriod {
-                start: start_date.and_time(NaiveTime::MIN),
-                end: period1_end.and_time(NaiveTime::MIN),
+                start: start_date.utc_and_time(NaiveTime::MIN),
+                end: period1_end.utc_and_time(NaiveTime::MIN),
             },
         },
     );
@@ -1234,8 +1235,8 @@ async fn test_draft_with_lines_is_not_closed_when_recompute_comes_back_empty() {
         UsageData {
             data: vec![],
             period: UsagePeriod {
-                start: start_date.and_time(NaiveTime::MIN),
-                end: period1_end.and_time(NaiveTime::MIN),
+                start: start_date.utc_and_time(NaiveTime::MIN),
+                end: period1_end.utc_and_time(NaiveTime::MIN),
             },
         },
     );
@@ -1327,8 +1328,8 @@ async fn test_refresh_gates_components_on_the_invoice_cycle_not_the_current_one(
         data.insert(
             MockUsageDataParams {
                 metric_id: metric,
-                period_start: start_date.and_time(NaiveTime::MIN),
-                period_end: period1_end.and_time(NaiveTime::MIN),
+                period_start: start_date.utc_and_time(NaiveTime::MIN),
+                period_end: period1_end.utc_and_time(NaiveTime::MIN),
             },
             UsageData {
                 data: vec![GroupedUsageData {
@@ -1336,8 +1337,8 @@ async fn test_refresh_gates_components_on_the_invoice_cycle_not_the_current_one(
                     dimensions: std::collections::HashMap::new(),
                 }],
                 period: UsagePeriod {
-                    start: start_date.and_time(NaiveTime::MIN),
-                    end: period1_end.and_time(NaiveTime::MIN),
+                    start: start_date.utc_and_time(NaiveTime::MIN),
+                    end: period1_end.utc_and_time(NaiveTime::MIN),
                 },
             },
         );
@@ -1420,8 +1421,8 @@ async fn test_settle_bills_advance_for_new_period_and_late_usage_for_elapsed_one
     usage.set_usage(
         MockUsageDataParams {
             metric_id: METRIC_BANDWIDTH,
-            period_start: start_date.and_time(NaiveTime::MIN),
-            period_end: period1_end.and_time(NaiveTime::MIN),
+            period_start: start_date.utc_and_time(NaiveTime::MIN),
+            period_end: period1_end.utc_and_time(NaiveTime::MIN),
         },
         UsageData {
             data: vec![GroupedUsageData {
@@ -1429,8 +1430,8 @@ async fn test_settle_bills_advance_for_new_period_and_late_usage_for_elapsed_one
                 dimensions: HashMap::new(),
             }],
             period: UsagePeriod {
-                start: start_date.and_time(NaiveTime::MIN),
-                end: period1_end.and_time(NaiveTime::MIN),
+                start: start_date.utc_and_time(NaiveTime::MIN),
+                end: period1_end.utc_and_time(NaiveTime::MIN),
             },
         },
     );
@@ -1487,8 +1488,8 @@ async fn test_refresh_gates_add_ons_on_the_invoice_cycle_not_the_current_one() {
     usage.set_usage(
         MockUsageDataParams {
             metric_id: METRIC_DATABASE_SIZE,
-            period_start: jan1.and_time(NaiveTime::MIN),
-            period_end: apr1.and_time(NaiveTime::MIN),
+            period_start: jan1.utc_and_time(NaiveTime::MIN),
+            period_end: apr1.utc_and_time(NaiveTime::MIN),
         },
         UsageData {
             data: vec![GroupedUsageData {
@@ -1496,8 +1497,8 @@ async fn test_refresh_gates_add_ons_on_the_invoice_cycle_not_the_current_one() {
                 dimensions: HashMap::new(),
             }],
             period: UsagePeriod {
-                start: jan1.and_time(NaiveTime::MIN),
-                end: apr1.and_time(NaiveTime::MIN),
+                start: jan1.utc_and_time(NaiveTime::MIN),
+                end: apr1.utc_and_time(NaiveTime::MIN),
             },
         },
     );
@@ -1681,8 +1682,8 @@ async fn test_component_due_this_period_still_bills_when_the_cycle_drifted() {
     usage.set_usage(
         MockUsageDataParams {
             metric_id: METRIC_DATABASE_SIZE,
-            period_start: jan1.and_time(NaiveTime::MIN),
-            period_end: apr1.and_time(NaiveTime::MIN),
+            period_start: jan1.utc_and_time(NaiveTime::MIN),
+            period_end: apr1.utc_and_time(NaiveTime::MIN),
         },
         UsageData {
             data: vec![GroupedUsageData {
@@ -1690,8 +1691,8 @@ async fn test_component_due_this_period_still_bills_when_the_cycle_drifted() {
                 dimensions: HashMap::new(),
             }],
             period: UsagePeriod {
-                start: jan1.and_time(NaiveTime::MIN),
-                end: apr1.and_time(NaiveTime::MIN),
+                start: jan1.utc_and_time(NaiveTime::MIN),
+                end: apr1.utc_and_time(NaiveTime::MIN),
             },
         },
     );
@@ -1801,8 +1802,8 @@ async fn test_manual_finalize_of_hand_edited_draft_keeps_the_edit() {
     usage.set_usage(
         MockUsageDataParams {
             metric_id: METRIC_BANDWIDTH,
-            period_start: start_date.and_time(NaiveTime::MIN),
-            period_end: period1_end.and_time(NaiveTime::MIN),
+            period_start: start_date.utc_and_time(NaiveTime::MIN),
+            period_end: period1_end.utc_and_time(NaiveTime::MIN),
         },
         UsageData {
             data: vec![GroupedUsageData {
@@ -1810,8 +1811,8 @@ async fn test_manual_finalize_of_hand_edited_draft_keeps_the_edit() {
                 dimensions: HashMap::new(),
             }],
             period: UsagePeriod {
-                start: start_date.and_time(NaiveTime::MIN),
-                end: period1_end.and_time(NaiveTime::MIN),
+                start: start_date.utc_and_time(NaiveTime::MIN),
+                end: period1_end.utc_and_time(NaiveTime::MIN),
             },
         },
     );
@@ -1883,8 +1884,8 @@ async fn test_scheduled_settle_of_hand_edited_draft_keeps_the_edit() {
     usage.set_usage(
         MockUsageDataParams {
             metric_id: METRIC_BANDWIDTH,
-            period_start: start_date.and_time(NaiveTime::MIN),
-            period_end: period1_end.and_time(NaiveTime::MIN),
+            period_start: start_date.utc_and_time(NaiveTime::MIN),
+            period_end: period1_end.utc_and_time(NaiveTime::MIN),
         },
         UsageData {
             data: vec![GroupedUsageData {
@@ -1892,8 +1893,8 @@ async fn test_scheduled_settle_of_hand_edited_draft_keeps_the_edit() {
                 dimensions: HashMap::new(),
             }],
             period: UsagePeriod {
-                start: start_date.and_time(NaiveTime::MIN),
-                end: period1_end.and_time(NaiveTime::MIN),
+                start: start_date.utc_and_time(NaiveTime::MIN),
+                end: period1_end.utc_and_time(NaiveTime::MIN),
             },
         },
     );
@@ -1928,8 +1929,8 @@ async fn test_failed_settle_leaves_the_event_retryable() {
 
     let usage_params = || MockUsageDataParams {
         metric_id: METRIC_BANDWIDTH,
-        period_start: start_date.and_time(NaiveTime::MIN),
-        period_end: period1_end.and_time(NaiveTime::MIN),
+        period_start: start_date.utc_and_time(NaiveTime::MIN),
+        period_end: period1_end.utc_and_time(NaiveTime::MIN),
     };
     usage.set_usage(
         usage_params(),
@@ -1939,8 +1940,8 @@ async fn test_failed_settle_leaves_the_event_retryable() {
                 dimensions: HashMap::new(),
             }],
             period: UsagePeriod {
-                start: start_date.and_time(NaiveTime::MIN),
-                end: period1_end.and_time(NaiveTime::MIN),
+                start: start_date.utc_and_time(NaiveTime::MIN),
+                end: period1_end.utc_and_time(NaiveTime::MIN),
             },
         },
     );
@@ -1964,8 +1965,8 @@ async fn test_failed_settle_leaves_the_event_retryable() {
         UsageData {
             data: vec![],
             period: UsagePeriod {
-                start: start_date.and_time(NaiveTime::MIN),
-                end: period1_end.and_time(NaiveTime::MIN),
+                start: start_date.utc_and_time(NaiveTime::MIN),
+                end: period1_end.utc_and_time(NaiveTime::MIN),
             },
         },
     );
@@ -2002,8 +2003,8 @@ async fn test_consolidation_refuses_when_a_member_recomputes_empty() {
 
     let usage_params = || MockUsageDataParams {
         metric_id: METRIC_BANDWIDTH,
-        period_start: start_date.and_time(NaiveTime::MIN),
-        period_end: period1_end.and_time(NaiveTime::MIN),
+        period_start: start_date.utc_and_time(NaiveTime::MIN),
+        period_end: period1_end.utc_and_time(NaiveTime::MIN),
     };
     let usage_data = |units: u32| UsageData {
         data: vec![GroupedUsageData {
@@ -2011,8 +2012,8 @@ async fn test_consolidation_refuses_when_a_member_recomputes_empty() {
             dimensions: HashMap::new(),
         }],
         period: UsagePeriod {
-            start: start_date.and_time(NaiveTime::MIN),
-            end: period1_end.and_time(NaiveTime::MIN),
+            start: start_date.utc_and_time(NaiveTime::MIN),
+            end: period1_end.utc_and_time(NaiveTime::MIN),
         },
     };
     // Usage present while the renewals draft, so both members carry billed lines.
@@ -2048,8 +2049,8 @@ async fn test_consolidation_refuses_when_a_member_recomputes_empty() {
         UsageData {
             data: vec![],
             period: UsagePeriod {
-                start: start_date.and_time(NaiveTime::MIN),
-                end: period1_end.and_time(NaiveTime::MIN),
+                start: start_date.utc_and_time(NaiveTime::MIN),
+                end: period1_end.utc_and_time(NaiveTime::MIN),
             },
         },
     );
@@ -2215,7 +2216,7 @@ async fn test_same_day_cancel_does_not_rebill_one_time_fee() {
     seed_usage_with_setup_fee_plan(&env).await;
     env.set_consolidate_and_grace(false, -1).await;
 
-    let today = chrono::Utc::now().date_naive();
+    let today = chrono::Utc::now().utc_day();
     let sub_id = subscription()
         .plan_version(PLAN_VERSION_USAGE_SETUP_ID)
         .start_date(today)
@@ -2278,8 +2279,8 @@ async fn a_usage_line_billed_from_the_facts_lists_its_usage_breakdown() {
             .collect(),
     };
     let window = UsagePeriod {
-        start: start.and_time(NaiveTime::MIN),
-        end: february.and_time(NaiveTime::MIN),
+        start: start.utc_and_time(NaiveTime::MIN),
+        end: february.utc_and_time(NaiveTime::MIN),
     };
     usage.set_usage(
         MockUsageDataParams {

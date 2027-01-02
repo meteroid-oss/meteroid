@@ -2292,6 +2292,7 @@ async fn a_signup_start_at_customer_creation_needs_subscriptions_manage(
         signup_product_family_id: None,
         signup_levels: vec![],
         data: Some(customers::CustomerNew {
+            timezone: None,
             name: format!("signup {signup}"),
             customer_type: customers::CustomerType::Company as i32,
             first_name: None,

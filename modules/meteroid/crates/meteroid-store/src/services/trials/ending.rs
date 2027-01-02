@@ -1,8 +1,9 @@
 //! A trial's end decided once it is reached (R-179, R-167): its outcome recorded as a fact the
 //! billing core reads, with what a converting end without a payment method writes.
-use chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, Utc};
+use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
 use common_domain::actor::Actor;
 use common_domain::ids::{BaseId, PlanVersionId, SubscriptionId, TenantId};
+use common_domain::timezone_history::TimezoneHistory;
 use diesel_models::PgConn;
 use diesel_models::subscription_facts::{
     SubscriptionEndingRow, SubscriptionPlanWindowRow, SubscriptionTrialRow,
@@ -18,10 +19,6 @@ use meteroid_domain::subscription_phases::{PhasePlan, PhaseTerms, SubscriptionPh
 use meteroid_domain::trials::{TrialEnd, TrialEndPreview, TrialOutcome, TrialWithoutCard};
 use meteroid_domain::usage_alert_events::TrialEndedEvent;
 
-fn midnight(day: NaiveDate) -> NaiveDateTime {
-    day.and_time(NaiveTime::MIN)
-}
-
 /// The plan switch a trial's end writes: a phase on `on`, its first renewal (R-150), in `option`
 /// when the trial names one, else as a plan change naming none picks it.
 #[allow(clippy::too_many_arguments)]
@@ -29,6 +26,7 @@ pub(in crate::services) async fn write_switch_phase_tx(
     services: &Services,
     conn: &mut PgConn,
     actor: &Actor,
+    timezone_history: &TimezoneHistory,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
     on: NaiveDate,
@@ -43,6 +41,7 @@ pub(in crate::services) async fn write_switch_phase_tx(
         services,
         conn,
         actor,
+        timezone_history,
         tenant_id,
         subscription_id,
         u32::try_from(seq).unwrap_or(u32::MAX),
@@ -71,6 +70,7 @@ pub(in crate::services) async fn decide_trial_end_tx(
     services: &Services,
     conn: &mut PgConn,
     actor: &Actor,
+    timezone_history: &TimezoneHistory,
     row: &SubscriptionRow,
     now: DateTime<Utc>,
 ) -> StoreResult<Option<TrialOutcome>> {
@@ -82,7 +82,7 @@ pub(in crate::services) async fn decide_trial_end_tx(
         return Ok(None);
     }
     let now = now.naive_utc();
-    let until = midnight(trial.until_date);
+    let until = timezone_history.start_of(trial.until_date).naive_utc();
     let ended_by = db(SubscriptionEndingRow::list_of(conn, row.tenant_id, row.id).await)?
         .iter()
         .map(|ending| ending.at)
@@ -95,16 +95,17 @@ pub(in crate::services) async fn decide_trial_end_tx(
         Some(_) => None,
         None => match ended_by.filter(|at| *at <= until) {
             Some(at) => Some((TrialOutcome::Cancelled, at)),
-            None if until <= now => {
-                Some((at_end_tx(services, conn, actor, row, &trial).await?, until))
-            }
+            None if until <= now => Some((
+                at_end_tx(services, conn, actor, timezone_history, row, &trial).await?,
+                until,
+            )),
             None => None,
         },
     };
     let Some((outcome, at)) = decided else {
         return Ok(None);
     };
-    record_tx(conn, row, &trial, outcome, at).await?;
+    record_tx(conn, timezone_history, row, &trial, outcome, at).await?;
     Ok(Some(outcome))
 }
 
@@ -123,20 +124,34 @@ pub(in crate::services) async fn convert_awaiting_payment_tx(
     {
         return Ok(());
     }
-    let row = db(SubscriptionRow::get_subscription_by_id(conn, &tenant_id, subscription_id).await)?
-        .subscription;
-    record_tx(conn, &row, &trial, TrialOutcome::Converted, at).await
+    let row = db(SubscriptionRow::get_subscription_by_id(conn, &tenant_id, subscription_id).await)?;
+    record_tx(
+        conn,
+        &row.timezone_history()?,
+        &row.subscription,
+        &trial,
+        TrialOutcome::Converted,
+        at,
+    )
+    .await
 }
 
 /// The trial's outcome recorded at `at`, with its `subscription.trial_ended`.
 pub(in crate::services) async fn record_tx(
     conn: &mut PgConn,
+    timezone_history: &TimezoneHistory,
     row: &SubscriptionRow,
     trial: &SubscriptionTrialRow,
     outcome: TrialOutcome,
     at: NaiveDateTime,
 ) -> StoreResult<()> {
-    crate::services::facts::record_trial_outcome_tx(conn, row.id, Some((outcome, at))).await?;
+    crate::services::facts::record_trial_outcome_tx(
+        conn,
+        timezone_history,
+        row.id,
+        Some((outcome, at)),
+    )
+    .await?;
     crate::repositories::outbox::publish_outbox_events_tx(
         conn,
         vec![OutboxEvent::SubscriptionTrialEnded(Box::new(
@@ -158,7 +173,7 @@ pub(in crate::services) async fn record_tx(
         row.tenant_id,
         row.customer_id,
         row.id,
-        at.date(),
+        timezone_history.day_of(at.and_utc()),
         outcome,
     )
     .await
@@ -237,15 +252,16 @@ async fn without_card_on_tx(
     .filter(|without_card| *without_card != TrialWithoutCard::Convert))
 }
 
-/// What ending the running trial today does (R-153), nothing written: the outcome `move_trial`
-/// to today then the end decided on it record, and the plan a switch moves to.
+/// What ending the running trial `today` (the customer's) does (R-153), nothing written: the
+/// outcome `move_trial` to today then the end decided on it record, and the plan a switch moves to.
 pub(in crate::services) async fn preview_end_now_tx(
     services: &Services,
     conn: &mut PgConn,
     row: &SubscriptionRow,
     trial: &SubscriptionTrialRow,
+    today: NaiveDate,
 ) -> StoreResult<TrialEndPreview> {
-    let effective_date = common_clock::now().date_naive().max(trial.from_date);
+    let effective_date = today.max(trial.from_date);
     let (outcome, switch) = match TrialEnd::parse(&trial.end_action) {
         TrialEnd::Manual => (TrialOutcome::Converted, None),
         TrialEnd::Cancel => (TrialOutcome::Cancelled, None),
@@ -281,6 +297,7 @@ async fn at_end_tx(
     services: &Services,
     conn: &mut PgConn,
     actor: &Actor,
+    timezone_history: &TimezoneHistory,
     row: &SubscriptionRow,
     trial: &SubscriptionTrialRow,
 ) -> StoreResult<TrialOutcome> {
@@ -335,6 +352,7 @@ async fn at_end_tx(
                             services,
                             conn,
                             actor,
+                            timezone_history,
                             tenant_id,
                             subscription_id,
                             until,

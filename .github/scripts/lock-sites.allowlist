@@ -78,6 +78,7 @@ modules/meteroid/crates/diesel-models-catalog/src/query/rate_cards.rs::RateCardS
 modules/meteroid/crates/diesel-models-catalog/src/query/credit_units.rs::CreditUnitRow::lock_by_id | standalone | credit unit price edits
 modules/meteroid/crates/diesel-models-catalog/src/query/add_ons.rs::AddOnRow::lock_by_id | standalone | a credit grant written on an add-on, first in its transaction: two grant writes read and reprice its prices one after the other; locks no customer
 modules/meteroid/crates/diesel-models-credit/src/query/credit_rules.rs::lock_units_priced_by_version | standalone | at publish, after the version: the units it prices usage in and those add-on prices with no overage price use, in id order, so a feature's Allow overage, a unit value removal or an add-on's prices (all under the unit lock) and the publish check run one after the other
+modules/meteroid/crates/diesel-models-quotes/src/query/quotes.rs::QuoteRow::lock_by_id | dependent | a quote written with its customer locked (lock_with_customer derives it): expiries are read in the customer's zones and sending waits for a zone change
 modules/meteroid/crates/diesel-models-quotes/src/query/quotes.rs::QuoteRow::find_by_id_for_update | standalone | draft quote edit
 modules/meteroid/crates/diesel-models-ops/src/query/entity_activity.rs::EntityActivityRow::find_by_id_for_update | standalone | activity entry of an email sent again
 modules/meteroid/crates/diesel-models-ops/src/query/entity_list_views.rs::EntityListViewRow::get_visible_for_update | standalone | a user's saved list view

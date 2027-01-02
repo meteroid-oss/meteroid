@@ -48,10 +48,13 @@ impl ServicesEdge {
             None => None,
         };
         // Starting today, it counts usage from no earlier than now (R-215).
-        let now = common_clock::now().naive_utc();
-        let from = subscription.start_date.and_time(chrono::NaiveTime::MIN);
-        let from = if from.date() == now.date() {
-            from.max(now)
+        let timezone_history = &subscription.timezone_history;
+        let now = common_clock::now();
+        let from = timezone_history
+            .start_of(subscription.start_date)
+            .naive_utc();
+        let from = if subscription.start_date == timezone_history.day_of(now) {
+            from.max(now.naive_utc())
         } else {
             from
         };
@@ -62,7 +65,7 @@ impl ServicesEdge {
             from,
             subscription
                 .end_date
-                .map(|end| end.and_time(chrono::NaiveTime::MIN)),
+                .map(|end| timezone_history.start_of(end).naive_utc()),
         ))
     }
 

@@ -64,15 +64,19 @@ impl TestEnv {
         &self,
         subscription_id: SubscriptionId,
     ) -> Vec<SubscriptionComponentRow> {
-        let end = self
-            .get_subscription(subscription_id)
-            .await
-            .current_period_end;
-        let today = common_clock::now().date_naive();
+        let mut conn = self.conn().await;
+        let stored =
+            SubscriptionRow::get_subscription_by_id(&mut conn, &TENANT_ID, subscription_id)
+                .await
+                .expect("Failed to get subscription");
+        let end = stored.subscription.current_period_end;
+        let today = stored
+            .timezone_history()
+            .expect("Failed to read the customer's timezones")
+            .day_of(common_clock::now());
         let day = end
             .and_then(|end| end.pred_opt())
             .map_or(today, |last| today.min(last));
-        let mut conn = self.conn().await;
         SubscriptionComponentRow::list_subscription_components_by_subscription(
             &mut conn,
             &TENANT_ID,

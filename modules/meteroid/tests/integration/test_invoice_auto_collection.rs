@@ -12,6 +12,7 @@ use rstest::rstest;
 
 use crate::data::ids::{INVOICING_ENTITY_ID, TENANT_ID, USER_ID};
 use crate::harness::{TestEnv, subscription, test_env};
+use common_domain::timezone::UtcDay;
 
 fn day(d: u32) -> NaiveDate {
     NaiveDate::from_ymd_opt(2030, 3, d).unwrap()
@@ -20,7 +21,7 @@ fn day(d: u32) -> NaiveDate {
 async fn subscribed(env: &TestEnv, charge: MockChargeBehavior) -> SubscriptionId {
     env.seed_payments().await;
     env.set_mock_charge_behavior(charge).await;
-    env.set_now(day(1).and_hms_opt(1, 0, 0).unwrap().and_utc());
+    env.set_now(day(1).utc_and_hms_opt(1, 0, 0).unwrap().and_utc());
     subscription()
         .start_date(day(1))
         .on_start()

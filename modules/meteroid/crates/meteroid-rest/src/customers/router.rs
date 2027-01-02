@@ -21,6 +21,7 @@ use meteroid_domain::api_key_permissions::ApiResource;
 use meteroid_domain::customer_acquisition::{AcquisitionCapture, Arrival};
 use meteroid_domain::jwt_claims::default_customer_portal_token_ttl;
 use meteroid_domain::resources::ResourceInput;
+use meteroid_rest_common::datetime::ApiDateTime;
 use meteroid_rest_common::error::RestErrorResponse;
 use meteroid_rest_common::extract::{ApiJson, ApiPath, ApiQuery, ApiValid};
 use meteroid_rest_common::model::{PaginationExt, validate_order_by};
@@ -338,7 +339,7 @@ pub async fn patch_customer(
         .patch_customer(
             authorized_state.as_actor(),
             authorized_state.tenant_id,
-            patch_req_to_domain(customer.id, payload)?,
+            patch_req_to_domain(&customer, payload)?,
         )
         .await
         .map_err(|e| {
@@ -548,7 +549,7 @@ pub async fn create_portal_token(
 
     Ok(Json(CustomerPortalTokenResponse {
         token,
-        expires_at: expires_at.into(),
+        expires_at: ApiDateTime::utc(expires_at),
         portal_url,
         portal_link,
         api_url: app_state.api_url.clone(),

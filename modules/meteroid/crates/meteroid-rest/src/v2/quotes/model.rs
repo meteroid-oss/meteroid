@@ -659,6 +659,8 @@ pub struct Quote {
     pub offer_grants: Option<QuoteOfferGrants>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub expires_at: Option<ApiDateTime>,
+    /// The customer's timezone, the calendar of the quote's days.
+    pub timezone: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sent_at: Option<ApiDateTime>,
     #[serde(skip_serializing_if = "Option::is_none")]

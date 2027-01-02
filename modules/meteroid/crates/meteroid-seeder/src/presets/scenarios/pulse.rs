@@ -507,6 +507,7 @@ mod tests {
         ChangeTiming, ChangeTo, MinimumSpec, PlanEntitlementSpec, UsageProfile,
     };
     use crate::presets::scenarios::timeline::Clock;
+    use common_domain::timezone::{UtcDay, UtcDayOf};
 
     #[test]
     fn pulse_scenario_stages_every_builtin_detector() {
@@ -637,12 +638,12 @@ mod tests {
         };
         assert_eq!(subscription.plan_on(upgrade.on), SCALE);
         // The pack is bought on the day of the upgrade, its usage drawing it from the next.
-        let clock = Clock::new(now.and_hms_opt(12, 0, 0).unwrap(), 0);
+        let clock = Clock::new(now.utc_and_hms_opt(12, 0, 0).unwrap(), 0);
         let bought = fjord
             .credit
             .iter()
             .find(|e| matches!(e.action, Action::Purchase { .. }))
-            .map(|e| clock.resolve(e.at).date());
+            .map(|e| clock.resolve(e.at).utc_day());
         assert_eq!(bought, Some(upgrade.on));
         assert_eq!(repriced.on, upgrade.on.succ_opt().unwrap());
         assert!(matches!(
@@ -667,7 +668,7 @@ mod tests {
         // Each change falls where it applies whatever the day the sandbox is created.
         let mut day = NaiveDate::from_ymd_opt(2026, 1, 1).unwrap();
         for _ in 0..400 {
-            let at = day.and_hms_opt(12, 0, 0).unwrap();
+            let at = day.utc_and_hms_opt(12, 0, 0).unwrap();
             crate::presets::check_scenario(&pulse_scenario(day), at)
                 .unwrap_or_else(|e| panic!("{day}: {e:?}"));
             day += Duration::days(1);

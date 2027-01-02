@@ -1,5 +1,6 @@
 use super::AppState;
 use axum::Json;
+use common_domain::timezone_history::TimezoneHistory;
 use meteroid_rest_common::extract::{ApiJson, ApiPath, ApiValid};
 use std::str::FromStr;
 
@@ -125,7 +126,10 @@ pub async fn list_subscriptions(
     let subscriptions: Vec<Subscription> = res
         .items
         .into_iter()
-        .map(|s| domain_to_rest(s).map(|s| usage_filter::with_filter(s, &filters)))
+        .map(|s| {
+            let timezone_history = s.timezone_history.clone();
+            domain_to_rest(s).map(|s| usage_filter::with_filter(s, &filters, &timezone_history))
+        })
         .collect::<Result<Vec<_>, _>>()?;
 
     Ok(Json(SubscriptionListResponse {
@@ -173,8 +177,9 @@ pub async fn subscription_details(
             );
             RestApiError::from(e)
         })?;
+    let timezone_history = res.subscription.timezone_history.clone();
     let res = details_to_rest(&app_state, res).await?;
-    let res = details_with_filter(&app_state, &authorized_state, res).await?;
+    let res = details_with_filter(&app_state, &authorized_state, res, &timezone_history).await?;
     let warnings = app_state
         .store
         .get_subscription_warnings(authorized_state.tenant_id, subscription_id)
@@ -221,9 +226,15 @@ pub async fn subscription_summary(
                 "subscription_summary: failed to fetch subscription {subscription_id}: {e}"
             );
             RestApiError::from(e)
-        })
-        .and_then(domain_to_rest)?;
-    let res = subscription_with_filter(&app_state, &authorized_state, res).await?;
+        })?;
+    let timezone_history = res.timezone_history.clone();
+    let res = subscription_with_filter(
+        &app_state,
+        &authorized_state,
+        domain_to_rest(res)?,
+        &timezone_history,
+    )
+    .await?;
 
     Ok(Json(res))
 }
@@ -256,7 +267,7 @@ pub async fn create_subscription(
     let id_or_alias: AliasOr<CustomerId> = AliasOr::from_str(payload.customer_id_or_alias.as_str())
         .map_err(|_| RestApiError::InvalidInput("invalid customer_id format".to_string()))?;
 
-    let resolved_customer_id = app_state
+    let customer = app_state
         .store
         .find_customer_by_id_or_alias(id_or_alias.clone(), authorized_state.tenant_id)
         .await
@@ -266,8 +277,8 @@ pub async fn create_subscription(
                 authorized_state.tenant_id.as_uuid()
             );
             RestApiError::from(e)
-        })?
-        .id;
+        })?;
+    let resolved_customer_id = customer.id;
 
     let resolved_coupon_ids = match payload.coupon_codes.as_ref() {
         Some(codes) if !codes.is_empty() => Some(
@@ -306,7 +317,10 @@ pub async fn create_subscription(
         app_state.feature_resolver.as_ref(),
         authorized_state.organization_id,
         authorized_state.tenant_id,
-        [&create.subscription],
+        [meteroid_app::features::StartToCheck {
+            subscription: &create.subscription,
+            timezone_history: customer.timezone_history,
+        }],
     )
     .await
     .map_err(RestApiError::InvalidInput)?;
@@ -369,8 +383,9 @@ pub async fn create_subscription(
             );
             RestApiError::from(e)
         })?;
+    let timezone_history = res.subscription.timezone_history.clone();
     let res = details_to_rest(&app_state, res).await?;
-    let res = details_with_filter(&app_state, &authorized_state, res).await?;
+    let res = details_with_filter(&app_state, &authorized_state, res, &timezone_history).await?;
     let res = SubscriptionDetails {
         warnings: created.warnings,
         metrics_not_attributed: created
@@ -447,9 +462,14 @@ pub async fn cancel_subscription(
         });
     let scheduled_cancellation_date = scheduled_cancellation_date(&pending_events);
 
-    let subscription =
-        subscription_with_filter(&app_state, &authorized_state, domain_to_rest(subscription)?)
-            .await?;
+    let timezone_history = subscription.timezone_history.clone();
+    let subscription = subscription_with_filter(
+        &app_state,
+        &authorized_state,
+        domain_to_rest(subscription)?,
+        &timezone_history,
+    )
+    .await?;
     Ok(Json(super::model::CancelSubscriptionResponse {
         subscription,
         pending_events,
@@ -535,8 +555,10 @@ pub async fn update_subscription(
             );
             RestApiError::from(e)
         })?;
+    let timezone_history = details.subscription.timezone_history.clone();
     let details = details_to_rest(&app_state, details).await?;
-    let details = details_with_filter(&app_state, &authorized_state, details).await?;
+    let details =
+        details_with_filter(&app_state, &authorized_state, details, &timezone_history).await?;
     let warnings = app_state
         .store
         .get_subscription_warnings(authorized_state.tenant_id, subscription_id)
@@ -565,22 +587,32 @@ async fn subscription_with_filter(
     app_state: &AppState,
     authorized_state: &AuthorizedAsTenant,
     subscription: Subscription,
+    timezone_history: &TimezoneHistory,
 ) -> Result<Subscription, RestApiError> {
     let resource_ids: Vec<_> = subscription.resource_id.into_iter().collect();
     let filters =
         usage_filter::filters_of(&app_state.store, authorized_state.tenant_id, &resource_ids)
             .await?;
-    Ok(usage_filter::with_filter(subscription, &filters))
+    Ok(usage_filter::with_filter(
+        subscription,
+        &filters,
+        timezone_history,
+    ))
 }
 
 async fn details_with_filter(
     app_state: &AppState,
     authorized_state: &AuthorizedAsTenant,
     details: SubscriptionDetails,
+    timezone_history: &TimezoneHistory,
 ) -> Result<SubscriptionDetails, RestApiError> {
     let resource_ids: Vec<_> = details.resource_id.into_iter().collect();
     let filters =
         usage_filter::filters_of(&app_state.store, authorized_state.tenant_id, &resource_ids)
             .await?;
-    Ok(usage_filter::details_with_filter(details, &filters))
+    Ok(usage_filter::details_with_filter(
+        details,
+        &filters,
+        timezone_history,
+    ))
 }

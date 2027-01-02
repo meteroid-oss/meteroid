@@ -527,7 +527,7 @@ impl Store {
             .map_err(|err| StoreError::DatabaseError(err.error))?;
         let customer = CustomerRow::find_by_id(conn, &lock.customer_id(), &tenant_id).await?;
         if customer.current_payment_method_id == Some(id) {
-            let today = common_clock::now().date_naive();
+            let today = common_domain::timezone::Timezone::UTC.day_of(common_clock::now());
             let successor = CustomerPaymentMethodRow::list_promotable_by_customer(
                 conn,
                 tenant_id,
@@ -691,7 +691,7 @@ impl Store {
 
         // Newest first. The default wins whatever its type; otherwise the newest card, then the
         // newest direct debit. An expired card is never picked.
-        let today = common_clock::now().date_naive();
+        let today = common_domain::timezone::Timezone::UTC.day_of(common_clock::now());
         let usable: Vec<_> = matching_methods
             .iter()
             .filter(|method| Some(method.id) != without)

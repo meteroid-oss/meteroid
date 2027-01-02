@@ -7,6 +7,7 @@ use crate::invoices::model::{
 use common_domain::ids::InvoiceId;
 use meteroid_app::errors::RestApiError;
 use meteroid_domain as domain;
+use meteroid_rest_common::datetime::ApiDateTime;
 
 pub fn domain_to_rest(
     d: domain::Invoice,
@@ -43,7 +44,7 @@ pub fn domain_to_rest(
             .into_iter()
             .map(map_line_item_to_rest)
             .collect(),
-        paid_at: d.paid_at.map(Into::into),
+        paid_at: d.paid_at.map(ApiDateTime::utc),
         tax_breakdown: d
             .tax_breakdown
             .into_iter()
@@ -66,12 +67,12 @@ pub fn domain_to_rest(
         net_terms: d.payment_terms.net_terms(),
         reference: d.reference,
         purchase_order: d.purchase_order,
-        created_at: d.created_at.into(),
-        updated_at: d.updated_at.map(Into::into),
-        finalized_at: d.finalized_at.map(Into::into),
-        voided_at: d.voided_at.map(Into::into),
-        marked_as_uncollectible_at: d.marked_as_uncollectible_at.map(Into::into),
-        payment_disputed_at: d.payment_disputed_at.map(Into::into),
+        created_at: ApiDateTime::utc(d.created_at),
+        updated_at: d.updated_at.map(ApiDateTime::utc),
+        finalized_at: d.finalized_at.map(ApiDateTime::utc),
+        voided_at: d.voided_at.map(ApiDateTime::utc),
+        marked_as_uncollectible_at: d.marked_as_uncollectible_at.map(ApiDateTime::utc),
+        payment_disputed_at: d.payment_disputed_at.map(ApiDateTime::utc),
         settled_by_credit_notes,
         custom_properties: d.custom_properties,
     })
@@ -109,7 +110,7 @@ pub(super) fn map_transaction_to_rest(transaction: domain::PaymentTransaction) -
         error: transaction.error_type,
         status: map_payment_status_enum_to_rest(transaction.status),
         payment_type: map_payment_type_to_rest(transaction.payment_type),
-        processed_at: transaction.processed_at.map(Into::into),
+        processed_at: transaction.processed_at.map(ApiDateTime::utc),
         payment_method_info: None, // TODO: Need to join with payment method data
         amount_refunded: transaction.amount_refunded,
         amount_reversed: transaction.amount_reversed,
@@ -218,7 +219,7 @@ fn map_customer_details_to_rest(details: domain::InlineCustomer) -> CustomerDeta
         alias: details.alias,
         vat_number: details.vat_number,
         billing_address: details.billing_address.map(map_address_to_rest),
-        snapshot_at: details.snapshot_at.into(),
+        snapshot_at: ApiDateTime::utc(details.snapshot_at),
     }
 }
 

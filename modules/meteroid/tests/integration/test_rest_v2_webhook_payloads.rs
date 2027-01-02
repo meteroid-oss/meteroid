@@ -18,6 +18,7 @@ use common_domain::ids::{
     BaseId, CheckoutSessionId, CreditGrantId, CustomerId, EventId, PaymentTransactionId,
     RetentionSessionId, SubscriptionId, WebhookEndpointId,
 };
+use common_domain::timezone::UtcDayOf;
 use diesel_models::run::RunQueryDsl;
 use meteroid::workers::pgmq::processors;
 use meteroid::workers::webhook_delivery::WebhookDeliveryWorker;
@@ -1103,7 +1104,7 @@ async fn test_rest_v2_webhook_retention_payloads_carry_their_subscription() {
     // module records them.
     let now = common_clock::now();
     let session_id = RetentionSessionId::new();
-    let renewal_date = now.date_naive() + chrono::Duration::days(60);
+    let renewal_date = now.utc_day() + chrono::Duration::days(60);
     let completed = OutboxEvent::retention_session_completed(RetentionSessionEvent {
         id: RetentionSessionEvent::event_id(session_id),
         tenant_id: TENANT_ID,

@@ -62,6 +62,8 @@ pub struct InvoicingEntityRow {
     /// BT-34 — set together with `electronic_address`, or both null.
     pub electronic_address_scheme: Option<String>,
     pub electronic_address: Option<String>,
+    /// The timezone a customer created for the entity gets (ADR-0029).
+    pub timezone: common_domain::timezone::Timezone,
 }
 
 #[derive(Debug, AsChangeset)]
@@ -106,6 +108,7 @@ pub struct InvoicingEntityRowPatch {
     pub min_charge_amount: Option<Option<i64>>,
     pub electronic_address_scheme: Option<Option<String>>,
     pub electronic_address: Option<Option<String>>,
+    pub timezone: Option<common_domain::timezone::Timezone>,
 }
 
 #[derive(Debug, AsChangeset)]

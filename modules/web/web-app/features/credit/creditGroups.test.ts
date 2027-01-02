@@ -1,5 +1,4 @@
 import { create } from '@bufbuild/protobuf'
-import { timestampFromDate } from '@bufbuild/protobuf/wkt'
 import { describe, expect, it } from 'vitest'
 
 import {
@@ -24,7 +23,7 @@ describe('creditGroupRows', () => {
           label: 'Included with Pro',
           paysFor: 'Pays Pro usage',
           available: 55_000n,
-          nextLapseAt: timestampFromDate(new Date('2026-11-01T00:00:00Z')),
+          nextLapseAt: '2026-11-01T00:00:00-05:00',
           nextLapseAmount: 55_000n,
           rollover: create(CreditRolloverSchema, { maxAmount: 10_000n, term: '1 month' }),
         }),
@@ -42,7 +41,7 @@ describe('creditGroupRows', () => {
     expect(included.label).toBe('Included with Pro')
     expect(included.amount).toBe('$550.00')
     expect(included.paysFor).toBe('Pays Pro usage')
-    expect(included.lapse).toMatch(/^Resets /)
+    expect(included.lapse).toBe('Resets Nov 1, 2026')
     expect(included.rollover).toBe('Up to $100.00 rolls over for 1 month')
     expect(included.scheduled).toBeUndefined()
 
@@ -61,13 +60,14 @@ describe('creditGroupRows', () => {
           label: 'Free credit',
           paysFor: 'Pays any invoice',
           available: 1_000n,
-          nextLapseAt: timestampFromDate(new Date('2026-12-01T00:00:00Z')),
+          nextLapseAt: '2026-12-01T00:00:00+03:00',
           rollover: create(CreditRolloverSchema, { term: '2 months' }),
         }),
       ],
       usd
     )
-    expect(bonus.lapse).toMatch(/^Expires /)
+    // The customer's Dec 1, whatever day the instant falls on where the dashboard is read.
+    expect(bonus.lapse).toBe('Expires Dec 1, 2026')
     expect(bonus.rollover).toBe('All of it rolls over for 2 months')
   })
   it('names how much lapses when only part of a group does', () => {
@@ -78,7 +78,7 @@ describe('creditGroupRows', () => {
             kind: CreditGrantKind.PREPAID,
             available,
             nextLapseAmount,
-            nextLapseAt: timestampFromDate(new Date('2027-10-01T00:00:00Z')),
+            nextLapseAt: '2027-10-01T00:00:00+00:00',
           }),
         ],
         denomination

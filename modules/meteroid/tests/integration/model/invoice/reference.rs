@@ -4,6 +4,7 @@
 //! the period end. Each figure is computed from the billing rules and cites its rule ID;
 //! nothing here is shared with the engine. No credit.
 use chrono::{DateTime, Duration, Months, NaiveDate, NaiveTime, Utc};
+use common_domain::timezone::UtcDay;
 
 pub type At = DateTime<Utc>;
 
@@ -16,7 +17,7 @@ pub fn last_renewal() -> NaiveDate {
 }
 
 pub fn midnight(day: NaiveDate) -> At {
-    day.and_time(NaiveTime::MIN).and_utc()
+    day.utc_and_time(NaiveTime::MIN).and_utc()
 }
 
 /// The end of the `cycle`-th period of a subscription anchored on its start day (R-015).

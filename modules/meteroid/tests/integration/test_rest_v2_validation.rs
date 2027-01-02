@@ -10,6 +10,7 @@ use crate::data::ids::{PRODUCT_FAMILY_ID, TENANT_ID};
 use crate::helpers::rest_v2::seed;
 use crate::helpers::rest_v2::{Answer, Fixture, fixture};
 use common_domain::ids::CouponId;
+use common_domain::timezone::UtcDayOf;
 use meteroid_store::repositories::coupons::CouponInterface;
 use reqwest::StatusCode;
 use serde_json::{Value, json};
@@ -401,7 +402,7 @@ async fn test_rest_v2_archived_plans_metric_codes_checkout_coupons_and_search() 
         "/billing_day_anchor",
     );
     // A checkout starts today or later.
-    let yesterday = chrono::Utc::now().date_naive() - chrono::Days::new(1);
+    let yesterday = chrono::Utc::now().utc_day() - chrono::Days::new(1);
     refused_at(
         &f.post(
             "/api/v2/checkout-sessions",

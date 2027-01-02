@@ -7,6 +7,7 @@ use crate::helpers::rest_v2::seed;
 use crate::helpers::rest_v2::{Answer, Fixture, fixture, moment_from};
 use common_domain::actor::Actor;
 use common_domain::ids::{BaseId, InvoiceId};
+use common_domain::timezone::UtcDayOf;
 use meteroid_store::repositories::credit_notes::{
     CreateCreditNoteParams, CreditLineItem, CreditType,
 };
@@ -1295,7 +1296,7 @@ async fn test_rest_v2_invoice_reads_its_payment_retries() {
     crate::data::payment::run_customer_payment_methods_seed(pool).await;
     let subscription = crate::harness::subscription()
         .plan_version(PLAN_VERSION_1_LEETCODE_ID)
-        .start_date(common_clock::now().date_naive())
+        .start_date(common_clock::now().utc_day())
         .on_start()
         .no_trial()
         .no_auto_charge()
@@ -1639,7 +1640,7 @@ async fn test_rest_v2_write_off_refused_with_a_payment_in_flight() {
     crate::data::payment::run_customer_payment_methods_seed(pool).await;
     let subscription = crate::harness::subscription()
         .plan_version(PLAN_VERSION_1_LEETCODE_ID)
-        .start_date(common_clock::now().date_naive())
+        .start_date(common_clock::now().utc_day())
         .on_start()
         .no_trial()
         .no_auto_charge()

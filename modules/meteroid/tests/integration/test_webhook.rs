@@ -4,6 +4,7 @@ use crate::meteroid_it;
 use crate::meteroid_it::container::SeedLevel;
 use common_domain::ids::{BaseId, CheckoutSessionId, PaymentTransactionId};
 use common_domain::pgmq::{MessageReadQty, MessageReadVtSec};
+use common_domain::timezone::UtcDay;
 use diesel_models::checkout_sessions::CheckoutSessionRowNew;
 use diesel_models::enums::{CheckoutTypeEnum, PaymentStatusEnum, PaymentTypeEnum};
 use diesel_models::payments::PaymentTransactionRowNew;
@@ -485,7 +486,7 @@ async fn test_gocardless_settles_via_resource_metadata() {
     // Settlement time is the event's own `created_at`, not wall-clock.
     let expected = chrono::NaiveDate::from_ymd_opt(2026, 7, 20)
         .unwrap()
-        .and_hms_opt(10, 0, 0)
+        .utc_and_hms_opt(10, 0, 0)
         .unwrap();
     assert_eq!(
         tx.processed_at,

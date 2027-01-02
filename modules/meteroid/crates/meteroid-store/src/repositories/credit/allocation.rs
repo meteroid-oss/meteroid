@@ -4,6 +4,7 @@ use crate::services::credit::invalid;
 use billing_core::credit::allocation as core;
 use chrono::{DateTime, Utc};
 use common_domain::ids::{BaseId, CreditGrantId, ProductId, SubscriptionId};
+use common_domain::timezone_history::TimezoneHistory;
 use meteroid_domain::StoreResult;
 use meteroid_domain::credit::{
     CreditGrant, CreditGrantState, GrantClassification, GrantRollover, GrantScope,
@@ -377,11 +378,14 @@ pub fn assign(held: &[(GrantCandidate, i64)], request: &CreditRequest) -> StoreR
 pub fn rollover_stand_in(
     expired: &GrantCandidate,
     rollover: &GrantRollover,
+    timezone_history: &TimezoneHistory,
     pending_minor: i64,
     now: DateTime<Utc>,
 ) -> Option<GrantCandidate> {
     let expired_at = expired.lapses_at.filter(|at| *at <= now)?;
-    let rolled_expiry = rollover.rolled_expiry(expired_at).filter(|at| *at > now)?;
+    let rolled_expiry = rollover
+        .rolled_expiry(timezone_history, expired_at)
+        .filter(|at| *at > now)?;
     let bound = GrantRollover {
         max_minor: rollover
             .max_minor

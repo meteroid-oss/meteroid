@@ -187,7 +187,7 @@ async fn to_api(
                 max_instances: add_on.max_instances_per_subscription,
                 entitlements,
                 archived: add_on.archived_at.is_some(),
-                created_at: add_on.created_at.into(),
+                created_at: ApiDateTime::utc(add_on.created_at),
             })
         })
         .collect()

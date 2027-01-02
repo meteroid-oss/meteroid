@@ -31,6 +31,7 @@ use common_domain::ids::{
     BaseId, CreditGrantId, CreditNoteId, CustomerId, InvoiceId, SubscriptionAddOnId,
     SubscriptionId, TenantId,
 };
+use common_domain::timezone_history::TimezoneHistory;
 use diesel_models::customer_credit::CustomerCreditGrantRow;
 use diesel_models::lock::CustomerLock;
 use diesel_models::subscription_add_ons::SubscriptionAddOnRow;
@@ -135,10 +136,6 @@ async fn record_notes(
     Ok(())
 }
 
-fn midnight(day: NaiveDate) -> DateTime<Utc> {
-    day.and_time(chrono::NaiveTime::MIN).and_utc()
-}
-
 /// A pack line's grants as the core's give-back reads them.
 fn pack_grants(grants: &[CustomerCreditGrantRow]) -> Vec<PackGrant> {
     grants
@@ -189,7 +186,11 @@ impl Ending {
             &prepared.subscription_details,
             &carried,
             at,
-            midnight(at),
+            prepared
+                .subscription_details
+                .subscription
+                .timezone_history
+                .start_of(at),
         );
         ending.end_add_ons(&prepared.ending_add_ons);
         ending
@@ -262,6 +263,7 @@ impl Ending {
         conn: &mut PgConn,
         tenant_id: TenantId,
         subscription_id: SubscriptionId,
+        timezone_history: &TimezoneHistory,
         at: NaiveDate,
     ) -> StoreResult<Self> {
         use diesel_models::subscription_components::SubscriptionComponentRow;
@@ -272,7 +274,7 @@ impl Ending {
         )
         .await?
         {
-            return Self::of_amendment(conn, subscription_id, at).await;
+            return Self::of_amendment(conn, subscription_id, timezone_history, at).await;
         }
         let rows = SubscriptionComponentRow::list_component_history_for_period(
             conn,
@@ -284,7 +286,7 @@ impl Ending {
         let mut ending = Ending {
             kind: PeriodCreditRemoval::PlanChange,
             at,
-            settle_at: midnight(at),
+            settle_at: timezone_history.start_of(at),
             credits_minimum: false,
             tied_packs: HashSet::new(),
             reach_months: 0,
@@ -297,7 +299,7 @@ impl Ending {
                             at,
                         )
                         .await?,
-                    ..Change::of_rows(at, GiveBack::Unused, "plan change")
+                    ..Change::of_rows(timezone_history, at, GiveBack::Unused, "plan change")
                 }
                 .read_now(),
             ),
@@ -358,6 +360,7 @@ impl Ending {
     async fn of_amendment(
         conn: &mut PgConn,
         subscription_id: SubscriptionId,
+        timezone_history: &TimezoneHistory,
         at: NaiveDate,
     ) -> StoreResult<Self> {
         use diesel_models::subscription_components::SubscriptionComponentRow;
@@ -393,12 +396,12 @@ impl Ending {
         Ok(Ending {
             kind: PeriodCreditRemoval::PlanChange,
             at,
-            settle_at: midnight(at),
+            settle_at: timezone_history.start_of(at),
             credits_minimum: false,
             tied_packs: HashSet::new(),
             reach_months: components.chain(add_ons).max().unwrap_or(0),
             from_facts: Some(
-                Change::of_rows(at, GiveBack::LatestFirst, "amendment")
+                Change::of_rows(timezone_history, at, GiveBack::LatestFirst, "amendment")
                     .without_packs()
                     .read_now(),
             ),
@@ -449,6 +452,7 @@ pub(crate) struct EndingScope {
     pub tenant_id: TenantId,
     pub customer_id: CustomerId,
     pub subscription_id: SubscriptionId,
+    pub timezone_history: TimezoneHistory,
     pub currency: String,
     /// Billing period starts in `[from, to)`.
     pub from: NaiveDate,
@@ -472,6 +476,7 @@ impl EndingScope {
             tenant_id: subscription.tenant_id,
             customer_id: subscription.customer_id,
             subscription_id: subscription.id,
+            timezone_history: subscription.timezone_history.clone(),
             currency: subscription.currency.clone(),
             from,
             to,
@@ -1031,18 +1036,21 @@ impl Services {
         subscription_id: SubscriptionId,
         at: NaiveDate,
     ) -> StoreResult<Vec<CreditNote>> {
-        let subscription = diesel_models::subscriptions::SubscriptionRow::get_subscription_by_id(
+        let row = diesel_models::subscriptions::SubscriptionRow::get_subscription_by_id(
             conn,
             &tenant_id,
             subscription_id,
         )
-        .await?
-        .subscription;
-        let ending = Ending::of_switch(conn, tenant_id, subscription_id, at).await?;
+        .await?;
+        let timezone_history = row.timezone_history()?;
+        let subscription = row.subscription;
+        let ending =
+            Ending::of_switch(conn, tenant_id, subscription_id, &timezone_history, at).await?;
         let scope = EndingScope {
             tenant_id,
             customer_id: subscription.customer_id,
             subscription_id,
+            timezone_history,
             currency: subscription.currency,
             from: at
                 .checked_sub_months(chrono::Months::new(ending.reach_months.max(1)))
@@ -1084,16 +1092,17 @@ impl Services {
         at: NaiveDate,
         requested_at: DateTime<Utc>,
     ) -> StoreResult<Vec<CreditNote>> {
-        let subscription = diesel_models::subscriptions::SubscriptionRow::get_subscription_by_id(
+        let row = diesel_models::subscriptions::SubscriptionRow::get_subscription_by_id(
             conn,
             &tenant_id,
             subscription_id,
         )
-        .await?
-        .subscription;
-        let mut ending = Ending::of_amendment(conn, subscription_id, at).await?;
+        .await?;
+        let timezone_history = row.timezone_history()?;
+        let subscription = row.subscription;
+        let mut ending = Ending::of_amendment(conn, subscription_id, &timezone_history, at).await?;
         ending.from_facts = Some(
-            Change::of_rows(at, GiveBack::LatestFirst, "amendment")
+            Change::of_rows(&timezone_history, at, GiveBack::LatestFirst, "amendment")
                 .without_packs()
                 .without_documents(),
         );
@@ -1101,6 +1110,7 @@ impl Services {
             tenant_id,
             customer_id: subscription.customer_id,
             subscription_id,
+            timezone_history,
             currency: subscription.currency,
             from: at
                 .checked_sub_months(chrono::Months::new(ending.reach_months.max(1)))
@@ -1151,6 +1161,7 @@ impl Services {
             tenant_id,
             customer_id: details.subscription.customer_id,
             subscription_id,
+            timezone_history: details.subscription.timezone_history,
             currency: details.subscription.currency.clone(),
             from: at
                 .checked_sub_months(chrono::Months::new(ending.reach_months))
@@ -1384,6 +1395,7 @@ impl Services {
             conn,
             scope.tenant_id,
             scope.subscription_id,
+            &scope.timezone_history,
             ending.settle_at,
             requested_at,
         )
@@ -1926,7 +1938,7 @@ impl Services {
                     }
                     _ => funded,
                 });
-            if first_funded.is_none_or(|at| at < midnight(period.1)) {
+            if first_funded.is_none_or(|at| at < lock.timezone_history().start_of(period.1)) {
                 continue;
             }
             let bonus = CustomerCreditGrantRow::find_by_source(
@@ -1959,6 +1971,7 @@ impl Services {
                 tenant_id,
                 &LatePack {
                     subscription_id,
+                    timezone_history: lock.timezone_history().clone(),
                     period,
                     denomination,
                     paid: &paid,

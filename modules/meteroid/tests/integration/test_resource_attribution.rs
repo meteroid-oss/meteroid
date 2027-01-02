@@ -21,6 +21,7 @@ use common_domain::actor::Actor;
 use common_domain::ids::{
     AliasOr, BaseId, BillableMetricId, CustomerId, InvoiceId, QuoteId, ResourceId, SubscriptionId,
 };
+use common_domain::timezone::{UtcDay, UtcDayOf};
 use diesel_models::credit_notes::CreditNoteRow;
 use diesel_models::customers::CustomerRowNew;
 use diesel_models::enums::SubscriptionStatusEnum;
@@ -565,8 +566,8 @@ impl Stack {
             .unattributed_usage(
                 TENANT_ID,
                 customer_id,
-                from.and_time(NaiveTime::MIN),
-                to.and_time(NaiveTime::MIN),
+                from.utc_and_time(NaiveTime::MIN),
+                to.utc_and_time(NaiveTime::MIN),
             )
             .await
             .expect("unattributed usage")
@@ -579,9 +580,20 @@ impl Stack {
 impl Stack {
     /// A new customer of the seeded invoicing entity, untaxed (no billing address).
     async fn customer(&self, name: &str) -> CustomerId {
+        self.customer_in(name, common_domain::timezone::Timezone::UTC)
+            .await
+    }
+
+    /// `customer`, billed on the days of `timezone`.
+    async fn customer_in(
+        &self,
+        name: &str,
+        timezone: common_domain::timezone::Timezone,
+    ) -> CustomerId {
         let id = CustomerId::new();
         let mut conn = self.meteroid.store.get_conn().await.unwrap();
         CustomerRowNew {
+            timezone,
             id,
             name: name.to_owned(),
             created_at: None,
@@ -734,14 +746,14 @@ fn month_start(date: NaiveDate) -> NaiveDate {
 }
 
 fn at(date: NaiveDate, hour: u32) -> DateTime<Utc> {
-    date.and_hms_opt(hour, 0, 0).unwrap().and_utc()
+    date.utc_and_hms_opt(hour, 0, 0).unwrap().and_utc()
 }
 
 /// "Today" for tests that read period boundaries: yesterday, so every boundary lies behind the clock
 /// and a run crossing midnight UTC moves none of them. Never past the 28th, so a month before it is
 /// the same day of the month and a subscription started then renews on it.
 fn scenario_day() -> NaiveDate {
-    let yesterday = Utc::now().date_naive() - Days::new(1);
+    let yesterday = Utc::now().utc_day() - Days::new(1);
     yesterday.with_day(yesterday.day().min(28)).unwrap()
 }
 
@@ -751,8 +763,8 @@ const DRAFT_GRACE_HOURS: i32 = 7 * 24;
 
 fn range(from: NaiveDate, to: NaiveDate) -> UsagePeriod {
     UsagePeriod {
-        start: from.and_time(NaiveTime::MIN),
-        end: to.and_time(NaiveTime::MIN),
+        start: from.utc_and_time(NaiveTime::MIN),
+        end: to.utc_and_time(NaiveTime::MIN),
     }
 }
 
@@ -763,7 +775,7 @@ fn range(from: NaiveDate, to: NaiveDate) -> UsagePeriod {
 async fn test_each_event_is_billed_by_one_subscription_or_listed_as_unattributed() {
     clear_of_midnight(600).await;
     let stack = Stack::start().await;
-    let today = Utc::now().date_naive();
+    let today = Utc::now().utc_day();
     let this_month = month_start(today);
     let last_month = this_month - Months::new(1);
     let next_month = this_month + Months::new(1);
@@ -958,7 +970,7 @@ async fn preview_and_invoice_agree(opened: Opened) {
     clear_of_midnight(600).await;
     let stack = Stack::start().await;
     let clock = Utc::now();
-    let today = clock.date_naive();
+    let today = clock.utc_day();
     let (start, anchor) = match opened {
         Opened::Earlier => (today - Days::new(40), None),
         Opened::RenewedToday { .. } => (today - Days::new(40), Some(today.day() as u16)),
@@ -1211,7 +1223,7 @@ async fn preview_and_invoice_agree(opened: Opened) {
 async fn test_a_resource_claims_nothing_once_its_subscription_ended() {
     clear_of_midnight(600).await;
     let stack = Stack::start().await;
-    let today = Utc::now().date_naive();
+    let today = Utc::now().utc_day();
     let this_month = month_start(today);
     let last_month = this_month - Months::new(1);
     let next_month = this_month + Months::new(1);
@@ -1298,7 +1310,7 @@ async fn test_a_resource_claims_nothing_once_its_subscription_ended() {
 async fn test_a_resource_subscription_never_claims_invoiced_usage() {
     clear_of_midnight(600).await;
     let stack = Stack::start().await;
-    let today = Utc::now().date_naive();
+    let today = Utc::now().utc_day();
     let a_start = today - Days::new(25);
     let b_start = today - Days::new(40);
     let early = at(a_start, 1);
@@ -1474,7 +1486,7 @@ async fn test_a_resource_subscription_never_claims_invoiced_usage() {
 async fn test_the_first_version_of_an_event_is_billed_once() {
     clear_of_midnight(600).await;
     let stack = Stack::start().await;
-    let last_month = month_start(Utc::now().date_naive()) - Months::new(1);
+    let last_month = month_start(Utc::now().utc_day()) - Months::new(1);
     let customer = stack.customer("Versions").await;
     stack
         .send_versions(&stack.ingest, customer, last_month)
@@ -1497,7 +1509,7 @@ async fn test_the_first_version_of_an_event_is_billed_once() {
 async fn test_a_keep_last_tenant_bills_the_last_version_once() {
     clear_of_midnight(600).await;
     let stack = Stack::start().await;
-    let last_month = month_start(Utc::now().date_naive()) - Months::new(1);
+    let last_month = month_start(Utc::now().utc_day()) - Months::new(1);
     let customer = stack.customer("Versions").await;
     stack
         .meteroid
@@ -1656,7 +1668,7 @@ impl Stack {
 async fn test_an_event_routes_by_its_key_or_alias_else_to_the_customer() {
     clear_of_midnight(600).await;
     let stack = Stack::start().await;
-    let last_month = month_start(Utc::now().date_naive()) - Months::new(1);
+    let last_month = month_start(Utc::now().utc_day()) - Months::new(1);
     let customer = stack.customer("Routing").await;
     let a = stack
         .subscribe(customer, last_month, Some("key-A"))
@@ -1698,7 +1710,7 @@ async fn test_an_event_routes_by_its_key_or_alias_else_to_the_customer() {
 async fn test_a_subscription_for_a_resource_is_scoped_to_its_customer() {
     clear_of_midnight(600).await;
     let stack = Stack::start().await;
-    let today = Utc::now().date_naive();
+    let today = Utc::now().utc_day();
     let s1 = stack.resource(CUST_SPOTIFY_ID, "s1").await;
     let s2 = stack.resource(CUST_SPOTIFY_ID, "s2").await;
     let s3 = stack.resource(CUST_SPOTIFY_ID, "s3").await;
@@ -1820,7 +1832,7 @@ async fn test_an_attribution_change_is_refused_while_a_subscription_for_a_resour
     use meteroid_store::repositories::resources::ResourceTypePatch;
     clear_of_midnight(600).await;
     let stack = Stack::start().await;
-    let today = Utc::now().date_naive();
+    let today = Utc::now().utc_day();
     let last_month = month_start(today) - Months::new(1);
     let customer = stack.customer("Attribution change").await;
     let a = stack
@@ -1999,7 +2011,7 @@ async fn test_an_attribution_change_is_refused_while_a_subscription_for_a_resour
 #[tokio::test]
 async fn test_the_attribution_preview_of_a_max_metric_reads_each_subscription_s_own_events() {
     let stack = Stack::start().await;
-    let today = Utc::now().date_naive();
+    let today = Utc::now().utc_day();
     let customer = stack.customer("Peaks").await;
     let key_a = stack.resource(customer, "key-A").await;
     let key_b = stack.resource(customer, "key-B").await;
@@ -2120,7 +2132,7 @@ async fn test_a_leftover_usage_filter_converts_with_billing_unchanged() {
     use diesel_async::SimpleAsyncConnection;
     clear_of_midnight(600).await;
     let stack = Stack::start().await;
-    let last_month = month_start(Utc::now().date_naive()) - Months::new(1);
+    let last_month = month_start(Utc::now().utc_day()) - Months::new(1);
     let customer = stack.customer("Leftover filter").await;
     stack
         .ingest(
@@ -2253,7 +2265,7 @@ async fn test_a_checkout_subscription_claims_its_resource_once_activated() {
     crate::data::payment::run_mock_payment_provider_seed(&stack.meteroid.store.pool, false).await;
     crate::data::payment::run_customer_payment_methods_seed(&stack.meteroid.store.pool).await;
     let customer = CUST_UBER_ID;
-    let today = Utc::now().date_naive();
+    let today = Utc::now().utc_day();
     let customer_start = today - Days::new(40);
     let start = today - Days::new(25);
     // key-A standard: 1M = €12.00 while it waits, 3M = €36.00 once activated.
@@ -2352,7 +2364,7 @@ async fn test_a_late_activation_counts_usage_from_then() {
     clear_of_midnight(600).await;
     let stack = Stack::start().await;
     let customer = stack.customer("Activated late").await;
-    let today = Utc::now().date_naive();
+    let today = Utc::now().utc_day();
     let start = today - Days::new(10);
     // Standard tokens: 1M = €12.00 before the activation, 3M = €36.00 after it.
     stack
@@ -2395,7 +2407,7 @@ async fn test_an_event_at_a_claim_boundary_is_billed_once() {
     clear_of_midnight(600).await;
     let stack = Stack::start().await;
     let customer = stack.customer("Claim boundaries").await;
-    let today = Utc::now().date_naive();
+    let today = Utc::now().utc_day();
     let customer_start = today - Days::new(20);
     let start = today - Days::new(10);
     // key-A standard: 1M = €12.00 at the claim's start, 3M = €36.00 at its end.
@@ -2438,6 +2450,62 @@ async fn test_an_event_at_a_claim_boundary_is_billed_once() {
     assert_eq!(stack.previewed(customer_level).await, 3_600);
 }
 
+/// An Istanbul customer's subscription for a key claims it from midnight in Istanbul, 21:00 UTC
+/// the day before: of two events on that one UTC day, the one before Istanbul's midnight is the
+/// customer-level subscription's and the one after it the key's.
+#[tokio::test]
+async fn test_a_claim_starts_at_the_customers_midnight() {
+    clear_of_midnight(600).await;
+    let stack = Stack::start().await;
+    let istanbul: common_domain::timezone::Timezone = "Europe/Istanbul".parse().unwrap();
+    let customer = stack.customer_in("Claims in Istanbul", istanbul).await;
+    let today = Utc::now().utc_day();
+    let customer_start = today - Days::new(20);
+    let start = today - Days::new(10);
+    let eve = start - Days::new(1);
+    // key-A standard: 1M = €12.00 at 23:30 in Istanbul the day before the claim, 3M = €36.00 at
+    // 01:30 on its first day.
+    stack
+        .ingest(
+            vec![
+                standard(
+                    customer,
+                    at(eve, 20) + chrono::Duration::minutes(30),
+                    "key-A",
+                    1_000_000,
+                ),
+                standard(
+                    customer,
+                    at(eve, 22) + chrono::Duration::minutes(30),
+                    "key-A",
+                    3_000_000,
+                ),
+            ],
+            range(customer_start, today + Days::new(1)),
+        )
+        .await;
+    let customer_level = stack
+        .subscribe(customer, customer_start, None)
+        .await
+        .expect("the customer-level subscription");
+    let for_key = stack
+        .subscribe(customer, start, Some("key-A"))
+        .await
+        .expect("the subscription for key-A");
+    stack.process_cycles().await;
+
+    assert_eq!(
+        stack.previewed(customer_level).await,
+        1_200,
+        "the event before Istanbul's midnight"
+    );
+    assert_eq!(
+        stack.previewed(for_key).await,
+        3_600,
+        "the event after Istanbul's midnight"
+    );
+}
+
 /// An import completed before today claims its key up to its end date, not to the start of its
 /// last period: the customer-level subscription bills the key from that end only.
 #[tokio::test]
@@ -2445,7 +2513,7 @@ async fn test_a_completed_import_claims_up_to_its_end_date() {
     clear_of_midnight(600).await;
     let stack = Stack::start().await;
     let customer = stack.customer("Completed import").await;
-    let today = Utc::now().date_naive();
+    let today = Utc::now().utc_day();
     let start = today - Days::new(50);
     let end = today - Days::new(5);
     let customer_start = today - Days::new(15);
@@ -2480,7 +2548,7 @@ async fn test_a_completed_import_claims_up_to_its_end_date() {
 #[tokio::test]
 async fn test_a_future_subscription_bounds_no_start(#[future] test_env: TestEnv) {
     let env = test_env.await;
-    let today = Utc::now().date_naive();
+    let today = Utc::now().utc_day();
     let key_a = api_key_resource(env.store(), TENANT_ID, CUST_UBER_ID, "key-A").await;
     env.services()
         .insert_subscription(
@@ -2560,7 +2628,7 @@ async fn test_a_late_change_adding_an_attributed_metric_bills_once() {
                     3_000_000,
                 ),
             ],
-            range(customer_start, Utc::now().date_naive() + Days::new(1)),
+            range(customer_start, Utc::now().utc_day() + Days::new(1)),
         )
         .await;
     stack.grace_hours(0).await;
@@ -2696,7 +2764,9 @@ async fn test_withdrawing_a_cancellation_over_invoiced_ground_is_refused() {
             "UPDATE subscription_ending SET at = $2 WHERE subscription_id = $1 AND kind = 'CANCEL'",
         )
         .bind::<diesel::sql_types::Uuid, _>(for_key.as_uuid())
-        .bind::<diesel::sql_types::Timestamp, _>((today - Days::new(15)).and_time(NaiveTime::MIN))
+        .bind::<diesel::sql_types::Timestamp, _>(
+            (today - Days::new(15)).utc_and_time(NaiveTime::MIN),
+        )
         .execute(&mut stack.meteroid.store.get_conn().await.unwrap())
         .await
         .unwrap();
@@ -2926,7 +2996,7 @@ fn already_sold(error: &error_stack::Report<StoreError>) -> bool {
 async fn test_a_resource_is_sold_by_one_subscription_at_a_time(#[future] test_env: TestEnv) {
     use meteroid_store::repositories::checkout_sessions::CheckoutSessionsInterface;
     let env = test_env.await;
-    let today = Utc::now().date_naive();
+    let today = Utc::now().utc_day();
     let key_a = api_key_resource(env.store(), TENANT_ID, CUST_UBER_ID, "key-A").await;
     let until = |start, end: Option<NaiveDate>| {
         let mut request = bandwidth_request(
@@ -3018,7 +3088,7 @@ async fn test_an_end_date_is_not_moved_over_a_later_sale_of_its_resource(
 ) {
     use diesel_models::run::RunQueryDsl;
     let env = test_env.await;
-    let today = Utc::now().date_naive();
+    let today = Utc::now().utc_day();
     let key_a = api_key_resource(env.store(), TENANT_ID, CUST_UBER_ID, "key-A").await;
     let ends = today + Days::new(45);
     let until = |start, end: Option<NaiveDate>| {
@@ -3105,7 +3175,7 @@ async fn test_an_end_date_is_not_moved_over_a_later_sale_of_its_resource(
 async fn test_a_resource_is_not_sold_again_over_an_ended_subscription(#[future] test_env: TestEnv) {
     use meteroid_store::repositories::resources::ResourceAtFault;
     let env = test_env.await;
-    let today = Utc::now().date_naive();
+    let today = Utc::now().utc_day();
     let key_a = api_key_resource(env.store(), TENANT_ID, CUST_UBER_ID, "key-A").await;
     let request = |start| {
         bandwidth_request(
@@ -3192,7 +3262,7 @@ async fn test_a_finalization_waits_for_a_resource_subscription_in_flight(
 ) {
     use scoped_futures::ScopedFutureExt;
     let env = test_env.await;
-    let today = Utc::now().date_naive();
+    let today = Utc::now().utc_day();
     let key_a = api_key_resource(env.store(), TENANT_ID, CUST_UBER_ID, "key-A").await;
     env.set_consolidate_and_grace(false, 48).await;
     let customer_level = env
@@ -3271,7 +3341,7 @@ async fn test_a_key_change_waits_for_a_sale_in_flight(#[future] test_env: TestEn
     use meteroid_store::repositories::resources::ResourceTypePatch;
     use scoped_futures::ScopedFutureExt;
     let env = test_env.await;
-    let today = Utc::now().date_naive();
+    let today = Utc::now().utc_day();
     let key_a = api_key_resource(env.store(), TENANT_ID, CUST_UBER_ID, "key-A").await;
 
     let sold = tokio::sync::Notify::new();
@@ -3337,7 +3407,7 @@ async fn test_the_attribution_preview_counts_every_draft_the_change_refreshes(
 ) {
     use diesel_models::run::RunQueryDsl;
     let env = test_env.await;
-    let today = Utc::now().date_naive();
+    let today = Utc::now().utc_day();
     let key_a = api_key_resource(env.store(), TENANT_ID, CUST_UBER_ID, "key-A").await;
     let type_id = keyed_type(env.store(), TENANT_ID, API_KEY, &[API_KEY, API_KEY_ALIAS])
         .await
@@ -3467,9 +3537,9 @@ async fn test_a_checkout_settled_after_a_renewal_creates_its_subscription(
     env.seed_payments().await;
     env.set_mock_charge_behavior(meteroid_domain::connectors::MockChargeBehavior::Pending)
         .await;
-    let today = Utc::now().date_naive();
+    let today = Utc::now().utc_day();
     let checkout_start = today - Days::new(3);
-    env.set_now(checkout_start.and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(checkout_start.utc_and_hms_opt(9, 0, 0).unwrap().and_utc());
     let customer_level = env
         .services()
         .insert_subscription(
@@ -3521,7 +3591,7 @@ async fn test_a_checkout_settled_after_a_renewal_creates_its_subscription(
         .find(|s| s.id == created)
         .and_then(|s| s.activated_from)
         .expect("claimed from its activation");
-    assert!(claimed_from >= today.and_time(NaiveTime::MIN));
+    assert!(claimed_from >= today.utc_and_time(NaiveTime::MIN));
 }
 
 /// A resource archived before the debit settles: no subscription can be created, so the money is
@@ -3538,7 +3608,7 @@ async fn test_a_checkout_whose_resource_was_archived_keeps_its_payment_as_credit
     env.seed_payments().await;
     env.set_mock_charge_behavior(meteroid_domain::connectors::MockChargeBehavior::Pending)
         .await;
-    let today = Utc::now().date_naive();
+    let today = Utc::now().utc_day();
     let key_a = api_key_resource(env.store(), TENANT_ID, CUST_UBER_ID, "key-A").await;
     let (session_id, transaction) = pending_checkout(&env, key_a, today).await;
     let amount = transaction.amount;
@@ -3663,7 +3733,7 @@ async fn test_a_checkout_refused_for_another_reason_than_its_resource_is_retried
     env.seed_payments().await;
     env.set_mock_charge_behavior(meteroid_domain::connectors::MockChargeBehavior::Pending)
         .await;
-    let today = Utc::now().date_naive();
+    let today = Utc::now().utc_day();
     let key_a = api_key_resource(env.store(), TENANT_ID, CUST_UBER_ID, "key-A").await;
     let (session_id, mut transaction) = pending_checkout(&env, key_a, today).await;
     let archive = async |archived: bool| {
@@ -3750,7 +3820,7 @@ async fn test_a_checkout_refused_for_another_reason_than_its_resource_is_retried
 async fn test_a_subscription_for_a_resource_bills_nothing_of_a_metric_not_attributed_to_its_type() {
     clear_of_midnight(600).await;
     let stack = Stack::start().await;
-    let last_month = month_start(Utc::now().date_naive()) - Months::new(1);
+    let last_month = month_start(Utc::now().utc_day()) - Months::new(1);
     let customer = stack.customer("Unattributed").await;
     let key_a = stack.resource(customer, "key-A").await;
     // Making the type attributed every metric to it; the token metric is the customer's again.
@@ -3864,7 +3934,7 @@ async fn test_a_sale_for_a_resource_names_the_metrics_its_type_never_bills() {
         "plan_sold_for_mismatch".to_owned(),
         "metric_not_attributed".to_owned(),
     ];
-    let today = Utc::now().date_naive();
+    let today = Utc::now().utc_day();
     let request = |resource_id: Option<ResourceId>| {
         let mut request = subscription()
             .customer(CUST_UBER_ID)
@@ -4291,7 +4361,7 @@ async fn insert_bandwidth(env: &TestEnv) -> SubscriptionId {
             Actor::System,
             bandwidth_request(
                 CUST_UBER_ID,
-                Utc::now().date_naive() - Days::new(5),
+                Utc::now().utc_day() - Days::new(5),
                 SubscriptionActivationCondition::OnStart,
                 None,
             ),
@@ -4387,7 +4457,7 @@ async fn test_the_conversion_attributes_a_metric_priced_by_an_add_on(#[future] t
             crate::harness::subscription()
                 .customer(CUST_UBER_ID)
                 .plan_version(PLAN_VERSION_1_LEETCODE_ID)
-                .start_date(Utc::now().date_naive() - Days::new(5))
+                .start_date(Utc::now().utc_day() - Days::new(5))
                 .on_start()
                 .no_trial()
                 .request(),
@@ -4867,7 +4937,7 @@ async fn test_an_attribution_change_is_refused_once_an_ended_subscription_invoic
     use diesel_models::run::RunQueryDsl;
     let owned = test_env.await;
     let env = &owned;
-    let today = Utc::now().date_naive();
+    let today = Utc::now().utc_day();
     let key_a = api_key_resource(env.store(), TENANT_ID, CUST_UBER_ID, "key-A").await;
     let type_id: common_domain::ids::ResourceTypeId = {
         use diesel::{ExpressionMethods, QueryDsl};
@@ -5076,7 +5146,7 @@ async fn test_a_late_fee_after_an_immediate_cancellation_bills_from_its_instant(
     clear_of_midnight(600).await;
     let stack = Stack::start().await;
     let customer = stack.customer("Cancelled at once").await;
-    let today = Utc::now().date_naive();
+    let today = Utc::now().utc_day();
     let customer_start = today - Months::new(1);
     stack.grace_hours(0).await;
     let customer_level = stack
@@ -5367,7 +5437,7 @@ async fn test_an_add_on_settled_after_a_renewal_bills_its_metric_from_the_invoic
                     3_000_000,
                 ),
             ],
-            range(customer_start, Utc::now().date_naive() + Days::new(1)),
+            range(customer_start, Utc::now().utc_day() + Days::new(1)),
         )
         .await;
     stack.grace_hours(0).await;
@@ -5528,7 +5598,7 @@ async fn test_a_customer_level_checkout_subscription_bills_usage_from_its_start(
     crate::data::payment::run_mock_payment_provider_seed(&stack.meteroid.store.pool, false).await;
     crate::data::payment::run_customer_payment_methods_seed(&stack.meteroid.store.pool).await;
     let customer = CUST_UBER_ID;
-    let today = Utc::now().date_naive();
+    let today = Utc::now().utc_day();
     let start = today - Days::new(10);
     // Standard tokens: 1M = €12.00 before the payment, 3M = €36.00 after it.
     stack
@@ -5622,7 +5692,7 @@ async fn test_an_ended_subscription_is_not_cancelled_again() {
             .await
             .unwrap()
     };
-    assert_eq!(ending, ended_on.and_time(NaiveTime::MIN));
+    assert_eq!(ending, ended_on.utc_and_time(NaiveTime::MIN));
 }
 
 /// The customer-level subscription renewed over a month without the key's usage, or any: its
@@ -5738,7 +5808,7 @@ async fn test_an_ended_subscription_without_its_cancellation_claims_up_to_its_te
     clear_of_midnight(600).await;
     let stack = Stack::start().await;
     let customer = stack.customer("Terminated").await;
-    let today = Utc::now().date_naive();
+    let today = Utc::now().utc_day();
     let start = today - Days::new(20);
     // key-A standard: 1M = €12.00 after the key's subscription terminated.
     stack
@@ -5763,7 +5833,9 @@ async fn test_an_ended_subscription_without_its_cancellation_claims_up_to_its_te
             "UPDATE subscription SET status = 'CANCELLED', terminated_at = $2 WHERE id = $1",
         )
         .bind::<diesel::sql_types::Uuid, _>(for_key.as_uuid())
-        .bind::<diesel::sql_types::Timestamp, _>((today - Days::new(5)).and_time(NaiveTime::MIN))
+        .bind::<diesel::sql_types::Timestamp, _>(
+            (today - Days::new(5)).utc_and_time(NaiveTime::MIN),
+        )
         .execute(&mut stack.meteroid.store.get_conn().await.unwrap())
         .await
         .unwrap();
@@ -5783,7 +5855,7 @@ async fn test_an_ended_subscription_without_any_ending_claims_up_to_its_period_s
     clear_of_midnight(600).await;
     let stack = Stack::start().await;
     let customer = stack.customer("Ended without a date").await;
-    let today = Utc::now().date_naive();
+    let today = Utc::now().utc_day();
     let start = today - Days::new(20);
     // key-A standard: 1M = €12.00 after the key's subscription's last period start.
     stack

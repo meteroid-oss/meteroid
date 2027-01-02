@@ -15,6 +15,7 @@ pub async fn run_customers_seed(pool: &PgPool) {
 
     conn.transaction(async |tx| {
         CustomerRowNew {
+            timezone: common_domain::timezone::Timezone::UTC,
             id: ids::CUST_SPOTIFY_ID,
             name: "Spotify".to_string(),
             created_at: NaiveDateTime::from_str("2023-12-04T10:28:39").ok(),
@@ -49,6 +50,7 @@ pub async fn run_customers_seed(pool: &PgPool) {
         .await?;
 
         CustomerRowNew {
+            timezone: common_domain::timezone::Timezone::UTC,
             id: ids::CUST_UBER_ID,
             name: "Uber".to_string(),
             created_at: NaiveDateTime::from_str("2023-12-04T10:29:07").ok(),
@@ -83,6 +85,7 @@ pub async fn run_customers_seed(pool: &PgPool) {
         .await?;
 
         CustomerRowNew {
+            timezone: common_domain::timezone::Timezone::UTC,
             id: ids::CUST_COMODO_ID,
             name: "Comodo".to_string(),
             created_at: NaiveDateTime::from_str("2023-12-04T10:32:34").ok(),

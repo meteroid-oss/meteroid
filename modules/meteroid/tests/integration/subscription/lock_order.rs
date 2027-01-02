@@ -3,6 +3,7 @@
 use chrono::{Duration, NaiveDate, NaiveDateTime};
 use common_domain::actor::Actor;
 use common_domain::ids::{BaseId, CustomerId, SubscriptionId};
+use common_domain::timezone_history::TimezoneHistory;
 use common_eventbus::{Event, EventBus, EventBusError, EventData, EventHandler};
 use diesel::sql_types::{BigInt, Integer};
 use diesel_async::SimpleAsyncConnection;
@@ -33,6 +34,7 @@ use crate::data::ids::{
 };
 use crate::harness::{TestEnv, subscription};
 use crate::helpers::credit::{Grant, fund_grant};
+use common_domain::timezone::UtcDay;
 
 const READS: u8 = 0;
 const FAILS: u8 = 1;
@@ -141,9 +143,10 @@ impl UsageClient for Metering {
         customer_id: &CustomerId,
         metric: &BillableMetric,
         period: UsagePeriod,
+        timezone_history: &TimezoneHistory,
     ) -> meteroid_domain::StoreResult<WindowedUsageData> {
         self.inner
-            .fetch_windowed_usage(tenant_id, customer_id, metric, period)
+            .fetch_windowed_usage(tenant_id, customer_id, metric, period, timezone_history)
             .await
     }
 
@@ -337,7 +340,7 @@ async fn a_checkout_waits_for_its_customer_before_locking_its_session() {
     let env = crate::harness::test_env_with_usage(Metering::new()).await;
     env.seed_payments().await;
     let start = NaiveDate::from_ymd_opt(2024, 1, 15).unwrap();
-    env.set_now(start.and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(start.utc_and_hms_opt(9, 0, 0).unwrap().and_utc());
     let session = env
         .store()
         .create_checkout_session(CreateCheckoutSession {

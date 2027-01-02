@@ -8,6 +8,7 @@ use crate::helpers;
 use crate::meteroid_it;
 use crate::meteroid_it::container::SeedLevel;
 use common_domain::ids::{BaseId, PriceComponentId, SubscriptionId};
+use common_domain::timezone::{UtcDay, UtcDayOf};
 use meteroid_domain::enums::BillingPeriodEnum;
 use meteroid_domain::price_components::{PriceEntry, PriceInput, RatingModel, TierRow};
 use meteroid_domain::prices::Pricing;
@@ -107,7 +108,7 @@ async fn test_a_seat_purchase_draft_is_waived_unless_its_seats_await_payment() {
                 slot_component_id,
                 5,
                 mode,
-                NaiveDate::from_ymd_opt(2024, 1, 15).map(|t| t.and_time(NaiveTime::MIN)),
+                NaiveDate::from_ymd_opt(2024, 1, 15).map(|t| t.utc_and_time(NaiveTime::MIN)),
             )
             .await
             .expect("seats bought")
@@ -489,7 +490,7 @@ async fn seat_policies_date_a_change_and_a_target_count_is_reached() {
     let day = |day: u32, month: u32| {
         NaiveDate::from_ymd_opt(2024, month, day)
             .unwrap()
-            .and_time(NaiveTime::MIN)
+            .utc_and_time(NaiveTime::MIN)
     };
     let count_on =
         |at| store.get_active_slots_value(TENANT_ID, subscription_id, QUANTITY_SEATS_ID, Some(at));
@@ -698,7 +699,7 @@ async fn a_scheduled_seat_change_cancelled_is_recorded_and_never_applies() {
 fn at_noon(year: i32, month: u32, day: u32) -> chrono::DateTime<chrono::Utc> {
     NaiveDate::from_ymd_opt(year, month, day)
         .unwrap()
-        .and_hms_opt(12, 0, 0)
+        .utc_and_hms_opt(12, 0, 0)
         .unwrap()
         .and_utc()
 }
@@ -791,7 +792,7 @@ async fn tiered_seats_bought_mid_period_cost_their_tier() {
             slot_component_id,
             5,
             SlotUpgradeBillingMode::Optimistic,
-            NaiveDate::from_ymd_opt(2024, 1, 15).map(|t| t.and_time(NaiveTime::MIN)),
+            NaiveDate::from_ymd_opt(2024, 1, 15).map(|t| t.utc_and_time(NaiveTime::MIN)),
         )
         .await
         .expect("five more seats");
@@ -864,7 +865,7 @@ async fn seats_bought_past_free_ones_cost_their_tier_after_a_free_purchase() {
             slot_component_id,
             delta,
             SlotUpgradeBillingMode::Optimistic,
-            NaiveDate::from_ymd_opt(2024, 1, day).map(|t| t.and_time(NaiveTime::MIN)),
+            NaiveDate::from_ymd_opt(2024, 1, day).map(|t| t.utc_and_time(NaiveTime::MIN)),
         )
     };
 
@@ -894,7 +895,7 @@ async fn the_creation_preview_bills_custom_priced_seats_for_their_count() {
     .await;
     let rate = Decimal::from_str("7.00").unwrap();
     let request = seats_at_custom_price(
-        chrono::Utc::now().date_naive(),
+        chrono::Utc::now().utc_day(),
         RatingModel::PerUnit { rate },
         None,
         None,
@@ -955,7 +956,7 @@ async fn test_optimistic_upgrade(services: &Services, store: &Store) {
             slot_component_id,
             5, // Add 5 slots
             SlotUpgradeBillingMode::Optimistic,
-            NaiveDate::from_ymd_opt(2024, 1, 15).map(|t| t.and_time(NaiveTime::MIN)),
+            NaiveDate::from_ymd_opt(2024, 1, 15).map(|t| t.utc_and_time(NaiveTime::MIN)),
         )
         .await
         .expect("Failed to upgrade slots");
@@ -1026,7 +1027,7 @@ async fn test_on_invoice_paid_upgrade(services: &Services, store: &Store) {
             slot_component_id,
             3, // Add 3 slots
             SlotUpgradeBillingMode::OnInvoicePaid,
-            NaiveDate::from_ymd_opt(2024, 1, 2).map(|t| t.and_time(NaiveTime::MIN)),
+            NaiveDate::from_ymd_opt(2024, 1, 2).map(|t| t.utc_and_time(NaiveTime::MIN)),
         )
         .await
         .expect("Failed to upgrade slots");
@@ -1054,7 +1055,7 @@ async fn test_on_invoice_paid_upgrade(services: &Services, store: &Store) {
         .activate_pending_slot_transactions(
             TENANT_ID,
             invoice_id,
-            NaiveDate::from_ymd_opt(2024, 1, 4).map(|t| t.and_time(NaiveTime::MIN)),
+            NaiveDate::from_ymd_opt(2024, 1, 4).map(|t| t.utc_and_time(NaiveTime::MIN)),
         )
         .await
         .expect("Failed to activate pending transactions");
@@ -1072,7 +1073,7 @@ async fn test_on_invoice_paid_upgrade(services: &Services, store: &Store) {
             TENANT_ID,
             subscription_id,
             QUANTITY_SEATS_ID,
-            NaiveDate::from_ymd_opt(2024, 1, 30).map(|t| t.and_time(NaiveTime::MIN)),
+            NaiveDate::from_ymd_opt(2024, 1, 30).map(|t| t.utc_and_time(NaiveTime::MIN)),
         )
         .await
         .expect("Failed to get slots after activation");
@@ -1162,7 +1163,7 @@ async fn test_slot_downgrade(services: &Services, store: &Store, _conn: &mut PgC
             TENANT_ID,
             subscription_id,
             QUANTITY_SEATS_ID,
-            NaiveDate::from_ymd_opt(2024, month, day).map(|d| d.and_time(NaiveTime::MIN)),
+            NaiveDate::from_ymd_opt(2024, month, day).map(|d| d.utc_and_time(NaiveTime::MIN)),
         )
     };
     assert_eq!(
@@ -1244,7 +1245,7 @@ async fn test_currency_precision(services: &Services, store: &Store, _conn: &mut
             slot_component_id,
             1,
             SlotUpgradeBillingMode::Optimistic,
-            NaiveDate::from_ymd_opt(2024, 1, 15).map(|t| t.and_time(NaiveTime::MIN)),
+            NaiveDate::from_ymd_opt(2024, 1, 15).map(|t| t.utc_and_time(NaiveTime::MIN)),
         )
         .await
         .expect("Failed to upgrade slots");
@@ -1340,7 +1341,7 @@ async fn test_concurrent_upgrades(services: &Services, store: &Store, _conn: &mu
                 slot_component_id,
                 1,
                 SlotUpgradeBillingMode::Optimistic,
-                NaiveDate::from_ymd_opt(2024, 1, 15).map(|t| t.and_time(NaiveTime::MIN)),
+                NaiveDate::from_ymd_opt(2024, 1, 15).map(|t| t.utc_and_time(NaiveTime::MIN)),
             )
             .await
     });
@@ -1353,7 +1354,7 @@ async fn test_concurrent_upgrades(services: &Services, store: &Store, _conn: &mu
                 slot_component_id,
                 1,
                 SlotUpgradeBillingMode::Optimistic,
-                NaiveDate::from_ymd_opt(2024, 1, 15).map(|t| t.and_time(NaiveTime::MIN)),
+                NaiveDate::from_ymd_opt(2024, 1, 15).map(|t| t.utc_and_time(NaiveTime::MIN)),
             )
             .await
     });
@@ -1366,7 +1367,7 @@ async fn test_concurrent_upgrades(services: &Services, store: &Store, _conn: &mu
                 slot_component_id,
                 1,
                 SlotUpgradeBillingMode::Optimistic,
-                NaiveDate::from_ymd_opt(2024, 1, 15).map(|t| t.and_time(NaiveTime::MIN)),
+                NaiveDate::from_ymd_opt(2024, 1, 15).map(|t| t.utc_and_time(NaiveTime::MIN)),
             )
             .await
     });
@@ -1387,7 +1388,7 @@ async fn test_concurrent_upgrades(services: &Services, store: &Store, _conn: &mu
             TENANT_ID,
             subscription_id,
             QUANTITY_SEATS_ID,
-            NaiveDate::from_ymd_opt(2024, 1, 15).map(|t| t.and_time(NaiveTime::MIN)),
+            NaiveDate::from_ymd_opt(2024, 1, 15).map(|t| t.utc_and_time(NaiveTime::MIN)),
         )
         .await
         .expect("Failed to get final count");
@@ -1415,7 +1416,7 @@ async fn test_temporal_slot_changes(services: &Services, store: &Store) {
             TENANT_ID,
             subscription_id,
             QUANTITY_SEATS_ID,
-            NaiveDate::from_ymd_opt(2024, 1, 1).map(|t| t.and_time(NaiveTime::MIN)),
+            NaiveDate::from_ymd_opt(2024, 1, 1).map(|t| t.utc_and_time(NaiveTime::MIN)),
         )
         .await
         .expect("Failed to get initial slots");
@@ -1433,7 +1434,7 @@ async fn test_temporal_slot_changes(services: &Services, store: &Store) {
             slot_component_id,
             2,
             SlotUpgradeBillingMode::Optimistic,
-            NaiveDate::from_ymd_opt(2024, 1, 15).map(|t| t.and_time(NaiveTime::MIN)),
+            NaiveDate::from_ymd_opt(2024, 1, 15).map(|t| t.utc_and_time(NaiveTime::MIN)),
         )
         .await
         .expect("Failed to add 2 slots");
@@ -1457,7 +1458,7 @@ async fn test_temporal_slot_changes(services: &Services, store: &Store) {
             TENANT_ID,
             subscription_id,
             QUANTITY_SEATS_ID,
-            NaiveDate::from_ymd_opt(2024, 1, 15).map(|t| t.and_time(NaiveTime::MIN)),
+            NaiveDate::from_ymd_opt(2024, 1, 15).map(|t| t.utc_and_time(NaiveTime::MIN)),
         )
         .await
         .expect("Failed to get slots after upgrade");
@@ -1491,7 +1492,7 @@ async fn test_temporal_slot_changes(services: &Services, store: &Store) {
             slot_component_id,
             -5,
             SlotUpgradeBillingMode::Optimistic, // Mode is ignored for downgrades
-            NaiveDate::from_ymd_opt(2024, 1, 15).map(|t| t.and_time(NaiveTime::MIN)),
+            NaiveDate::from_ymd_opt(2024, 1, 15).map(|t| t.utc_and_time(NaiveTime::MIN)),
         )
         .await
         .expect("Failed to schedule downgrade");
@@ -1512,7 +1513,7 @@ async fn test_temporal_slot_changes(services: &Services, store: &Store) {
             TENANT_ID,
             subscription_id,
             QUANTITY_SEATS_ID,
-            NaiveDate::from_ymd_opt(2024, 1, 15).map(|t| t.and_time(NaiveTime::MIN)),
+            NaiveDate::from_ymd_opt(2024, 1, 15).map(|t| t.utc_and_time(NaiveTime::MIN)),
         )
         .await
         .expect("Failed to get slots after downgrade schedule");
@@ -1526,7 +1527,7 @@ async fn test_temporal_slot_changes(services: &Services, store: &Store) {
             slot_component_id,
             -5,
             SlotUpgradeBillingMode::Optimistic, // Mode is ignored for downgrades
-            NaiveDate::from_ymd_opt(2024, 1, 15).map(|t| t.and_time(NaiveTime::MIN)),
+            NaiveDate::from_ymd_opt(2024, 1, 15).map(|t| t.utc_and_time(NaiveTime::MIN)),
         )
         .await;
 
@@ -1552,7 +1553,7 @@ async fn test_temporal_slot_changes(services: &Services, store: &Store) {
             TENANT_ID,
             subscription_id,
             QUANTITY_SEATS_ID,
-            NaiveDate::from_ymd_opt(2024, 2, 1).map(|t| t.and_time(NaiveTime::MIN)),
+            NaiveDate::from_ymd_opt(2024, 2, 1).map(|t| t.utc_and_time(NaiveTime::MIN)),
         )
         .await
         .expect("Failed to get slots after period transition");
@@ -1591,7 +1592,7 @@ async fn test_mixed_pending_and_active(services: &Services, store: &Store) {
             TENANT_ID,
             subscription_id,
             QUANTITY_SEATS_ID,
-            NaiveDate::from_ymd_opt(2024, 1, 1).map(|t| t.and_time(NaiveTime::MIN)),
+            NaiveDate::from_ymd_opt(2024, 1, 1).map(|t| t.utc_and_time(NaiveTime::MIN)),
         )
         .await
         .expect("Failed to get initial slots");
@@ -1605,7 +1606,7 @@ async fn test_mixed_pending_and_active(services: &Services, store: &Store) {
             slot_component_id,
             1,
             SlotUpgradeBillingMode::Optimistic,
-            NaiveDate::from_ymd_opt(2024, 1, 2).map(|t| t.and_time(NaiveTime::MIN)),
+            NaiveDate::from_ymd_opt(2024, 1, 2).map(|t| t.utc_and_time(NaiveTime::MIN)),
         )
         .await
         .expect("Failed to add first +1 slot");
@@ -1623,7 +1624,7 @@ async fn test_mixed_pending_and_active(services: &Services, store: &Store) {
             TENANT_ID,
             subscription_id,
             QUANTITY_SEATS_ID,
-            NaiveDate::from_ymd_opt(2024, 1, 2).map(|t| t.and_time(NaiveTime::MIN)),
+            NaiveDate::from_ymd_opt(2024, 1, 2).map(|t| t.utc_and_time(NaiveTime::MIN)),
         )
         .await
         .expect("Failed to get slots after first upgrade");
@@ -1637,7 +1638,7 @@ async fn test_mixed_pending_and_active(services: &Services, store: &Store) {
             slot_component_id,
             5,
             SlotUpgradeBillingMode::OnInvoicePaid,
-            NaiveDate::from_ymd_opt(2024, 1, 3).map(|t| t.and_time(NaiveTime::MIN)),
+            NaiveDate::from_ymd_opt(2024, 1, 3).map(|t| t.utc_and_time(NaiveTime::MIN)),
         )
         .await
         .expect("Failed to add pending +5 slots");
@@ -1658,7 +1659,7 @@ async fn test_mixed_pending_and_active(services: &Services, store: &Store) {
             TENANT_ID,
             subscription_id,
             QUANTITY_SEATS_ID,
-            NaiveDate::from_ymd_opt(2024, 1, 3).map(|t| t.and_time(NaiveTime::MIN)),
+            NaiveDate::from_ymd_opt(2024, 1, 3).map(|t| t.utc_and_time(NaiveTime::MIN)),
         )
         .await
         .expect("Failed to get slots after pending addition");
@@ -1675,7 +1676,7 @@ async fn test_mixed_pending_and_active(services: &Services, store: &Store) {
             slot_component_id,
             1,
             SlotUpgradeBillingMode::Optimistic,
-            NaiveDate::from_ymd_opt(2024, 1, 4).map(|t| t.and_time(NaiveTime::MIN)),
+            NaiveDate::from_ymd_opt(2024, 1, 4).map(|t| t.utc_and_time(NaiveTime::MIN)),
         )
         .await
         .expect("Failed to add second +1 slot");
@@ -1696,7 +1697,7 @@ async fn test_mixed_pending_and_active(services: &Services, store: &Store) {
             TENANT_ID,
             subscription_id,
             QUANTITY_SEATS_ID,
-            NaiveDate::from_ymd_opt(2024, 1, 4).map(|t| t.and_time(NaiveTime::MIN)),
+            NaiveDate::from_ymd_opt(2024, 1, 4).map(|t| t.utc_and_time(NaiveTime::MIN)),
         )
         .await
         .expect("Failed to get slots after second upgrade");
@@ -1710,7 +1711,7 @@ async fn test_mixed_pending_and_active(services: &Services, store: &Store) {
         .activate_pending_slot_transactions(
             TENANT_ID,
             pending_invoice_id,
-            NaiveDate::from_ymd_opt(2024, 1, 4).map(|t| t.and_time(NaiveTime::MIN)),
+            NaiveDate::from_ymd_opt(2024, 1, 4).map(|t| t.utc_and_time(NaiveTime::MIN)),
         )
         .await
         .expect("Failed to activate pending transactions");
@@ -1730,7 +1731,7 @@ async fn test_mixed_pending_and_active(services: &Services, store: &Store) {
             TENANT_ID,
             subscription_id,
             QUANTITY_SEATS_ID,
-            NaiveDate::from_ymd_opt(2024, 1, 4).map(|t| t.and_time(NaiveTime::MIN)),
+            NaiveDate::from_ymd_opt(2024, 1, 4).map(|t| t.utc_and_time(NaiveTime::MIN)),
         )
         .await
         .expect("Failed to get slots after activation");
@@ -1747,7 +1748,7 @@ async fn test_mixed_pending_and_active(services: &Services, store: &Store) {
             slot_component_id,
             1,
             SlotUpgradeBillingMode::Optimistic,
-            NaiveDate::from_ymd_opt(2024, 1, 5).map(|t| t.and_time(NaiveTime::MIN)),
+            NaiveDate::from_ymd_opt(2024, 1, 5).map(|t| t.utc_and_time(NaiveTime::MIN)),
         )
         .await
         .expect("Failed to add third +1 slot");

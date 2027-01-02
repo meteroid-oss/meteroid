@@ -9,6 +9,8 @@ mod runner;
 pub mod scenarios;
 mod usage_wait;
 
+use common_domain::timezone::Timezone;
+
 pub use preconditions::check_scenario;
 pub use replay::set_default_payment_method;
 pub use runner::{enqueue_preset, run_preset, run_preset_at, seed_queued};
@@ -32,13 +34,13 @@ pub const STAGED_USAGE_CUSTOMERS: &[&str] = &[
 pub fn default_scenario() -> scenarios::domain::Scenario {
     // Resolve the scenario's relative dates against today, so the demo always spans
     // the trailing 12 months whenever the sandbox is created.
-    let now = chrono::Utc::now().naive_utc().date();
+    let now = Timezone::UTC.day_of(chrono::Utc::now());
     scenarios::pulse::pulse_scenario(now)
 }
 
 /// Beacon, the hybrid SaaS sandbox, without what Enterprise gates: core's default sandbox.
 pub fn beacon_core_scenario() -> scenarios::domain::Scenario {
-    scenarios::beacon::core_scenario(chrono::Utc::now().naive_utc().date())
+    scenarios::beacon::core_scenario(Timezone::UTC.day_of(chrono::Utc::now()))
 }
 
 /// Core's templates by code, as the seed queue rebuilds them.
@@ -63,6 +65,6 @@ pub fn ai_credits_scenario() -> scenarios::domain::Scenario {
 /// with two coupons, an LLM rate card and a sales-led Enterprise plan; its customers subscribe
 /// in their own currency. The `CURRENCIES_AND_COUPONS` sandbox preset.
 pub fn currencies_scenario() -> scenarios::domain::Scenario {
-    let now = chrono::Utc::now().naive_utc().date();
+    let now = Timezone::UTC.day_of(chrono::Utc::now());
     scenarios::currencies::currencies_scenario(now)
 }

@@ -9,6 +9,7 @@ use chrono::Utc;
 use common_domain::actor::Actor;
 use common_domain::ids::{BaseId, InvoiceId};
 use common_domain::pgmq::{MessageReadQty, MessageReadVtSec};
+use common_domain::timezone::{UtcDay, UtcDayOf};
 use diesel::sql_types::{BigInt, Text, Uuid as SqlUuid};
 use diesel_models::run::RunQueryDsl;
 use meteroid::workers::pgmq::processors::run_once_invoice_orchestration;
@@ -1420,7 +1421,6 @@ async fn a_paid_purchase_funds_invoice_credit_expiring_after_its_term() -> TestR
     assert_eq!(eur(&setup).await, 900, "nothing funds before payment");
 
     pay(&setup, &finalized).await?;
-    let paid_at = Utc::now();
     let paid = setup
         .store
         .get_detailed_invoice_by_id(TENANT_ID, finalized.id)
@@ -1442,12 +1442,17 @@ async fn a_paid_purchase_funds_invoice_credit_expiring_after_its_term() -> TestR
     assert_eq!(grant.amount_minor, 1_200_000);
     assert_eq!(grant.invoice_id, Some(finalized.id));
     let expires_at = grant.expires_at.expect("a commitment expires");
-    let term_end = paid_at
-        .checked_add_months(chrono::Months::new(12))
-        .expect("in range");
-    assert!(
-        (expires_at - term_end).num_minutes().abs() <= 5,
-        "{expires_at} is twelve months after payment ({term_end})"
+    let timezone_history = common_domain::timezone::Timezone::UTC;
+    let term_end = timezone_history.start_of(
+        timezone_history
+            .day_of(grant.effective_at)
+            .checked_add_months(chrono::Months::new(12))
+            .and_then(|day| day.succ_opt())
+            .expect("in range"),
+    );
+    assert_eq!(
+        expires_at, term_end,
+        "the customer's first midnight after twelve months from the payment"
     );
     assert_eq!(eur(&setup).await, 1_200_900);
 
@@ -1599,7 +1604,7 @@ async fn a_plan_pack_funds_its_credit_when_paid_and_included_credit_when_invoice
     };
     let setup = setup().await;
     let plan_version_id = credit_pack_plan(&setup).await?;
-    let today = Utc::now().date_naive();
+    let today = Utc::now().utc_day();
     let subscription = setup
         .services
         .insert_subscription(
@@ -1716,7 +1721,12 @@ async fn a_plan_pack_funds_its_credit_when_paid_and_included_credit_when_invoice
     );
     assert_eq!(
         included_grants[0].expires_at,
-        Some(included.end_date.and_time(chrono::NaiveTime::MIN).and_utc()),
+        Some(
+            included
+                .end_date
+                .utc_and_time(chrono::NaiveTime::MIN)
+                .and_utc()
+        ),
         "included credit lapses with its period"
     );
     assert!(

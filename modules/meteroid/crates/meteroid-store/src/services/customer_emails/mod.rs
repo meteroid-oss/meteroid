@@ -18,6 +18,8 @@ use common_domain::ids::{
     TenantId,
 };
 use common_domain::l10n::long_date;
+use common_domain::timezone::Timezone;
+use common_domain::timezone_history::TimezoneHistory;
 use diesel_models::payment_reminders::{InvoicePaymentReminderRow, PaymentReminderStepRow};
 use error_stack::Report;
 use meteroid_domain::StoreResult;
@@ -941,9 +943,7 @@ impl Services {
                         }
                     }
                 };
-                let today = common_clock::now()
-                    .with_timezone(&settings.send_window().tz)
-                    .date_naive();
+                let today = customer.timezone_history.day_of(common_clock::now());
                 let summary = invoice_summary(invoice, invoice.amount_due, None);
                 let vars = reminder_vars(
                     lang,
@@ -1144,10 +1144,11 @@ impl Services {
         if matches!(build, Build::Preview | Build::Check(_)) {
             return Ok(format!("{base}/portal/customer?token=preview"));
         }
-        let ttl = update_by
-            .map(|by| by - common_clock::now().date_naive())
-            .unwrap_or(chrono::Duration::days(14))
-            .clamp(chrono::Duration::days(3), chrono::Duration::days(21));
+        let ttl = match update_by {
+            Some(by) => by - self.customer_today(tenant_id, customer_id).await?,
+            None => chrono::Duration::days(14),
+        }
+        .clamp(chrono::Duration::days(3), chrono::Duration::days(21));
         let issued = self
             .store
             .customer_portal_token(
@@ -1174,6 +1175,10 @@ impl Services {
         build: Build,
     ) -> StoreResult<BuildOutcome> {
         let target = customer_target(customer_id);
+        let customer = self
+            .store
+            .find_customer_by_id(customer_id, tenant_id)
+            .await?;
         let body = match (kind, context) {
             (
                 EmailKind::WalletBalanceLow,
@@ -1237,7 +1242,7 @@ impl Services {
             ) => Body::SubscriptionCancelled {
                 plan_name: plan_name.clone(),
                 received_at: *received_at,
-                last_day: last_day_of_service(*ends_at),
+                last_day: last_day_of_service(&customer.timezone_history, *ends_at),
             },
             (
                 EmailKind::PaymentMethodExpiring,
@@ -1375,10 +1380,6 @@ impl Services {
                 ))));
             }
         };
-        let customer = self
-            .store
-            .find_customer_by_id(customer_id, tenant_id)
-            .await?;
         let entity = self
             .store
             .get_invoicing_entity(tenant_id, Some(customer.invoicing_entity_id))
@@ -1501,7 +1502,7 @@ impl Services {
         hide_attribution: bool,
         test_mode: bool,
     ) -> StoreResult<EmailRenderInput> {
-        let today = common_clock::now().date_naive();
+        let today = Timezone::UTC.day_of(common_clock::now());
         let due = meteroid_domain::payment_terms::PaymentTerms::following(today, entity.net_terms)
             .due_on();
         let number = "INV-2026-0042".to_string();
@@ -1755,7 +1756,10 @@ impl Services {
                     plan_name: "Starter".to_string(),
                     received_at: common_clock::now().naive_utc(),
                     last_day: last_day_of_service(
-                        (today + chrono::Months::new(1)).and_time(chrono::NaiveTime::MIN),
+                        &common_domain::timezone_history::TimezoneHistory::UTC,
+                        Timezone::UTC
+                            .start_of(today + chrono::Months::new(1))
+                            .naive_utc(),
                     ),
                 },
                 vec![],
@@ -1920,6 +1924,23 @@ fn context_name(context: &EmailContext) -> &'static str {
 }
 
 impl Services {
+    /// The customer's day now: a portal link's lifetime counts days on the customer's calendar.
+    pub(super) async fn customer_today(
+        &self,
+        tenant_id: TenantId,
+        customer_id: CustomerId,
+    ) -> StoreResult<NaiveDate> {
+        let mut conn = self.store.get_conn().await?;
+        let timezone_history = diesel_models::customers::CustomerRow::timezone_history_of(
+            &mut conn,
+            tenant_id,
+            customer_id,
+        )
+        .await
+        .map_err(Into::<Report<StoreError>>::into)?;
+        Ok(timezone_history.day_of(common_clock::now()))
+    }
+
     /// The portal's payment methods for `customer_id`, on a token that may only read the portal
     /// and update payment methods, for a week, or a week past `needed_until`.
     async fn card_update_link(
@@ -1934,7 +1955,10 @@ impl Services {
             .customer_portal_token(
                 tenant_id,
                 customer_id,
-                card_update_link_ttl(common_clock::now().date_naive(), needed_until),
+                card_update_link_ttl(
+                    self.customer_today(tenant_id, customer_id).await?,
+                    needed_until,
+                ),
                 Some(vec![common_domain::auth::PortalScope::PaymentMethods]),
                 false,
                 meteroid_domain::jwt_claims::ClientClaims::default(),
@@ -1983,12 +2007,14 @@ fn card_update_link_ttl(today: NaiveDate, needed_until: Option<NaiveDate>) -> ch
     })
 }
 
-/// An ending at midnight leaves the day before as the last one served; an instant, its own day.
-fn last_day_of_service(ends_at: NaiveDateTime) -> NaiveDate {
-    if ends_at.time() == chrono::NaiveTime::MIN {
-        ends_at.date().pred_opt().unwrap_or(ends_at.date())
+/// An ending at the start of a day leaves the day before as the last one served; an instant, its
+/// own day.
+fn last_day_of_service(timezone_history: &TimezoneHistory, ends_at: NaiveDateTime) -> NaiveDate {
+    let day = timezone_history.day_of(ends_at.and_utc());
+    if timezone_history.start_of(day).naive_utc() == ends_at {
+        day.pred_opt().unwrap_or(day)
     } else {
-        ends_at.date()
+        day
     }
 }
 
@@ -2286,6 +2312,7 @@ impl ServicesEdge {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use common_domain::timezone::UtcDay;
     use std::collections::BTreeMap;
 
     #[test]
@@ -2313,11 +2340,17 @@ mod tests {
     fn an_ending_at_midnight_was_served_the_day_before() {
         let day = NaiveDate::from_ymd_opt(2026, 2, 1).unwrap();
         assert_eq!(
-            last_day_of_service(day.and_time(chrono::NaiveTime::MIN)),
+            last_day_of_service(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
+                Timezone::UTC.start_of(day).naive_utc()
+            ),
             NaiveDate::from_ymd_opt(2026, 1, 31).unwrap()
         );
         assert_eq!(
-            last_day_of_service(day.and_hms_opt(14, 30, 0).unwrap()),
+            last_day_of_service(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
+                day.utc_and_hms_opt(14, 30, 0).unwrap()
+            ),
             day
         );
     }

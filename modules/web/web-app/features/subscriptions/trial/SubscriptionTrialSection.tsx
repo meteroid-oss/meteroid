@@ -117,6 +117,7 @@ export const SubscriptionTrialSection = ({
       {dialog === 'extend' && (
         <ExtendTrialDialog
           subscriptionId={subscription.id}
+          customerId={subscription.customerId}
           endsOn={trial.endsOn}
           onClose={() => setDialog(undefined)}
         />

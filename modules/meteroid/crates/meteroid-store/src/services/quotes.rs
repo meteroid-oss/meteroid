@@ -364,13 +364,14 @@ struct CarriedProperties {
 }
 
 impl ServicesEdge {
-    /// The volume agreement a copy of `source` in `currency` takes, left out and named when it no
-    /// longer takes a member in that currency. The payment schedule is never copied: it is not
-    /// authored until its redesign (R-197).
+    /// The volume agreement a copy of `source` for `customer_id` in `currency` takes, left out and
+    /// named when it no longer takes a member in that currency. The payment schedule is never
+    /// copied: it is not authored until its redesign (R-197).
     pub async fn copied_quote_contract(
         &self,
         tenant_id: TenantId,
         source: &DetailedQuote,
+        customer_id: common_domain::ids::CustomerId,
         currency: &str,
         start: Option<chrono::NaiveDate>,
     ) -> StoreResult<(meteroid_domain::quotes::QuoteContractParts, Vec<String>)> {
@@ -383,8 +384,18 @@ impl ServicesEdge {
                     &mut conn, tenant_id, named.id,
                 )
                 .await)?;
+                let timezone_history =
+                    db(diesel_models::customers::CustomerRow::timezone_history_of(
+                        &mut conn,
+                        tenant_id,
+                        customer_id,
+                    )
+                    .await)?;
                 let takes = crate::services::quote_volume_agreements::check_takes_quote(
-                    &agreement, currency, start,
+                    &agreement,
+                    currency,
+                    start,
+                    &timezone_history,
                 );
                 if takes.is_ok() {
                     Some(agreement.id)
@@ -412,12 +423,15 @@ pub(super) fn build_subscription_from_quote(
     detailed_quote: &DetailedQuote,
 ) -> StoreResult<CreateSubscriptionFromQuote> {
     let quote = &detailed_quote.quote;
-    let now = common_clock::now().naive_utc().date();
+    let timezone_history = &detailed_quote.customer.timezone_history;
+    let now = timezone_history.day_of(common_clock::now());
 
     // Without a start date it starts the day it was accepted, whenever it is converted.
     let start_date = quote
         .billing_start_date
-        .or(quote.accepted_at.map(|at| at.date()))
+        .or(quote
+            .accepted_at
+            .map(|at| timezone_history.day_of(at.and_utc())))
         .unwrap_or(now);
 
     let subscription_new = SubscriptionNew {

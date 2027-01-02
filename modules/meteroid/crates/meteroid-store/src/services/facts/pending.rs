@@ -1,9 +1,10 @@
 //! Scheduled changes as the facts they become: a plan change resolved against its target
 //! version, an amendment written as it is. A change is written when it is scheduled, recorded
 //! with the rows it wrote, and withdrawn by removing them before its date.
+use common_domain::timezone_history::TimezoneHistory;
 use std::collections::{HashMap, HashSet};
 
-use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
+use chrono::{NaiveDate, NaiveDateTime};
 use common_domain::ids::{
     AddOnId, BaseId, ManagedQuantityId, PlanVersionId, PriceComponentId, PriceId, ProductId,
     ScheduledEventId, SlotTransactionId, SubscriptionAddOnId, SubscriptionId,
@@ -152,6 +153,7 @@ struct Context<'a> {
     /// A timeline written again: an ending still to come cuts it only when it happens (R-162).
     through_ending: bool,
     sub: &'a SubscriptionRow,
+    timezone_history: TimezoneHistory,
     on: NaiveDate,
     open_components: HashSet<SubscriptionPriceComponentId>,
     open_add_ons: Vec<(SubscriptionAddOnId, AddOnId)>,
@@ -208,8 +210,9 @@ async fn resolve_change_with(
         db(
             SubscriptionRow::get_subscription_by_id(conn, &event.tenant_id, event.subscription_id)
                 .await,
-        )?
-        .subscription;
+        )?;
+    let timezone_history = sub.timezone_history()?;
+    let sub = sub.subscription;
     let component_rows: Vec<SubscriptionComponentRow> =
         db(SubscriptionComponentRow::list_fact_rows(conn, sub.id).await)?
             .into_iter()
@@ -220,8 +223,14 @@ async fn resolve_change_with(
             .into_iter()
             .filter(|row| row.effective_to.is_none())
             .collect();
-    let held_quantities =
-        held_seat_quantities(conn, event.tenant_id, &component_rows, &add_on_rows).await?;
+    let held_quantities = held_seat_quantities(
+        conn,
+        event.tenant_id,
+        &timezone_history,
+        &component_rows,
+        &add_on_rows,
+    )
+    .await?;
     let open_components = component_rows.iter().map(|row| row.id).collect();
     let open_add_ons = add_on_rows
         .iter()
@@ -232,7 +241,8 @@ async fn resolve_change_with(
         as_stored,
         through_ending,
         sub: &sub,
-        on: event.scheduled_time.date(),
+        timezone_history: timezone_history.clone(),
+        on: timezone_history.day_of(event.scheduled_time.and_utc()),
         open_components,
         open_add_ons,
         held_quantities,
@@ -350,7 +360,7 @@ async fn resolve_plan_change(
             found: sub.plan_version_id,
         }));
     }
-    if let Some(why) = not_live_on(conn, ctx.event, sub, on, ctx.through_ending).await? {
+    if let Some(why) = not_live_on(conn, ctx, on).await? {
         return Ok(Err(why));
     }
     let Some(target) =
@@ -472,7 +482,7 @@ async fn resolve_plan_change(
                 priced,
             } => {
                 facts.closes_components.push(*current_component_id);
-                lay_target_seats(&mut facts, &ctx.held_quantities, fee, *seats, true, on);
+                lay_target_seats(&mut facts, &ctx.held_quantities, fee, *seats, true);
                 SubscriptionComponentNewInternal {
                     price_component_id: Some(*target_component_id),
                     product_id: Some(*product_id),
@@ -493,7 +503,7 @@ async fn resolve_plan_change(
                 period,
                 seats,
             } => {
-                lay_target_seats(&mut facts, &ctx.held_quantities, fee, *seats, false, on);
+                lay_target_seats(&mut facts, &ctx.held_quantities, fee, *seats, false);
                 SubscriptionComponentNewInternal {
                     price_component_id: Some(*target_component_id),
                     product_id: *product_id,
@@ -662,7 +672,7 @@ async fn resolve_amendment(
     addon_insert: &[ResolvedAddOnInsert],
 ) -> StoreResult<Resolution> {
     let (sub, on) = (ctx.sub, ctx.on);
-    if let Some(why) = not_live_on(conn, ctx.event, sub, on, ctx.through_ending).await? {
+    if let Some(why) = not_live_on(conn, ctx, on).await? {
         return Ok(Err(why));
     }
     if let Some(row) = component_close
@@ -732,7 +742,7 @@ async fn resolve_amendment(
         facts.opens_components.push(row);
         // A seat fee of a quantity held binds to its count (R-137): no seed resets it.
         if !c.is_override && !holds(&ctx.held_quantities, &c.fee) {
-            facts.seat_seeds.extend(seat_seed(&c.fee, on));
+            facts.seat_seeds.extend(seat_seed(&c.fee));
         }
     }
     for a in addon_insert {
@@ -754,10 +764,10 @@ async fn resolve_amendment(
         row.added_by_amendment = true;
         facts.opens_add_ons.push(row);
         if a.lineage_id.is_none() && !holds(&ctx.held_quantities, &a.fee) {
-            facts.seat_seeds.extend(seat_seed(&a.fee, on));
+            facts.seat_seeds.extend(seat_seed(&a.fee));
         }
         // Seats an edit names hold from its day on, as a change setting them does (R-108).
-        if let (Some(slots), Some(mut seed)) = (a.sets_seats, seat_seed(&a.fee, on)) {
+        if let (Some(slots), Some(mut seed)) = (a.sets_seats, seat_seed(&a.fee)) {
             seed.slots = i32::try_from(slots).unwrap_or(i32::MAX);
             facts.set_seats.push(seed);
         }
@@ -799,11 +809,10 @@ fn floored_add_on_row(
 /// on its start date: its phases are dated from that start (R-193).
 async fn not_live_on(
     conn: &mut PgConn,
-    event: &ScheduledEvent,
-    sub: &SubscriptionRow,
+    ctx: &Context<'_>,
     on: NaiveDate,
-    through_ending: bool,
 ) -> StoreResult<Option<Unresolvable>> {
+    let (event, sub, through_ending) = (ctx.event, ctx.sub, ctx.through_ending);
     let now = common_clock::now().naive_utc();
     let status = SubscriptionStatusEnum::from(sub.status.clone());
     let starts_on_its_date = status == SubscriptionStatusEnum::PendingActivation
@@ -822,7 +831,9 @@ async fn not_live_on(
         db(SubscriptionEndingRow::list_of(conn, sub.tenant_id, sub.id).await)?
             .into_iter()
             .map(|ending| ending.at)
-            .filter(|at| at.date() <= on && (!through_ending || *at <= now))
+            .filter(|at| {
+                ctx.timezone_history.day_of(at.and_utc()) <= on && (!through_ending || *at <= now)
+            })
             .min()
             .map(Unresolvable::EndsBeforeTheChange),
     )
@@ -882,12 +893,20 @@ async fn catalog_gone(
     Ok(None)
 }
 
-fn seat_seed(fee: &SubscriptionFee, on: NaiveDate) -> Option<SeatSeed> {
-    SlotTransactionNewInternal::from_fee(fee, on).map(|seed| SeatSeed {
-        unit: seed.unit,
-        quantity_id: seed.quantity_id,
-        slots: seed.prev_active_slots,
-    })
+fn seat_seed(fee: &SubscriptionFee) -> Option<SeatSeed> {
+    match fee {
+        SubscriptionFee::Slot {
+            initial_slots,
+            unit,
+            quantity_id,
+            ..
+        } => Some(SeatSeed {
+            unit: unit.clone(),
+            quantity_id: *quantity_id,
+            slots: *initial_slots as i32,
+        }),
+        _ => None,
+    }
 }
 
 /// Whether `fee` counts seats of a quantity the subscription holds.
@@ -905,9 +924,8 @@ fn lay_target_seats(
     fee: &SubscriptionFee,
     sets: Option<u32>,
     matched: bool,
-    on: NaiveDate,
 ) {
-    let Some(mut seed) = seat_seed(fee, on) else {
+    let Some(mut seed) = seat_seed(fee) else {
         return;
     };
     let carried = match fee.seat_quantity() {
@@ -935,6 +953,7 @@ fn lay_target_seats(
 pub(crate) async fn held_seat_quantities(
     conn: &mut PgConn,
     tenant_id: TenantId,
+    timezone_history: &TimezoneHistory,
     components: &[SubscriptionComponentRow],
     add_ons: &[SubscriptionAddOnRow],
 ) -> StoreResult<HashSet<ManagedQuantityId>> {
@@ -943,7 +962,7 @@ pub(crate) async fn held_seat_quantities(
         tenant_id,
         components.to_vec(),
         add_ons.to_vec(),
-        common_clock::now().date_naive(),
+        timezone_history.day_of(common_clock::now()),
     )
     .await?;
     let mut fees: Vec<SubscriptionFee> = components
@@ -1200,6 +1219,7 @@ async fn write_dated_minimum_tx(
 
 async fn write_facts(
     conn: &mut PgConn,
+    timezone_history: &TimezoneHistory,
     facts: &PendingFacts,
     event: &ScheduledEvent,
 ) -> StoreResult<WrittenFacts> {
@@ -1239,7 +1259,7 @@ async fn write_facts(
         db(SubscriptionAddOnRow::insert_batch(conn, facts.opens_add_ons.iter().collect()).await)?;
     }
     for seed in &facts.seat_seeds {
-        let at = on.and_time(NaiveTime::MIN);
+        let at = timezone_history.start_of(on).naive_utc();
         let seed = SlotTransactionNewInternal {
             id: SlotTransactionId::new(),
             unit: seed.unit.clone(),
@@ -1267,7 +1287,7 @@ async fn write_facts(
             Some(diesel_models::enums::SlotTransactionStatusEnum::Active),
         )
         .await)?;
-        let at = on.and_time(NaiveTime::MIN);
+        let at = timezone_history.start_of(on).naive_utc();
         for set in &facts.set_seats {
             let seed = SlotTransactionNewInternal {
                 id: SlotTransactionId::new(),
@@ -1465,6 +1485,7 @@ pub(crate) async fn amendment_cadence_window_tx(
 /// it took effect or was withdrawn already.
 pub(crate) async fn withdraw_pending_tx(
     conn: &mut PgConn,
+    timezone_history: &TimezoneHistory,
     change: &SubscriptionChangeRow,
     reason: &str,
 ) -> StoreResult<bool> {
@@ -1474,7 +1495,7 @@ pub(crate) async fn withdraw_pending_tx(
     let written: WrittenFacts = serde_json::from_value(record)
         .map_err(|error| Report::new(StoreError::SerdeError("written facts".into(), error)))?;
     if change.kind == SubscriptionChangeKindEnum::PlanChange
-        && applied_by_the_period(conn, change).await?
+        && applied_by_the_period(conn, timezone_history, change).await?
     {
         return Ok(false);
     }
@@ -1485,7 +1506,7 @@ pub(crate) async fn withdraw_pending_tx(
         db(SubscriptionChangeRow::drop_phase_settlement_due(
             conn,
             change.subscription_id,
-            change.effective_at.date(),
+            timezone_history.day_of(change.effective_at.and_utc()),
         )
         .await)?;
     }
@@ -1493,6 +1514,7 @@ pub(crate) async fn withdraw_pending_tx(
         &written.rows(change.tenant_id, change.subscription_id),
         conn,
         change.subscription_id,
+        timezone_history,
         written.on,
     )
     .await)?;
@@ -1503,6 +1525,7 @@ pub(crate) async fn withdraw_pending_tx(
 /// before its switch is recorded (one of an earlier release, a step still to run, R-217).
 async fn applied_by_the_period(
     conn: &mut PgConn,
+    timezone_history: &TimezoneHistory,
     change: &SubscriptionChangeRow,
 ) -> StoreResult<bool> {
     let subscription = db(SubscriptionRow::get_subscription_by_id(
@@ -1513,7 +1536,7 @@ async fn applied_by_the_period(
     .await)?
     .subscription;
     Ok(
-        change.effective_at.date() <= subscription.current_period_start
+        timezone_history.day_of(change.effective_at.and_utc()) <= subscription.current_period_start
             && change.effective_at <= common_clock::now().naive_utc(),
     )
 }
@@ -1558,6 +1581,7 @@ pub(crate) async fn defer_to_renewal_tx(
                 &written.rows(change.tenant_id, change.subscription_id),
                 conn,
                 change.subscription_id,
+                &facts.timezone_history,
                 on,
                 renewal,
             )
@@ -1571,7 +1595,7 @@ pub(crate) async fn defer_to_renewal_tx(
             db(SubscriptionChangeRow::defer(
                 conn,
                 &change.id,
-                renewal.and_time(NaiveTime::MIN),
+                facts.timezone_history.start_of(renewal).naive_utc(),
                 record,
             )
             .await)?;
@@ -1582,9 +1606,14 @@ pub(crate) async fn defer_to_renewal_tx(
             )
             .await)
         }
-        None => withdraw_pending_tx(conn, change, "The subscription ends before its renewal")
-            .await
-            .map(|_| ()),
+        None => withdraw_pending_tx(
+            conn,
+            &facts.timezone_history,
+            change,
+            "The subscription ends before its renewal",
+        )
+        .await
+        .map(|_| ()),
     }
 }
 
@@ -1597,17 +1626,28 @@ pub(crate) const CHANGES: &[SubscriptionChangeKindEnum] = &[
 /// Withdraws the subscription's changes of `kinds` still to take effect; returns how many.
 pub(crate) async fn withdraw_pending_of_tx(
     conn: &mut PgConn,
+    timezone_history: &TimezoneHistory,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
     kinds: &[SubscriptionChangeKindEnum],
     reason: &str,
 ) -> StoreResult<usize> {
-    withdraw_pending_of_except_tx(conn, tenant_id, subscription_id, kinds, &[], reason).await
+    withdraw_pending_of_except_tx(
+        conn,
+        timezone_history,
+        tenant_id,
+        subscription_id,
+        kinds,
+        &[],
+        reason,
+    )
+    .await
 }
 
 /// [`withdraw_pending_of_tx`], `keep` aside.
 pub(crate) async fn withdraw_pending_of_except_tx(
     conn: &mut PgConn,
+    timezone_history: &TimezoneHistory,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
     kinds: &[SubscriptionChangeKindEnum],
@@ -1620,7 +1660,7 @@ pub(crate) async fn withdraw_pending_of_except_tx(
             .into_iter()
             .filter(|change| !keep.contains(&change.id))
     {
-        if withdraw_pending_tx(conn, &change, reason).await? {
+        if withdraw_pending_tx(conn, timezone_history, &change, reason).await? {
             withdrawn += 1;
         }
     }
@@ -1664,7 +1704,7 @@ async fn schedule_with(
             ))));
         }
     };
-    let written = write_facts(conn, &facts, &event).await?;
+    let written = write_facts(conn, lock.timezone_history(), &facts, &event).await?;
     let record = serde_json::to_value(&written)
         .map_err(|error| Report::new(StoreError::SerdeError("written facts".into(), error)))?;
     let row = db(event.to_row(record)?.insert(conn).await)?;
@@ -1688,7 +1728,14 @@ impl ServicesEdge {
                 async move {
                     let row =
                         db(SubscriptionChangeRow::get_by_id(conn, event_id, &tenant_id).await)?;
-                    withdraw_pending_tx(conn, &row, "resolved again").await?;
+                    let timezone_history =
+                        crate::services::subscriptions::utils::timezone_history_of_subscription(
+                            conn,
+                            tenant_id,
+                            row.subscription_id,
+                        )
+                        .await?;
+                    withdraw_pending_tx(conn, &timezone_history, &row, "resolved again").await?;
                     let event = ScheduledEvent::try_from(row)?;
                     *resolution = Some(resolve_change_tx(conn, &event).await?);
                     Err::<(), _>(Report::new(StoreError::FailedPrecondition(
@@ -1905,7 +1952,7 @@ async fn write_pending_event(conn: &mut PgConn, row: PendingEventRow) -> StoreRe
                 let facts = resolve_change_with(conn, event, due, false)
                     .await?
                     .map_err(|why| Report::new(StoreError::InvalidArgument(format!("{why:?}"))))?;
-                let written = write_facts(conn, &facts, event).await?;
+                let written = write_facts(conn, lock.timezone_history(), &facts, event).await?;
                 let record = serde_json::to_value(&written).map_err(|error| {
                     Report::new(StoreError::SerdeError("written facts".into(), error))
                 })?;
@@ -1937,7 +1984,7 @@ async fn write_pending_event(conn: &mut PgConn, row: PendingEventRow) -> StoreRe
                 db(SubscriptionChangeRow::mark_settlement_due_inside_period(
                     conn,
                     event.subscription_id,
-                    event.scheduled_time.date(),
+                    lock.timezone_history().day_of(event.scheduled_time.and_utc()),
                     kind,
                 )
                 .await)?;

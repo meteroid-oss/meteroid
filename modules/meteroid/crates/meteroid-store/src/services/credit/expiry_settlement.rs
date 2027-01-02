@@ -36,10 +36,12 @@ use common_domain::ids::{
     BaseId, BillableMetricId, CreditGrantId, CustomerId, SubscriptionId, TenantId,
     UsageSettlementId, WalletId,
 };
+use common_domain::timezone_history::TimezoneHistory;
 use diesel_models::customer_credit::{
     CreditUsageSettlementRow, CustomerCreditAccountRow, CustomerCreditGrantRow, DueExpiryCandidate,
     DueExpiryGroup, ScopedGrantRow,
 };
+use diesel_models::customers::CustomerRow;
 use diesel_models::query::credit_usage::{ConsolidatedDrafts, list_draft_recurring_periods};
 use diesel_models::subscriptions::SubscriptionRow;
 use error_stack::Report;
@@ -378,6 +380,7 @@ async fn open_periods_of(
         let invoice_type: meteroid_domain::enums::InvoiceType = draft.invoice_type.clone().into();
         let (anchor, span) = crate::services::invoice_lines::invoice_lines::billed_at(
             conn,
+            &subscription.subscription.timezone_history,
             tenant_id,
             draft.subscription_id,
             BilledSpan::of(&invoice_type),
@@ -1150,6 +1153,7 @@ pub(crate) async fn settle_due_expiries_tx(
 fn rollover_reaches(
     grant: &CustomerCreditGrantRow,
     windows: &[PlannedWindow],
+    timezone_history: &TimezoneHistory,
     at: DateTime<Utc>,
 ) -> StoreResult<bool> {
     let (Some(rollover), Some(expired_at)) = (grant.rollover.as_ref(), grant.expires_at) else {
@@ -1158,7 +1162,9 @@ fn rollover_reaches(
     if grant.remaining <= 0 || expired_at > at || grant.lapses_at != Some(expired_at) {
         return Ok(false);
     }
-    let Some(rolled_until) = GrantRollover::from_json(rollover)?.rolled_expiry(expired_at) else {
+    let Some(rolled_until) =
+        GrantRollover::from_json(rollover)?.rolled_expiry(timezone_history, expired_at)
+    else {
         return Ok(false);
     };
     let (from, until) = (expired_at.naive_utc(), rolled_until.naive_utc());
@@ -1189,10 +1195,11 @@ async fn roll_over_reaching_tx(
     currency: &str,
     time: MovementTime,
 ) -> StoreResult<()> {
+    let timezone_history = CustomerRow::timezone_history_of(conn, tenant_id, customer_id).await?;
     let mut last = None;
     let mut subscriptions = HashSet::new();
     for scoped in grants.iter() {
-        if rollover_reaches(&scoped.grant, windows, time.at)?
+        if rollover_reaches(&scoped.grant, windows, &timezone_history, time.at)?
             && awaits_rollover_tx(conn, &scoped.grant).await?
         {
             last = last.max(scoped.grant.lapses_at);

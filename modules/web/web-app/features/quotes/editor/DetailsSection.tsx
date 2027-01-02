@@ -8,7 +8,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@md/ui'
-import { addDays, format, isSameDay, startOfDay } from 'date-fns'
+import { addDays, format, isSameDay } from 'date-fns'
 import { useState } from 'react'
 import { useFormContext } from 'react-hook-form'
 
@@ -19,17 +19,17 @@ import { EditorSection } from '@/features/quotes/editor/EditorSection'
 import { optionLabel } from '@/features/quotes/editor/quoteLabels'
 import { OptionSelect } from '@/features/subscriptions/pricecomponents/OptionSelect'
 import { useBasePath } from '@/hooks/useBasePath'
+import { useCustomerOrDefaultCalendar } from '@/hooks/useCustomerCalendar'
+import { customerTodayDate } from '@/lib/utils/customerDay'
 
 import type { QuoteFormValues } from '@/features/quotes/editor/quoteFormSchema'
 import type { PlanOption } from '@/rpc/api/plans/v1/models_pb'
 
-/** The usual windows for a quote to stay open: from one to twelve weeks, from today. */
+/** The usual windows for a quote to stay open: one to twelve weeks from the customer's today. */
 const EXPIRY_DAYS = [7, 14, 30, 60, 90]
 
-const expiryPresets = () => {
-  const today = startOfDay(new Date())
-  return EXPIRY_DAYS.map(days => ({ label: `In ${days} days`, date: addDays(today, days) }))
-}
+const expiryPresets = (today: Date) =>
+  EXPIRY_DAYS.map(days => ({ label: `In ${days} days`, date: addDays(today, days) }))
 
 interface DetailsSectionProps {
   /** The plan's currency, which prices the quote: shown under the plan once chosen. */
@@ -120,15 +120,17 @@ export const DetailsSection = ({
  * picked (shown among the choices once set).
  */
 export const ExpiryField = () => {
-  const { control } = useFormContext<QuoteFormValues>()
+  const { control, watch } = useFormContext<QuoteFormValues>()
   const [picking, setPicking] = useState(false)
+  const { timeZone } = useCustomerOrDefaultCalendar(watch('customer_id') || undefined)
+  const presets = expiryPresets(customerTodayDate(timeZone))
   return (
     <GenericFormField
       control={control}
       name="expires_at"
       render={({ field }) => {
         const value: Date | undefined = field.value
-        const preset = value ? expiryPresets().find(p => isSameDay(p.date, value)) : undefined
+        const preset = value ? presets.find(p => isSameDay(p.date, value)) : undefined
         const current = !value ? 'none' : preset ? preset.label : 'date'
         return (
           <div className="flex flex-col gap-2">
@@ -137,8 +139,7 @@ export const ExpiryField = () => {
               onValueChange={next => {
                 if (next === 'none') field.onChange(undefined)
                 else if (next === 'pick') setPicking(true)
-                else if (next !== 'date')
-                  field.onChange(expiryPresets().find(p => p.label === next)?.date)
+                else if (next !== 'date') field.onChange(presets.find(p => p.label === next)?.date)
               }}
             >
               <SelectTrigger aria-label="Expires">
@@ -146,7 +147,7 @@ export const ExpiryField = () => {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="none">No expiry</SelectItem>
-                {expiryPresets().map(p => (
+                {presets.map(p => (
                   <SelectItem key={p.label} value={p.label}>
                     {p.label}
                   </SelectItem>

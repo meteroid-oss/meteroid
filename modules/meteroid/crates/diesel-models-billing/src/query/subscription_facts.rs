@@ -7,6 +7,7 @@ use crate::subscription_facts::{
 use crate::{DbResult, PgConn};
 use chrono::{NaiveDate, NaiveDateTime};
 use common_domain::ids::{BaseId, SubscriptionId, TenantId};
+use common_domain::timezone_history::TimezoneHistory;
 use diesel::sql_types::{Array, Date, Timestamp, Uuid as SqlUuid};
 use diesel::{ExpressionMethods, OptionalExtension, QueryDsl, SelectableHelper};
 use diesel_models_core::run::RunQueryDsl;
@@ -16,14 +17,17 @@ use uuid::Uuid;
 /// The statuses of a subscription still running, inlined as SQL.
 const LIVE_SQL: &str = "('PENDING_ACTIVATION', 'TRIAL_ACTIVE', 'ACTIVE', 'TRIAL_EXPIRED')";
 
-/// The day a subscription's dated rows are read on, as SQL over `subscription`: today, held
-/// inside its stored period until the renewal advances it (the rows a change wrote for the
-/// period's end are the next period's).
+/// The day a subscription's dated rows are read on, as SQL over `subscription`: its customer's
+/// today, held inside its stored period until the renewal advances it (the rows a change wrote
+/// for the period's end are the next period's).
 pub fn read_day_sql(subscription: &str) -> String {
-    let today = common_clock::now().date_naive();
-    format!(
-        "LEAST('{today}'::date, COALESCE({subscription}.current_period_end - 1, '{today}'::date))"
-    )
+    let now = common_clock::now().to_rfc3339();
+    let today = format!(
+        "billing_day((SELECT customer_zone_at(customer.timezone, customer.timezone_history, \
+         '{now}'::timestamptz) FROM customer WHERE customer.id = {subscription}.customer_id), \
+         '{now}'::timestamptz)"
+    );
+    format!("LEAST({today}, COALESCE({subscription}.current_period_end - 1, {today}))")
 }
 
 /// [`read_day_sql`] in Rust: `today`, held before a stored period's end not renewed past yet.
@@ -899,13 +903,16 @@ pub struct ScheduledRows {
 
 impl ScheduledRows {
     /// Withdraws the rows of a change still to take effect on `on` (a pending change cancelled or
-    /// replaced, or the rollback of the facts migration).
+    /// replaced, or the rollback of the facts migration). Fee rows are dated by the day, seat rows
+    /// by its start in the customer's zone.
     pub async fn withdraw(
         rows: &Self,
         conn: &mut PgConn,
         subscription_id: SubscriptionId,
+        timezone_history: &TimezoneHistory,
         on: NaiveDate,
     ) -> DbResult<()> {
+        let on_start = timezone_history.start_of(on).naive_utc();
         let run = |sql: &'static str| {
             diesel::sql_query(sql)
                 .bind::<SqlUuid, _>(subscription_id)
@@ -1007,8 +1014,12 @@ impl ScheduledRows {
         .attach("Error while reopening add-ons")
         .into_db_result()?;
         let seeds: Vec<Uuid> = rows.seat_seeds.iter().map(|id| id.as_uuid()).collect();
-        run("DELETE FROM slot_transaction \
-             WHERE subscription_id = $1 AND effective_at = $2::timestamp AND id = ANY($3)")
+        diesel::sql_query(
+            "DELETE FROM slot_transaction \
+             WHERE subscription_id = $1 AND effective_at = $2 AND id = ANY($3)",
+        )
+        .bind::<SqlUuid, _>(subscription_id)
+        .bind::<diesel::sql_types::Timestamp, _>(on_start)
         .bind::<Array<SqlUuid>, _>(seeds)
         .execute(conn)
         .await
@@ -1053,6 +1064,7 @@ impl ScheduledRows {
         rows: &Self,
         conn: &mut PgConn,
         subscription_id: SubscriptionId,
+        timezone_history: &TimezoneHistory,
         on: NaiveDate,
         to: NaiveDate,
     ) -> DbResult<()> {
@@ -1062,8 +1074,10 @@ impl ScheduledRows {
                 replaced_plan_window: rows.replaced_plan_window.clone(),
                 ..ScheduledRows::default()
             };
-            Self::withdraw(&window, conn, subscription_id, on).await?;
+            Self::withdraw(&window, conn, subscription_id, timezone_history, on).await?;
         }
+        let on_start = timezone_history.start_of(on).naive_utc();
+        let to_start = timezone_history.start_of(to).naive_utc();
         let run = |sql: &'static str, ids: Vec<Uuid>| {
             diesel::sql_query(sql)
                 .bind::<SqlUuid, _>(subscription_id)
@@ -1128,11 +1142,14 @@ impl ScheduledRows {
         .attach("Error while deferring the add-ons an amendment opens")
         .into_db_result()?;
         let seeds: Vec<Uuid> = rows.seat_seeds.iter().map(|id| id.as_uuid()).collect();
-        run(
-            "UPDATE slot_transaction SET effective_at = $3::timestamp, transaction_at = $3::timestamp \
-             WHERE subscription_id = $1 AND effective_at = $2::timestamp AND id = ANY($4)",
-            seeds,
+        diesel::sql_query(
+            "UPDATE slot_transaction SET effective_at = $3, transaction_at = $3 \
+             WHERE subscription_id = $1 AND effective_at = $2 AND id = ANY($4)",
         )
+        .bind::<SqlUuid, _>(subscription_id)
+        .bind::<diesel::sql_types::Timestamp, _>(on_start)
+        .bind::<diesel::sql_types::Timestamp, _>(to_start)
+        .bind::<Array<SqlUuid>, _>(seeds)
         .execute(conn)
         .await
         .attach("Error while deferring seat seeds")
@@ -1257,5 +1274,165 @@ mod tests {
         .filter(|name| !UNDATED.contains(&name.as_str()))
         .collect();
         assert!(found.is_empty(), "listings without `as_of`: {found:?}");
+    }
+}
+
+/// A customer's stored instants, read and moved when its zones change (ADR-0029).
+impl SubscriptionEndingRow {
+    /// The endings of the customer's subscriptions at or after `from`.
+    pub async fn of_customer_from(
+        conn: &mut PgConn,
+        customer_id: common_domain::ids::CustomerId,
+        from: NaiveDateTime,
+    ) -> DbResult<Vec<Self>> {
+        use crate::schema::subscription::dsl as s;
+        use crate::schema::subscription_ending::dsl as e;
+
+        e::subscription_ending
+            .filter(
+                e::subscription_id.eq_any(
+                    s::subscription
+                        .filter(s::customer_id.eq(customer_id))
+                        .select(s::id),
+                ),
+            )
+            .filter(e::at.ge(from))
+            .select(Self::as_select())
+            .load(conn)
+            .await
+            .attach("Error while reading a customer's subscription endings")
+            .into_db_result()
+    }
+
+    pub async fn move_to(
+        conn: &mut PgConn,
+        subscription_id: SubscriptionId,
+        kind: &str,
+        at: NaiveDateTime,
+    ) -> DbResult<()> {
+        use crate::schema::subscription_ending::dsl as e;
+
+        diesel::update(
+            e::subscription_ending
+                .filter(e::subscription_id.eq(subscription_id))
+                .filter(e::kind.eq(kind)),
+        )
+        .set(e::at.eq(at))
+        .execute(conn)
+        .await
+        .attach("Error while moving a subscription ending")
+        .into_db_result()
+        .map(drop)
+    }
+}
+
+impl SubscriptionStartSettledRow {
+    /// The settled starts of the customer's subscriptions at or after `from`.
+    pub async fn of_customer_from(
+        conn: &mut PgConn,
+        customer_id: common_domain::ids::CustomerId,
+        from: NaiveDateTime,
+    ) -> DbResult<Vec<Self>> {
+        use crate::schema::subscription::dsl as s;
+        use crate::schema::subscription_start_settled::dsl as t;
+
+        t::subscription_start_settled
+            .filter(
+                t::subscription_id.eq_any(
+                    s::subscription
+                        .filter(s::customer_id.eq(customer_id))
+                        .select(s::id),
+                ),
+            )
+            .filter(t::at.ge(from))
+            .select(Self::as_select())
+            .load(conn)
+            .await
+            .attach("Error while reading a customer's settled starts")
+            .into_db_result()
+    }
+
+    pub async fn move_to(
+        conn: &mut PgConn,
+        subscription_id: SubscriptionId,
+        at: NaiveDateTime,
+    ) -> DbResult<()> {
+        use crate::schema::subscription_start_settled::dsl as t;
+
+        diesel::update(t::subscription_start_settled.filter(t::subscription_id.eq(subscription_id)))
+            .set(t::at.eq(at))
+            .execute(conn)
+            .await
+            .attach("Error while moving a settled start")
+            .into_db_result()
+            .map(drop)
+    }
+}
+
+/// A subscription's activation instant.
+#[derive(Debug, Clone, diesel::Queryable)]
+pub struct SubscriptionActivation {
+    pub subscription_id: SubscriptionId,
+    pub activated_at: NaiveDateTime,
+}
+
+impl SubscriptionActivation {
+    /// The customer's subscriptions activated at or after `from`.
+    pub async fn of_customer_from(
+        conn: &mut PgConn,
+        customer_id: common_domain::ids::CustomerId,
+        from: NaiveDateTime,
+    ) -> DbResult<Vec<Self>> {
+        use crate::schema::subscription::dsl as s;
+        use diesel::NullableExpressionMethods;
+
+        s::subscription
+            .filter(s::customer_id.eq(customer_id))
+            .filter(s::activated_at.ge(from))
+            .select((s::id, s::activated_at.assume_not_null()))
+            .load(conn)
+            .await
+            .attach("Error while reading a customer's activations")
+            .into_db_result()
+    }
+
+    pub async fn move_to(
+        conn: &mut PgConn,
+        subscription_id: SubscriptionId,
+        at: NaiveDateTime,
+    ) -> DbResult<()> {
+        use crate::schema::subscription::dsl as s;
+
+        diesel::update(s::subscription.filter(s::id.eq(subscription_id)))
+            .set(s::activated_at.eq(at))
+            .execute(conn)
+            .await
+            .attach("Error while moving an activation")
+            .into_db_result()
+            .map(drop)
+    }
+}
+
+impl crate::subscriptions::SubscriptionRow {
+    /// The customer's subscriptions waking later step now instead, as a fact edit hands them to
+    /// the worker: their next wake is computed again from the facts as they stand.
+    pub async fn wake_customer_now(
+        conn: &mut PgConn,
+        customer_id: common_domain::ids::CustomerId,
+        now: chrono::DateTime<chrono::Utc>,
+    ) -> DbResult<()> {
+        use crate::schema::subscription::dsl as s;
+
+        diesel::update(
+            s::subscription
+                .filter(s::customer_id.eq(customer_id))
+                .filter(s::next_wake_at.gt(now)),
+        )
+        .set(s::next_wake_at.eq(now))
+        .execute(conn)
+        .await
+        .attach("Error while waking a customer's subscriptions")
+        .into_db_result()
+        .map(drop)
     }
 }

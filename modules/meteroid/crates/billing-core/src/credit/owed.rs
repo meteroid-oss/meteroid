@@ -1,8 +1,9 @@
 //! Usage paid ahead of its invoice: what a settlement pays tax included, where the settlements an
 //! invoice keeps land (R10), and what promotional credit may still take once they are placed.
 
-use chrono::{NaiveDate, NaiveTime};
+use chrono::NaiveDate;
 use common_domain::ids::{ProductId, SubscriptionId};
+use common_domain::timezone_history::TimezoneHistory;
 
 use crate::credit::SettleError;
 use crate::credit::allocation::{Allocation, Demand, Grant, Overflow, Request, assign};
@@ -139,8 +140,13 @@ pub struct Settled {
 }
 
 /// Places settled credit on `request`, each settlement's on the usage of the window it paid only,
-/// never on an earlier window another grant could not pay (R10). Merged per grant.
-pub fn assign_settled(held: &[Settled], request: &Request) -> Result<Allocation, Overflow> {
+/// never on an earlier window another grant could not pay (R10). Merged per grant. A window
+/// starts at its first day's start in the customer's `calendar`.
+pub fn assign_settled(
+    timezone_history: &TimezoneHistory,
+    held: &[Settled],
+    request: &Request,
+) -> Result<Allocation, Overflow> {
     let mut kept = Allocation {
         draws: Vec::new(),
         covered: vec![0; request.demands.len()],
@@ -160,7 +166,7 @@ pub fn assign_settled(held: &[Settled], request: &Request) -> Result<Allocation,
             .map(|settled| (settled.grant.clone(), settled.amount))
             .collect::<Vec<_>>();
         let left = request.remainder(&kept)?;
-        let placed = assign(&round, &within_window(left, window)?)?;
+        let placed = assign(&round, &within_window(timezone_history, left, window)?)?;
         kept = kept.then(placed)?;
     }
     Ok(kept)
@@ -168,11 +174,15 @@ pub fn assign_settled(held: &[Settled], request: &Request) -> Result<Allocation,
 
 /// What a settlement of `window` may cover of `request`: its subscription's usage not dated before
 /// the window, nothing else. Unchanged when the request names no usage of that subscription.
-fn within_window(request: Request, window: Option<Window>) -> Result<Request, Overflow> {
+fn within_window(
+    timezone_history: &TimezoneHistory,
+    request: Request,
+    window: Option<Window>,
+) -> Result<Request, Overflow> {
     let Some((subscription, period_start)) = window else {
         return Ok(request);
     };
-    let start = period_start.and_time(NaiveTime::MIN).and_utc();
+    let start = timezone_history.start_of(period_start);
     let of_subscription =
         |demand: &Demand| demand.usage && demand.subscription == Some(subscription);
     if !request.demands.iter().any(of_subscription) {
@@ -208,6 +218,7 @@ fn within_window(request: Request, window: Option<Window>) -> Result<Request, Ov
 /// placed: each pays its charges tax included, and the usage that pays is never paid again
 /// before tax.
 pub fn after_settlements(
+    timezone_history: &TimezoneHistory,
     request: &Request,
     charges: &[UsageCharge],
     paid_settled: &[Settled],
@@ -227,6 +238,7 @@ pub fn after_settlements(
             .collect::<Vec<_>>(),
     );
     let placed = assign_settled(
+        timezone_history,
         paid_settled,
         &Request {
             requested_minor: invoiced
@@ -372,9 +384,19 @@ mod tests {
             amount: 11_629,
         };
         let window = Some((subscription, NaiveDate::from_ymd_opt(2026, 2, 17).unwrap()));
-        let kept = assign_settled(&[settled(window)], &request).unwrap();
+        let kept = assign_settled(
+            &common_domain::timezone_history::TimezoneHistory::UTC,
+            &[settled(window)],
+            &request,
+        )
+        .unwrap();
         assert_eq!(kept.covered, vec![0, 11_629]);
-        let unplaced = assign_settled(&[settled(None)], &request).unwrap();
+        let unplaced = assign_settled(
+            &common_domain::timezone_history::TimezoneHistory::UTC,
+            &[settled(None)],
+            &request,
+        )
+        .unwrap();
         assert_eq!(unplaced.covered, vec![11_629, 0]);
     }
 
@@ -411,11 +433,23 @@ mod tests {
             grant: customer_wide(at, Classification::Paid),
             amount: 3_003,
         }];
-        let left = after_settlements(&request(5_000), &charges, &paid).unwrap();
+        let left = after_settlements(
+            &common_domain::timezone_history::TimezoneHistory::UTC,
+            &request(5_000),
+            &charges,
+            &paid,
+        )
+        .unwrap();
         assert_eq!(left.requested_minor, 3_498);
         assert_eq!(left.demands[0].amount_minor, 1_000);
         assert_eq!(left.demands[1].amount_minor, 2_498);
-        let capped = after_settlements(&request(2_000), &charges, &paid).unwrap();
+        let capped = after_settlements(
+            &common_domain::timezone_history::TimezoneHistory::UTC,
+            &request(2_000),
+            &charges,
+            &paid,
+        )
+        .unwrap();
         assert_eq!(capped.demands[1].amount_minor, 2_000);
         assert_eq!(capped.requested_minor, 3_000);
     }

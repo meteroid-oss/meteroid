@@ -41,6 +41,7 @@ use crate::data::ids::*;
 use crate::data::plans::{PlanSeed, SeedComp};
 use crate::harness::{TestEnv, subscription, test_env_with_seed_and_usage};
 use crate::meteroid_it::container::SeedLevel;
+use common_domain::timezone::{UtcDay, UtcDayOf};
 
 fn day(y: i32, m: u32, d: u32) -> NaiveDate {
     NaiveDate::from_ymd_opt(y, m, d).unwrap()
@@ -55,8 +56,8 @@ async fn usage_env() -> (TestEnv, MutableMockUsageClient) {
 /// Bandwidth units used over `[from, to)`, read at midnight as the billing windows are.
 fn set_usage(usage: &MutableMockUsageClient, from: NaiveDate, to: NaiveDate, units: i64) {
     let (start, end) = (
-        from.and_time(chrono::NaiveTime::MIN),
-        to.and_time(chrono::NaiveTime::MIN),
+        from.utc_and_time(chrono::NaiveTime::MIN),
+        to.utc_and_time(chrono::NaiveTime::MIN),
     );
     usage.set_usage(
         MockUsageDataParams {
@@ -130,7 +131,7 @@ async fn start(env: &TestEnv, plan_version_id: PlanVersionId, on: NaiveDate) -> 
 
 /// Cancelled from `on`, requested that day.
 async fn cancel_on(env: &TestEnv, sub_id: SubscriptionId, on: NaiveDate) {
-    env.set_now(on.and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(on.utc_and_hms_opt(9, 0, 0).unwrap().and_utc());
     env.services()
         .cancel_subscription(
             Actor::System,
@@ -241,7 +242,7 @@ async fn an_immediate_cancellation_credits_the_fee_only_and_trues_up_the_days_se
 #[tokio::test]
 async fn a_backdated_cancellation_trues_up_the_days_served_on_the_final_invoice_issued_now() {
     let (env, usage) = usage_env().await;
-    let at = |m: u32, d: u32| day(2024, m, d).and_hms_opt(9, 0, 0).unwrap().and_utc();
+    let at = |m: u32, d: u32| day(2024, m, d).utc_and_hms_opt(9, 0, 0).unwrap().and_utc();
     env.set_now(at(9, 1));
     let plan = fee_and_usage_plan(&env).await;
     let sub_id = start(&env, plan, day(2024, 9, 1)).await;
@@ -467,6 +468,7 @@ async fn an_advance_only_plan_is_trued_up_on_the_next_renewal() {
 async fn french_customer(env: &TestEnv) -> CustomerId {
     let customer_id = CustomerId::new();
     diesel_models::customers::CustomerRowNew {
+        timezone: common_domain::timezone::Timezone::UTC,
         id: customer_id,
         name: "Customer FR".to_string(),
         created_at: Some(chrono::Utc::now().naive_utc()),
@@ -865,7 +867,7 @@ async fn a_cancellation_at_the_period_end_counts_a_longer_fee_by_what_its_note_l
         }),
         fee_structure: None,
     };
-    env.set_now(day(2024, 1, 16).and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(day(2024, 1, 16).utc_and_hms_opt(9, 0, 0).unwrap().and_utc());
     env.services()
         .apply_amendment_immediate_at(
             Actor::System,
@@ -894,7 +896,7 @@ async fn a_cancellation_at_the_period_end_counts_a_longer_fee_by_what_its_note_l
         )
         .await
         .expect("cancellation scheduled");
-    env.set_now(day(2024, 2, 1).and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(day(2024, 2, 1).utc_and_hms_opt(9, 0, 0).unwrap().and_utc());
     env.process_cycles().await;
 
     let notes: Vec<(String, i64)> = {
@@ -939,7 +941,7 @@ async fn a_cancellation_at_the_period_end_counts_a_stub_as_its_note_prorates_it(
         }),
         fee_structure: None,
     };
-    env.set_now(day(2024, 1, 16).and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(day(2024, 1, 16).utc_and_hms_opt(9, 0, 0).unwrap().and_utc());
     env.services()
         .apply_amendment_immediate_at(
             Actor::System,
@@ -968,7 +970,7 @@ async fn a_cancellation_at_the_period_end_counts_a_stub_as_its_note_prorates_it(
         )
         .await
         .expect("cancellation scheduled");
-    env.set_now(day(2024, 2, 1).and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(day(2024, 2, 1).utc_and_hms_opt(9, 0, 0).unwrap().and_utc());
     env.process_cycles().await;
 
     let notes: Vec<(String, i64)> = {
@@ -1068,7 +1070,7 @@ async fn a_cancellation_preview_credits_the_shortfall_charged_up_front_as_issued
 
     let on = day(2024, 10, 11);
     // Previewed when the cancellation is requested, as `cancel_on` requests it.
-    env.set_now(on.and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(on.utc_and_hms_opt(9, 0, 0).unwrap().and_utc());
     let preview = env
         .services()
         .preview_cancellation(sub_id, TENANT_ID, CancellationEffectiveAt::Date(on), None)
@@ -1312,7 +1314,7 @@ async fn a_minimum_set_before_the_start_is_booked_by_the_creation() {
 
     let (env, _usage) = usage_env().await;
     let plan = usage_only_plan(&env).await;
-    let start_date = chrono::Utc::now().date_naive() + chrono::Duration::days(10);
+    let start_date = chrono::Utc::now().utc_day() + chrono::Duration::days(10);
     let sub_id = start(&env, plan, start_date).await;
     env.services()
         .set_subscription_minimum(TENANT_ID, sub_id, 10_000, MinimumScope::AllComponents)
@@ -1459,7 +1461,7 @@ async fn a_draft_beside_usage_alone_replaces_its_old_shortfall_by_the_true_up() 
 async fn a_draft_whose_minimum_was_removed_keeps_its_old_shortfall_uncredited() {
     let (env, usage) = usage_env().await;
     // October renewed, its minimum removed that day.
-    env.set_now(day(2024, 10, 1).and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(day(2024, 10, 1).utc_and_hms_opt(9, 0, 0).unwrap().and_utc());
     let plan = usage_only_plan(&env).await;
     let sub_id = subscription()
         .plan_version(plan)
@@ -2164,7 +2166,7 @@ async fn a_cadence_change_trues_up_each_period_once_under_its_own_terms() {
 async fn a_fixed_term_ending_mid_period_bills_its_days() {
     use meteroid_domain::BillingType;
     let (env, usage) = usage_env().await;
-    env.set_now(day(2024, 1, 1).and_hms_opt(1, 0, 0).unwrap().and_utc());
+    env.set_now(day(2024, 1, 1).utc_and_hms_opt(1, 0, 0).unwrap().and_utc());
     let plan = PlanVersionId::new();
     PlanSeed::new(PlanId::new(), "Fixed term", plan)
         .components(vec![
@@ -2227,7 +2229,7 @@ async fn a_fixed_term_ending_mid_period_bills_its_days() {
 #[tokio::test]
 async fn a_first_partial_period_prorates_a_capacitys_fee_and_allowance() {
     let (env, usage) = usage_env().await;
-    env.set_now(day(2024, 1, 10).and_hms_opt(1, 0, 0).unwrap().and_utc());
+    env.set_now(day(2024, 1, 10).utc_and_hms_opt(1, 0, 0).unwrap().and_utc());
     let plan = PlanVersionId::new();
     PlanSeed::new(PlanId::new(), "Capacity", plan)
         .components(vec![SeedComp::capacity(
@@ -2290,7 +2292,7 @@ async fn a_first_partial_period_prorates_a_capacitys_fee_and_allowance() {
 #[tokio::test]
 async fn a_coupon_never_lowers_what_a_minimum_collects() {
     let (env, usage) = usage_env().await;
-    env.set_now(day(2024, 1, 1).and_hms_opt(1, 0, 0).unwrap().and_utc());
+    env.set_now(day(2024, 1, 1).utc_and_hms_opt(1, 0, 0).unwrap().and_utc());
     let plan = PlanVersionId::new();
     PlanSeed::new(PlanId::new(), "Fee and usage, 100.00 minimum", plan)
         .components(vec![
@@ -2565,7 +2567,7 @@ async fn raising_an_arrears_fee_under_a_minimum_applies_at_once() {
 #[tokio::test]
 async fn an_immediate_cancellation_prorates_a_capacitys_allowance() {
     let (env, usage) = usage_env().await;
-    env.set_now(day(2024, 1, 1).and_hms_opt(1, 0, 0).unwrap().and_utc());
+    env.set_now(day(2024, 1, 1).utc_and_hms_opt(1, 0, 0).unwrap().and_utc());
     env.set_consolidate_and_grace(false, -1).await;
     let plan = PlanVersionId::new();
     PlanSeed::new(PlanId::new(), "Capacity", plan)
@@ -2592,12 +2594,17 @@ async fn an_immediate_cancellation_prorates_a_capacitys_allowance() {
                 dimensions: std::collections::HashMap::new(),
             }],
             period: UsagePeriod {
-                start: day(2024, 1, 1).and_time(chrono::NaiveTime::MIN),
-                end: day(2024, 1, 17).and_hms_opt(10, 0, 0).unwrap(),
+                start: day(2024, 1, 1).utc_and_time(chrono::NaiveTime::MIN),
+                end: day(2024, 1, 17).utc_and_hms_opt(10, 0, 0).unwrap(),
             },
         },
     );
-    env.set_now(day(2024, 1, 17).and_hms_opt(10, 0, 0).unwrap().and_utc());
+    env.set_now(
+        day(2024, 1, 17)
+            .utc_and_hms_opt(10, 0, 0)
+            .unwrap()
+            .and_utc(),
+    );
     env.services()
         .cancel_subscription(
             Actor::System,
@@ -2696,7 +2703,7 @@ async fn ten_and_usage_plan(env: &TestEnv) -> PlanVersionId {
 #[tokio::test]
 async fn a_draft_counts_the_coupon_it_keeps_once_issued_after_the_true_up() {
     let (env, usage) = usage_env().await;
-    env.set_now(day(2024, 1, 1).and_hms_opt(1, 0, 0).unwrap().and_utc());
+    env.set_now(day(2024, 1, 1).utc_and_hms_opt(1, 0, 0).unwrap().and_utc());
     let plan = ten_and_usage_plan(&env).await;
     let coupon = env
         .create_limited_percentage_coupon("HALF", 50, Some(1))
@@ -2752,7 +2759,7 @@ async fn a_draft_counts_the_coupon_it_keeps_once_issued_after_the_true_up() {
 #[tokio::test]
 async fn the_last_coupon_use_is_counted_for_the_oldest_draft() {
     let (env, usage) = usage_env().await;
-    env.set_now(day(2024, 1, 1).and_hms_opt(1, 0, 0).unwrap().and_utc());
+    env.set_now(day(2024, 1, 1).utc_and_hms_opt(1, 0, 0).unwrap().and_utc());
     let plan = ten_and_usage_plan(&env).await;
     let coupon = env
         .create_limited_percentage_coupon("HALF2", 50, Some(2))
@@ -2814,7 +2821,7 @@ async fn the_last_coupon_use_is_counted_for_the_oldest_draft() {
 #[tokio::test]
 async fn a_use_a_void_frees_goes_to_the_oldest_open_draft() {
     let (env, usage) = usage_env().await;
-    env.set_now(day(2024, 1, 1).and_hms_opt(1, 0, 0).unwrap().and_utc());
+    env.set_now(day(2024, 1, 1).utc_and_hms_opt(1, 0, 0).unwrap().and_utc());
     let plan = ten_and_usage_plan(&env).await;
     let coupon = env
         .create_limited_percentage_coupon("HALF3", 50, Some(1))

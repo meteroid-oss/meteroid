@@ -27,6 +27,7 @@ use crate::harness::{
     test_env_with_seed_and_usage,
 };
 use crate::meteroid_it::container::SeedLevel;
+use common_domain::timezone::UtcDay;
 use diesel_models::enums::BillingPeriodEnum as DieselBillingPeriodEnum;
 use diesel_models::enums::SubscriptionStatusEnum;
 
@@ -1041,7 +1042,10 @@ fn lines_of(invoice: &Invoice) -> Vec<Line> {
 }
 
 fn bandwidth(usage: &MutableMockUsageClient, from: NaiveDate, to: NaiveDate, units: i64) {
-    let (start, end) = (from.and_time(NaiveTime::MIN), to.and_time(NaiveTime::MIN));
+    let (start, end) = (
+        from.utc_and_time(NaiveTime::MIN),
+        to.utc_and_time(NaiveTime::MIN),
+    );
     usage.set_usage(
         MockUsageDataParams {
             metric_id: METRIC_BANDWIDTH,

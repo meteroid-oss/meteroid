@@ -180,19 +180,35 @@ impl SubscriptionRow {
         .into_db_result()
     }
 
-    /// Non-terminal subscriptions whose billing cursor has not yet reached today,
-    /// i.e. the billing worker is still generating their historical invoices.
+    /// Non-terminal subscriptions whose billing cursor has not yet reached their customer's day
+    /// holding `now`, i.e. the billing worker is still generating their historical invoices.
     pub async fn count_pending_billing_catchup(
         conn: &mut PgConn,
         tenant_id: TenantId,
-        today: NaiveDate,
+        now: chrono::DateTime<chrono::Utc>,
     ) -> DbResult<i64> {
+        use crate::schema::customer::dsl as c_dsl;
         use crate::schema::subscription::dsl as s_dsl;
 
         let query = s_dsl::subscription
+            .inner_join(c_dsl::customer.on(c_dsl::id.eq(s_dsl::customer_id)))
             .filter(s_dsl::tenant_id.eq(tenant_id))
             .filter(s_dsl::status.eq_any(crate::enums::SubscriptionStatusEnum::not_terminal()))
-            .filter(s_dsl::current_period_end.le(today))
+            // No customer's day is more than a day from the UTC one: the bound on the UTC day
+            // lets the index narrow the rows before each customer's day is read.
+            .filter(
+                diesel::dsl::sql::<diesel::sql_types::Bool>(
+                    "\"subscription\".\"current_period_end\" <= billing_day('UTC', ",
+                )
+                .bind::<diesel::sql_types::Timestamptz, _>(now)
+                .sql(
+                    ") + 1 AND \"subscription\".\"current_period_end\" \
+                     <= (SELECT billing_day(customer_zone_at(\"customer\".\"timezone\", \
+                     \"customer\".\"timezone_history\", a.at), a.at) FROM (SELECT ",
+                )
+                .bind::<diesel::sql_types::Timestamptz, _>(now)
+                .sql("::timestamptz AS at) a)"),
+            )
             .count();
 
         query
@@ -881,10 +897,10 @@ impl ScheduledListFilter {
 /// `subscription_trial` (a semi-join, never a per-row lookup).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrialListFilter {
-    /// Running, ending after `after` and on or before `until`.
-    EndingBetween {
-        after: chrono::NaiveDate,
-        until: chrono::NaiveDate,
+    /// Running, ending within `days` after its customer's day holding `now`.
+    EndingWithin {
+        now: chrono::DateTime<chrono::Utc>,
+        days: u32,
     },
     /// Ended with this outcome (AWAITING_DECISION, AWAITING_PAYMENT).
     Outcome(&'static str),
@@ -905,10 +921,22 @@ impl TrialListFilter {
             .select(t::subscription_id)
             .into_boxed();
         match self {
-            TrialListFilter::EndingBetween { after, until } => query
-                .filter(t::outcome.is_null())
-                .filter(t::until_date.gt(after))
-                .filter(t::until_date.le(until)),
+            TrialListFilter::EndingWithin { now, days } => {
+                query.filter(t::outcome.is_null()).filter(
+                    diesel::dsl::sql::<diesel::sql_types::Bool>(
+                        "(\"subscription_trial\".\"until_date\" - (SELECT billing_day(\
+                         customer_zone_at(c.timezone, c.timezone_history, a.at), a.at) \
+                         FROM (SELECT ",
+                    )
+                    .bind::<diesel::sql_types::Timestamptz, _>(now)
+                    .sql(
+                        "::timestamptz AS at) a, subscription s \
+                         JOIN customer c ON c.id = s.customer_id \
+                         WHERE s.id = \"subscription_trial\".\"subscription_id\")) BETWEEN 1 AND ",
+                    )
+                    .bind::<diesel::sql_types::BigInt, _>(i64::from(days)),
+                )
+            }
             TrialListFilter::Outcome(outcome) => query.filter(t::outcome.eq(outcome)),
         }
     }

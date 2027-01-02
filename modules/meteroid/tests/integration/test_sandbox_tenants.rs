@@ -20,6 +20,7 @@ use crate::data::ids::ORGANIZATION_ID;
 use crate::helpers;
 use crate::meteroid_it;
 use crate::meteroid_it::container::{MeteroidSetup, SeedLevel};
+use common_domain::timezone::UtcDayOf;
 
 /// Seeding runs in the background.
 async fn await_seeded(setup: &MeteroidSetup, tenant_id: TenantId) {
@@ -404,7 +405,7 @@ async fn the_currencies_and_coupons_preset_prices_three_currencies_and_applies_c
     assert_eq!(card.dimensions, vec!["model", "token_class"]);
     assert_eq!(card.unit_size, dec!(1000000), "per 1M tokens");
     let (_, entries) = setup.store.get_rate_card(tenant_id, card.id).await.unwrap();
-    let in_force = rates_at(&entries, chrono::Utc::now().date_naive());
+    let in_force = rates_at(&entries, chrono::Utc::now().utc_day());
     for currency in ["USD", "EUR", "BRL"] {
         let keys = in_force
             .iter()

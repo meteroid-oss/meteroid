@@ -160,6 +160,8 @@ pub struct InvoicingEntity {
     /// minor units of the entity currency, converted for invoices in other currencies. Raises the
     /// payment providers' minimum, never lowers it.
     pub min_charge_amount: Option<i64>,
+    /// The timezone its new customers get (ADR-0029).
+    pub timezone: common_domain::timezone::Timezone,
 }
 
 #[cfg(test)]
@@ -237,6 +239,8 @@ pub struct InvoicingEntityNew {
     pub customer_extra_locales: Option<Vec<String>>,
     pub brand_color_light: Option<String>,
     pub require_billing_information: Option<bool>,
+    /// The timezone its new customers get; UTC when unset.
+    pub timezone: Option<common_domain::timezone::Timezone>,
 }
 
 #[derive(Clone, Debug, o2o, Default)]
@@ -306,6 +310,8 @@ pub struct InvoicingEntityPatch {
     pub require_billing_information: Option<bool>,
     /// Outer `None` leaves it untouched; `Some(None)` clears it.
     pub min_charge_amount: Option<Option<i64>>,
+    /// Reaches customers created afterwards only.
+    pub timezone: Option<common_domain::timezone::Timezone>,
 }
 
 #[derive(Clone, Debug, o2o, Default)]

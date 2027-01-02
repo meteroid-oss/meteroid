@@ -4,13 +4,15 @@ use crate::errors::StoreError;
 use crate::errors::StoreErrorReport;
 use crate::json_value_serde;
 use crate::utils::text::blank_to_none;
-use chrono::NaiveDateTime;
+use chrono::{NaiveDate, NaiveDateTime};
 use common_domain::country::CountryCode;
 use common_domain::einvoicing::ElectronicAddress;
 use common_domain::ids::{
     AliasOr, BaseId, ConnectedAccountId, ConnectorId, CustomerConnectionId, CustomerId,
     CustomerPaymentMethodId, InvoicingEntityId, PaymentReminderSequenceId, TenantId, UserId,
 };
+use common_domain::timezone::Timezone;
+use common_domain::timezone_history::{TimezoneHistory, TimezoneSwitch};
 use diesel_models::customer_connection::CustomerConnectionRow;
 use diesel_models::customers::CustomerRow;
 use diesel_models::customers::{CustomerBriefRow, CustomerRowNew, CustomerRowPatch};
@@ -83,6 +85,10 @@ pub fn billed_currency(currency: Option<&str>) -> Result<&str, StoreError> {
 #[derive(Clone, Debug, PartialEq, Eq, o2o)]
 #[try_from_owned(CustomerRow, StoreErrorReport)]
 pub struct Customer {
+    /// The zones its billing days are counted in (ADR-0029). First, so it is read before the
+    /// row's other fields move.
+    #[from(@.timezone_history()?)]
+    pub timezone_history: TimezoneHistory,
     pub id: CustomerId,
     pub name: String,
     pub created_at: NaiveDateTime,
@@ -144,7 +150,28 @@ pub struct Customer {
     pub payment_reminder_sequence_id: Option<PaymentReminderSequenceId>,
 }
 
+/// A timezone change asked for. `effective_on`, the first day in the new zone, left out is the
+/// earliest day allowed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TimezoneChangeRequest {
+    pub timezone: Timezone,
+    pub effective_on: Option<NaiveDate>,
+}
+
 impl Customer {
+    /// The zone in effect at `now`.
+    pub fn timezone_at(&self, now: chrono::DateTime<chrono::Utc>) -> Timezone {
+        self.timezone_history.zone_at(now)
+    }
+
+    /// The switch scheduled after `now`, if any.
+    pub fn scheduled_timezone_change(
+        &self,
+        now: chrono::DateTime<chrono::Utc>,
+    ) -> Option<TimezoneSwitch> {
+        self.timezone_history.scheduled_switch(now)
+    }
+
     /// `(first_name, last_name)` for an `Individual`; `None` for a company, which is
     /// identified by `name` alone.
     pub fn person_name(&self) -> Option<(&str, &str)> {
@@ -246,6 +273,8 @@ pub struct CustomerNew {
     pub customer_type: CustomerType,
     pub first_name: Option<String>,
     pub last_name: Option<String>,
+    /// `None` takes its invoicing entity's.
+    pub timezone: Option<common_domain::timezone::Timezone>,
 }
 
 impl CustomerNew {
@@ -396,6 +425,25 @@ pub struct CustomerNewWrapper {
     pub tenant_id: TenantId,
     pub invoicing_entity_id: InvoicingEntityId,
     pub vat_number_format_valid: bool,
+    /// Resolved: its own, else its invoicing entity's.
+    pub timezone: common_domain::timezone::Timezone,
+}
+
+impl CustomerNewWrapper {
+    /// A new customer of `entity`: its timezone, unless given, is the entity's.
+    pub fn of_entity(
+        inner: CustomerNew,
+        entity: &crate::invoicing_entities::InvoicingEntity,
+        tenant_id: TenantId,
+    ) -> Self {
+        Self {
+            vat_number_format_valid: inner.is_valid_vat_number_format(),
+            timezone: inner.timezone.unwrap_or(entity.timezone),
+            invoicing_entity_id: entity.id,
+            tenant_id,
+            inner,
+        }
+    }
 }
 
 /// Initial external-validation status for a VAT number: `Pending` only when the
@@ -468,6 +516,7 @@ impl TryInto<CustomerRowNew> for CustomerNewWrapper {
             customer_type: self.inner.customer_type.into(),
             first_name: blank_to_none(self.inner.first_name),
             last_name: blank_to_none(self.inner.last_name),
+            timezone: self.timezone,
         })
     }
 }
@@ -524,6 +573,10 @@ pub struct CustomerPatch {
     pub last_name: Option<String>,
     // Ownership is intentionally NOT patchable here: owner is mutated only through the
     // validated `assign_customer_owner` choke point. A patch preserves it.
+    /// `None` leaves it; `Some(None)` cancels a scheduled change; applied by the store under the
+    /// customer lock (ADR-0029).
+    #[ghost]
+    pub scheduled_timezone_change: Option<Option<TimezoneChangeRequest>>,
 }
 
 impl CustomerPatch {
@@ -604,6 +657,8 @@ pub struct CustomerUpdate {
     pub last_name: Option<String>,
     // Ownership is intentionally NOT settable here: this replace-update always preserves the
     // current owner. Owner is mutated only through the validated `assign_customer_owner` path.
+    /// `None` leaves it; `Some(None)` cancels a scheduled change (ADR-0029).
+    pub scheduled_timezone_change: Option<Option<TimezoneChangeRequest>>,
 }
 
 impl CustomerUpdate {
@@ -659,6 +714,7 @@ mod tests {
 
     fn empty_patch() -> CustomerPatch {
         CustomerPatch {
+            scheduled_timezone_change: None,
             id: CustomerId::new(),
             name: None,
             alias: None,

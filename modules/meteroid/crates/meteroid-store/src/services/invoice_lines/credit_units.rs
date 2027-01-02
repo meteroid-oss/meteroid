@@ -403,6 +403,7 @@ impl Services {
             drawable: drawable.iter().map(Into::into).collect(),
             settled: credit::core_settled(&held),
             at: now,
+            timezone_history: targets[0].details.subscription.timezone_history.clone(),
         };
         let (drawn, covered) =
             units::estimate_cover(&demand.core_uses(|used| used.consumed), &grants)

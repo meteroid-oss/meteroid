@@ -2,8 +2,9 @@ use crate::repositories::InvoiceInterface;
 use crate::repositories::invoices::{apply_tax_rates_to_priced_lines, carry_over_tax_findings};
 use crate::services::Services;
 use crate::services::invoices::manual::{rate_by_customer, state_customer_tax};
-use chrono::{NaiveDate, NaiveDateTime};
+use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
 use common_domain::ids::{InvoiceId, TenantId};
+use common_domain::timezone_history::TimezoneHistory;
 use common_utils::decimals::ToSubunit;
 use diesel_models::PgConn;
 use diesel_models::customers::CustomerRow;
@@ -327,6 +328,10 @@ impl Services {
         }
 
         let mut lines = if let Some(new_line_items) = params.line_items {
+            let timezone_history =
+                CustomerRow::timezone_history_of(conn, tenant_id, invoice.customer_id)
+                    .await
+                    .map_err(Into::<error_stack::Report<StoreError>>::into)?;
             // Build a map of existing line items by local_id for quick lookup
             let existing_lines_map: HashMap<String, LineItem> = invoice
                 .line_items
@@ -425,7 +430,11 @@ impl Services {
                     // An edit never changes which subscription the line bills.
                     subscription_id: existing_line.and_then(|l| l.subscription_id),
                     credited_period: None,
-                    usage_ends_at: None,
+                    usage_ends_at: edited_usage_end(
+                        existing_line,
+                        line_params.end_date,
+                        &timezone_history,
+                    ),
                     usage_breakdown: existing_line.and_then(|l| l.usage_breakdown.clone()),
                 };
 
@@ -618,7 +627,13 @@ async fn shown_issue_date(conn: &mut PgConn, invoice: &Invoice) -> StoreResult<N
         }
         None => None,
     };
-    Ok(invoice.shown_issue_date(ctx))
+    let timezone_history = diesel_models::customers::CustomerRow::timezone_history_of(
+        conn,
+        invoice.tenant_id,
+        invoice.customer_id,
+    )
+    .await?;
+    Ok(invoice.shown_issue_date(&timezone_history, ctx))
 }
 
 fn draft_patch(
@@ -680,6 +695,20 @@ fn scale_credit_grant(grant: i64, old_amount: i64, new_amount: i64) -> StoreResu
             "the credit this line sells exceeds the supported amount".to_owned(),
         ))
     })
+}
+
+/// An edit that keeps a line's end keeps the instant its usage was read up to, a cancellation's
+/// included; a moved end reads up to the start of that day in the customer's calendar, as billing
+/// records a period's end.
+fn edited_usage_end(
+    existing_line: Option<&LineItem>,
+    end_date: NaiveDate,
+    timezone_history: &TimezoneHistory,
+) -> Option<DateTime<Utc>> {
+    match existing_line {
+        Some(line) if line.end_date == end_date => line.usage_ends_at,
+        _ => Some(timezone_history.start_of(end_date)),
+    }
 }
 
 async fn load_customer(

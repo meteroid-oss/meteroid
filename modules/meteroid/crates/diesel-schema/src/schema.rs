@@ -1239,6 +1239,7 @@ diesel::table! {
         voids_invoice -> Bool,
         store_xid -> Nullable<Xid8>,
         origin -> CreditNoteOriginEnum,
+        issue_date -> Nullable<Date>,
     }
 }
 
@@ -1387,6 +1388,8 @@ diesel::table! {
         parent_customer_id -> Nullable<Uuid>,
         electronic_address_scheme -> Nullable<Text>,
         electronic_address -> Nullable<Text>,
+        timezone -> Text,
+        timezone_history -> Nullable<Jsonb>,
     }
 }
 
@@ -2381,6 +2384,7 @@ diesel::table! {
         min_charge_amount -> Nullable<Int8>,
         electronic_address_scheme -> Nullable<Text>,
         electronic_address -> Nullable<Text>,
+        timezone -> Text,
     }
 }
 
@@ -5637,6 +5641,7 @@ diesel::table! {
         started_at -> Timestamptz,
         updated_at -> Timestamptz,
         finished_at -> Nullable<Timestamptz>,
+        customer_id -> Nullable<Uuid>,
     }
 }
 

@@ -12,6 +12,7 @@ use rstest::rstest;
 use crate::data::ids::*;
 use crate::harness::{TestEnv, subscription, test_env};
 use crate::helpers::phases::{at, day, documents, seed_annual_platform};
+use common_domain::timezone::UtcDay;
 
 /// Two weeks free, a card asked, without one awaiting payment.
 fn two_weeks(end_action: TrialEndAction) -> OfferTrial {
@@ -1776,7 +1777,7 @@ async fn a_trial_ending_without_a_card_cancels_or_switches(#[future] test_env: T
         (trial.outcome, trial.ended_at),
         (
             Some(TrialOutcome::Cancelled),
-            Some(day(1, 15).and_hms_opt(0, 0, 0).unwrap())
+            Some(day(1, 15).utc_and_hms_opt(0, 0, 0).unwrap())
         )
     );
 

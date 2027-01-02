@@ -55,6 +55,8 @@ pub struct InvoicingEntity {
     /// Days an invoice is due after it is issued, unless its customer or subscription says
     /// otherwise.
     pub net_terms: i32,
+    /// The IANA timezone a customer created without one gets.
+    pub timezone: String,
 }
 
 crate::v2_list!(InvoicingEntityList, InvoicingEntity);
@@ -78,6 +80,7 @@ impl From<DomainEntity> for InvoicingEntity {
             vat_number: entity.vat_number,
             legal_number: entity.legal_number,
             net_terms: entity.net_terms,
+            timezone: entity.timezone.to_string(),
         }
     }
 }

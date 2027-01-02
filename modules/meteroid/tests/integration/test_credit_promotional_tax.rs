@@ -7,6 +7,7 @@ use chrono::NaiveDate;
 use common_domain::actor::Actor;
 use common_domain::country::CountryCode;
 use common_domain::ids::{CreditGrantId, CustomerId};
+use common_domain::timezone::UtcDayOf;
 use diesel_models::enums::CustomerTaxStatusEnum;
 use meteroid_domain::enums::{InvoicePaymentStatus, InvoiceStatusEnum, InvoiceType};
 use meteroid_domain::invoice_lines::ComputedInvoiceContent;
@@ -70,6 +71,7 @@ async fn customer(
         zip_code: Some("75002".to_string()),
     };
     CustomerRowNew {
+        timezone: common_domain::timezone::Timezone::UTC,
         id,
         name: format!("{country} business"),
         created_at: Some(chrono::Utc::now().naive_utc()),
@@ -230,7 +232,7 @@ async fn a_line_the_credit_took_whole_is_taxed_again_once_the_credit_is_gone() -
         .get_invoicing_entity(TENANT_ID, Some(INVOICING_ENTITY_ID))
         .await
         .map_err(test_error)?;
-    let today = chrono::Utc::now().date_naive();
+    let today = chrono::Utc::now().utc_day();
     let draft = setup
         .store
         .insert_invoice(InvoiceNew {
@@ -367,7 +369,7 @@ async fn scoped_paid_credit_pays_its_own_lines_tax() -> TestResult {
     let setup = crate::meteroid_it::container::start_meteroid(database, SeedLevel::PLANS).await;
     let live = || {
         crate::harness::subscription()
-            .start_date(chrono::Utc::now().date_naive())
+            .start_date(chrono::Utc::now().utc_day())
             .on_start()
             .no_trial()
             .create(&setup.services)

@@ -8,6 +8,7 @@ use crate::data::ids::*;
 use crate::harness::{TestEnv, test_env};
 use crate::helpers::credit::{Grant, assert_ledger_balances, fund_grant, grant_remaining};
 use common_domain::ids::{CheckoutSessionId, CreditGrantId};
+use common_domain::timezone::{UtcDay, UtcDayOf};
 use diesel_models::payments::PaymentTransactionRow;
 use meteroid_domain::checkout_sessions::{CheckoutCompletionResult, CheckoutType};
 use meteroid_domain::{CreateCheckoutSession, InvoicePaymentStatus};
@@ -110,7 +111,7 @@ async fn credit(env: &TestEnv, amount: i64) -> CreditGrantId {
 async fn a_checkout_charges_what_customer_credit_leaves(#[future] test_env: TestEnv) {
     let env = test_env.await;
     env.seed_payments().await;
-    env.set_now(session_start().and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(session_start().utc_and_hms_opt(9, 0, 0).unwrap().and_utc());
     let grant = credit(&env, 1_000).await;
     let session = leetcode_session(&env).await;
 
@@ -184,7 +185,7 @@ async fn a_checkout_charges_what_customer_credit_leaves(#[future] test_env: Test
 async fn a_checkout_covered_by_customer_credit_charges_nothing(#[future] test_env: TestEnv) {
     let env = test_env.await;
     env.seed_payments().await;
-    env.set_now(session_start().and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(session_start().utc_and_hms_opt(9, 0, 0).unwrap().and_utc());
     let grant = credit(&env, 5_000).await;
     let session = leetcode_session(&env).await;
 
@@ -278,7 +279,7 @@ async fn an_add_on_covered_by_customer_credit_is_billed_and_paid_by_it(
     let env = test_env.await;
     env.seed_payments().await;
     let subscription_id = crate::harness::subscription()
-        .start_date(chrono::Utc::now().date_naive())
+        .start_date(chrono::Utc::now().utc_day())
         .on_start()
         .no_trial()
         .create(env.services())
@@ -364,7 +365,7 @@ async fn an_add_on_bought_through_checkout_and_removed_gives_back_its_unused_tim
     let env = test_env.await;
     env.seed_payments().await;
     let day = |d: u32| NaiveDate::from_ymd_opt(2024, 3, d).unwrap();
-    env.set_now(day(10).and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(day(10).utc_and_hms_opt(9, 0, 0).unwrap().and_utc());
     let subscription_id = crate::harness::subscription()
         .start_date(day(1))
         .on_start()
@@ -434,7 +435,7 @@ async fn an_add_on_bought_through_checkout_and_removed_gives_back_its_unused_tim
     };
     assert_eq!(stored.len(), 1);
 
-    env.set_now(day(20).and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(day(20).utc_and_hms_opt(9, 0, 0).unwrap().and_utc());
     let balance = env.invoice_credit_balance_minor(CUST_UBER_ID).await;
     let removal = env
         .services()
@@ -491,7 +492,7 @@ async fn an_add_on_is_bought_on_the_day_its_checkout_is_paid(#[future] test_env:
     let env = test_env.await;
     env.seed_payments().await;
     let day = |d: u32| NaiveDate::from_ymd_opt(2024, 3, d).unwrap();
-    env.set_now(day(10).and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(day(10).utc_and_hms_opt(9, 0, 0).unwrap().and_utc());
     let subscription_id = crate::harness::subscription()
         .start_date(day(1))
         .on_start()
@@ -513,7 +514,7 @@ async fn an_add_on_is_bought_on_the_day_its_checkout_is_paid(#[future] test_env:
         .expect("add-on checkout session")
         .id;
 
-    env.set_now(day(11).and_hms_opt(8, 0, 0).unwrap().and_utc());
+    env.set_now(day(11).utc_and_hms_opt(8, 0, 0).unwrap().and_utc());
     let billed = 677;
     let result = env
         .services()
@@ -589,7 +590,7 @@ async fn a_checkout_whose_term_ends_in_its_first_period_bills_up_to_its_end(
     env.set_now(
         NaiveDate::from_ymd_opt(2024, 1, 15)
             .unwrap()
-            .and_hms_opt(10, 0, 0)
+            .utc_and_hms_opt(10, 0, 0)
             .unwrap()
             .and_utc(),
     );
@@ -632,7 +633,7 @@ async fn a_checkout_whose_term_ends_in_its_first_period_bills_up_to_its_end(
     let sub = env.get_subscription(subscription_id).await;
     assert_eq!(sub.current_period_end, Some(end_date));
 
-    env.set_now(end_date.and_hms_opt(1, 0, 0).unwrap().and_utc());
+    env.set_now(end_date.utc_and_hms_opt(1, 0, 0).unwrap().and_utc());
     env.process_cycles().await;
     let sub = env.get_subscription(subscription_id).await;
     assert_eq!(sub.status, SubscriptionStatusEnum::Completed);

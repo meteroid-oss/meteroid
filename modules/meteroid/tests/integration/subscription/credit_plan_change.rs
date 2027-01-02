@@ -45,6 +45,7 @@ use meteroid_testkit::harness::{
 
 use crate::data::ids::*;
 use crate::meteroid_it::container::SeedLevel;
+use common_domain::timezone::{UtcDay, UtcDayOf};
 
 pub(super) use crate::helpers::credit_plans::{
     LARGE, SCALE, STUDIO, add_component, date, halyard, midnight, new_pack_product, usage_env,
@@ -118,7 +119,10 @@ pub(super) fn set_usage(
     to: NaiveDate,
     units: i64,
 ) {
-    let (start, end) = (from.and_time(NaiveTime::MIN), to.and_time(NaiveTime::MIN));
+    let (start, end) = (
+        from.utc_and_time(NaiveTime::MIN),
+        to.utc_and_time(NaiveTime::MIN),
+    );
     usage.set_usage(
         MockUsageDataParams {
             metric_id: METRIC_BANDWIDTH,
@@ -164,6 +168,7 @@ async fn french_customer(env: &TestEnv) -> CustomerId {
     };
     let mut conn = env.conn().await;
     CustomerRowNew {
+        timezone: common_domain::timezone::Timezone::UTC,
         id: customer_id,
         name: "Camille Durand".to_owned(),
         created_at: Some(Utc::now().naive_utc()),
@@ -974,7 +979,7 @@ async fn the_preview_shows_the_pack_credit_the_change_writes() {
     let (env, usage) = usage_env().await;
     halyard(&env, CreditExpiry::BillingPeriod).await;
     scale_usage(&env).await;
-    let today = Utc::now().date_naive();
+    let today = Utc::now().utc_day();
     let start_on = today - Duration::days(10);
     env.set_now(midnight(start_on) + Duration::hours(1));
     let sub_id = start(&env, CUST_UBER_ID, SCALE, start_on).await;
@@ -1354,7 +1359,7 @@ async fn the_direction_counts_packs_and_the_preview_shows_them(#[future] test_en
     );
     assert_eq!(direction(free_sub, SCALE).await, ChangeDirection::Upgrade);
 
-    let today = Utc::now().date_naive();
+    let today = Utc::now().utc_day();
     let previewed_sub = start(&env, CUST_UBER_ID, STUDIO, today).await;
     let preview = env
         .services()
@@ -1431,7 +1436,7 @@ async fn a_period_pack_ends_with_its_period_however_late_it_is_paid() {
     let (env, usage) = usage_env().await;
     halyard(&env, CreditExpiry::BillingPeriod).await;
     scale_usage(&env).await;
-    let today = Utc::now().date_naive();
+    let today = Utc::now().utc_day();
 
     for (customer, start_on) in [
         (CUST_UBER_ID, today),
@@ -1890,7 +1895,7 @@ async fn a_legacy_netted_adjustment_settling_later_credits_nothing_twice(
 ) {
     let env = test_env.await;
     env.seed_payments().await;
-    let sub_id = start(&env, CUST_UBER_ID, STUDIO, Utc::now().date_naive()).await;
+    let sub_id = start(&env, CUST_UBER_ID, STUDIO, Utc::now().utc_day()).await;
     let starter = invoice(&env, sub_id, 0).await;
     pay(&env, &starter).await;
     let (legacy, pending) = legacy_pending_adjustment(&env, sub_id).await;
@@ -2987,7 +2992,7 @@ async fn a_checkout_settling_after_a_rollover_pays_only_what_it_paid(#[future] t
     let env = test_env.await;
     env.seed_payments().await;
     halyard(&env, CreditExpiry::BillingPeriod).await;
-    let today = Utc::now().date_naive();
+    let today = Utc::now().utc_day();
     let begin = today - Duration::days(35);
     let sub_id = start(&env, CUST_UBER_ID, STUDIO, begin).await;
     pay(&env, &invoice(&env, sub_id, 0).await).await;
@@ -4001,7 +4006,7 @@ async fn a_legacy_payment_settling_over_a_draft_period_leaves_the_draft_whole(
     let sub_id = subscription()
         .customer(CUST_UBER_ID)
         .plan_version(STUDIO)
-        .start_date(Utc::now().date_naive())
+        .start_date(Utc::now().utc_day())
         .on_start()
         .no_trial()
         .no_auto_advance()
@@ -4259,7 +4264,7 @@ async fn seats_bought_the_day_of_a_change_count_once_the_draft_is_issued(
             seats,
             9,
             SlotUpgradeBillingMode::Optimistic,
-            Some(today.and_hms_opt(9, 0, 0).expect("this morning")),
+            Some(today.utc_and_hms_opt(9, 0, 0).expect("this morning")),
         )
         .await
         .expect("nine more seats");
@@ -4688,7 +4693,7 @@ async fn a_scheduled_cancellation_racing_a_seat_update_or_a_change_never_deadloc
     halyard(&env, CreditExpiry::BillingPeriod).await;
     // On the wall clock, the payments being dated by it: a cancellation scheduled for tomorrow
     // is applied by the steps racing the update below, the clock moved past it.
-    let today = Utc::now().date_naive();
+    let today = Utc::now().utc_day();
     let tomorrow = today + chrono::Days::new(1);
     for round in 0..4 {
         let sub_id = start(&env, CUST_UBER_ID, STUDIO, today - chrono::Days::new(10)).await;

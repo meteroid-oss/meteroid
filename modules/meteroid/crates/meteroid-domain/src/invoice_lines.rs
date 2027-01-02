@@ -219,8 +219,9 @@ pub struct LineItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subscription_id: Option<SubscriptionId>,
 
-    /// When its usage was read up to, when not `end_date`'s midnight: an immediate cancellation
-    /// bills its last day's usage up to the cancellation instant.
+    /// When its usage was read up to: `end_date`'s start in the customer's calendar, or the
+    /// instant of an immediate cancellation on its last day. Lines written before customers had
+    /// a timezone leave it out when it was `end_date`'s UTC midnight.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usage_ends_at: Option<chrono::DateTime<chrono::Utc>>,
 
@@ -414,7 +415,7 @@ impl LineItem {
     /// The end of the dates its usage was consumed in: only credit effective before it pays it.
     pub fn usage_dated_before(&self) -> chrono::DateTime<chrono::Utc> {
         self.usage_ends_at
-            .unwrap_or_else(|| self.end_date.and_time(chrono::NaiveTime::MIN).and_utc())
+            .unwrap_or_else(|| common_domain::timezone::Timezone::UTC.start_of(self.end_date))
     }
 
     /// The product credit restricted to products answers to: none for a minimum shortfall, whose

@@ -101,9 +101,6 @@ message UsageLimitStatus {
   string limit = 5;
   // Requests beyond the limit are rejected.
   bool hard = 6;
-  optional google.protobuf.Timestamp window_start = 7;
-  // Unset when the limit never resets.
-  optional google.protobuf.Timestamp resets_at = 8;
   // Highest usage first; one group with an empty `group` when not grouped.
   repeated LimitGroupUsage groups = 9;
   // Usage split by the metric's own dimensions, highest first.
@@ -120,6 +117,11 @@ message UsageLimitStatus {
   bool usage_unavailable = 15;
   // The limited feature's product; unset for a tenant-wide feature.
   optional meteroid.api.entitlements.v1.ProductRef product = 16;
+  // In the customer's timezone (RFC 3339).
+  optional string window_start = 17;
+  // In the customer's timezone (RFC 3339); unset when the limit never resets.
+  optional string resets_at = 18;
+  reserved 7, 8;
 }
 
 // A limit counted from a credit balance: what the customer's balance in its unit still allows.

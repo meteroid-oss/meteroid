@@ -52,8 +52,7 @@ pub async fn run_once(store: &Store, entitlements: Arc<dyn Entitlements>) {
 }
 
 async fn sweep(store: &Store, gate: &Gate) {
-    let today = common_clock::now().date_naive();
-    match renewals::sweep(store, gate, today).await {
+    match renewals::sweep(store, gate, common_clock::now()).await {
         Ok(report) if report.team + report.customer == 0 => {}
         Ok(report) => log::info!(
             "Renewal notices: {} to the team, {} to customers",

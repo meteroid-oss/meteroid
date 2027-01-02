@@ -23,12 +23,15 @@ message CreditGrant {
   int64 remaining = 3;
   CreditGrantStatus status = 4;
   bool promotional = 5;
-  google.protobuf.Timestamp effective_at = 6;
-  optional google.protobuf.Timestamp expires_at = 7;
   optional int64 expired_amount = 8;
   // The products whose charges it pays; empty pays every product.
   repeated GrantProduct applicable_products = 9;
   GrantScope scope = 10;
+  // When it takes effect, in the customer's timezone (RFC 3339).
+  string effective_at = 11;
+  // When unspent credit lapses, in the customer's timezone (RFC 3339).
+  optional string expires_at = 12;
+  reserved 6, 7;
 }
 
 // Which credit a grant is and what it pays, labelled as the customer reads it.
@@ -68,8 +71,6 @@ message CreditGroup {
   int64 available = 6;
   // Granted, taking effect later.
   int64 upcoming = 7;
-  // The soonest moment some of `available` lapses, and how much lapses then.
-  optional google.protobuf.Timestamp next_lapse_at = 8;
   int64 next_lapse_amount = 9;
   // Set when what lapses next rolls over instead.
   optional RolloverCap rollover = 10;
@@ -77,6 +78,10 @@ message CreditGroup {
   optional string rollover_term = 11;
   // The products its credit is restricted to; empty for credit that pays any product.
   repeated string product_ids = 12;
+  // The soonest moment some of `available` lapses, in the customer's timezone (RFC 3339);
+  // `next_lapse_amount` lapses then.
+  optional string next_lapse_at = 13;
+  reserved 8;
 }
 
 message GrantProduct {
@@ -162,6 +167,7 @@ message Wallet {
   repeated CreditGroup groups = 18;
   // Usage stops as soon as the credit in this currency is used up, for at least one subscription.
   bool pauses_at_zero = 19;
+  reserved 20;
 }
 
 message CreditUnitSalePrice {
@@ -205,8 +211,10 @@ message LedgerEntry {
   string description = 5;
   optional string invoice_id = 6;
   optional string credit_note_id = 7;
-  google.protobuf.Timestamp effective_at = 8;
   optional string invoice_number = 9;
+  // In the customer's timezone (RFC 3339).
+  string effective_at = 10;
+  reserved 8;
 }
 
 // Where a grant came from, as the customer reads it.
@@ -235,8 +243,6 @@ message CreditGrantView {
   int64 remaining = 4;
   // Left once the usage not yet invoiced is paid; unset until estimated.
   optional int64 remaining_after_usage = 5;
-  google.protobuf.Timestamp effective_at = 6;
-  optional google.protobuf.Timestamp expires_at = 7;
   // Takes effect at `effective_at`.
   bool scheduled = 8;
   // Set when what is left at expiry rolls over: up to this amount, or all of it when unset.
@@ -246,6 +252,11 @@ message CreditGrantView {
   // The products it pays for; empty when it pays for any.
   repeated GrantProduct applicable_products = 11;
   GrantScope scope = 12;
+  // When it takes effect, in the customer's timezone (RFC 3339).
+  string effective_at = 13;
+  // When unspent credit lapses, in the customer's timezone (RFC 3339).
+  optional string expires_at = 14;
+  reserved 6, 7;
 }
 
 message RolloverCap {
@@ -253,8 +264,10 @@ message RolloverCap {
 }
 
 message CreditPeriod {
-  google.protobuf.Timestamp start = 1;
-  google.protobuf.Timestamp end = 2;
+  // The period's start and its end, exclusive, in the customer's timezone (RFC 3339).
+  string start = 3;
+  string end = 4;
+  reserved 1, 2;
 }
 
 message UsageQuantity {
@@ -267,11 +280,13 @@ message UsageQuantity {
 
 // Since the wallet's first credit, in its minor units.
 message CreditTotals {
-  optional google.protobuf.Timestamp since = 1;
   int64 added = 2;
   // Applied to invoices, plus the usage not yet invoiced.
   int64 used = 3;
   int64 expired = 4;
+  // In the customer's timezone (RFC 3339).
+  optional string since = 5;
+  reserved 1;
 }
 
 // The next credit a subscription funds the wallet with.
@@ -289,11 +304,13 @@ message NextCredit {
 }
 
 message ExpiringCredit {
-  google.protobuf.Timestamp expires_at = 1;
   // Minor units of the wallet left on the grants expiring then.
   int64 remaining = 2;
   // Of `remaining`, what rolls over into a new grant instead of lapsing.
   optional int64 rollover_amount = 3;
+  // In the customer's timezone (RFC 3339).
+  string expires_at = 4;
+  reserved 1;
 }
 
 message WalletOverview {

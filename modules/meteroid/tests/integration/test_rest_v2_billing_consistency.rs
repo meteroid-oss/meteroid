@@ -2,6 +2,7 @@
 //! seat counts kept on change and trial-end lines, charges in the plan's order, invoice periods
 //! read from the days their lines bill.
 use crate::helpers::rest_v2::{Fixture, fixture, publish, refused, seed, version};
+use common_domain::timezone::UtcDayOf;
 use reqwest::StatusCode;
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
@@ -256,7 +257,7 @@ async fn prorated_lines_state_the_whole_period_unit_price() {
     team["charges"][1]["product"] = json!("member");
     publish(&f, "team", "Team", team).await;
 
-    let today = chrono::Utc::now().date_naive();
+    let today = chrono::Utc::now().utc_day();
     let mut body = subscription("uber", "studio", "stub", "3");
     body["billing_day_anchor"] = json!(if today.day() == 15 { 1 } else { 15 });
     let sub = created(&f, "stub", body).await;

@@ -27,6 +27,7 @@ import {
 import { Labelled } from '@/features/pricing/lines/Island'
 import { CommitmentSub } from '@/features/quotes/editor/CommitmentMenu'
 import { lengthWords } from '@/features/quotes/editor/quoteSchedule'
+import { dayToPickerDate } from '@/lib/utils/date'
 import { ActivationCondition } from '@/rpc/api/subscriptions/v1/models_pb'
 
 import type { ReactNode } from 'react'
@@ -36,8 +37,12 @@ export const DURATIONS = [1, 3, 6, 12, 24, 36]
 
 const months = (n: number) => (n === 1 ? '1 month' : `${n} months`)
 
-const dayLabel = (date: Date) =>
-  differenceInCalendarDays(date, new Date()) === 0 ? 'Today' : format(date, 'MMM d, yyyy')
+/** `today` is the customer's yyyy-MM-dd; without a customer, the viewer's. */
+const isToday = (date: Date, today?: string) =>
+  today ? format(date, 'yyyy-MM-dd') === today : differenceInCalendarDays(date, new Date()) === 0
+
+const dayLabel = (date: Date, today?: string) =>
+  isToday(date, today) ? 'Today' : format(date, 'MMM d, yyyy')
 
 /**
  * The span control's frame: when it starts → (a trial) → how long it lasts, segments side by side
@@ -112,18 +117,21 @@ export const Ticked = ({ on }: { on: boolean }) =>
 export const MENU_ITEM = 'gap-2 [&>svg:first-child]:text-muted-foreground'
 
 /**
- * A date in a flyout: the month and year to pick, the days from Monday, today underlined; under
- * them the date picked, in words.
+ * A date in a flyout: the month and year to pick, the days from Monday, today underlined (the
+ * customer's when given, else the viewer's); under them the date picked, in words.
  */
 export const DateFlyout = ({
   selected,
   defaultMonth,
   disabledBefore,
+  today,
   onSelect,
 }: {
   selected?: Date
   defaultMonth?: Date
   disabledBefore?: Date
+  /** The customer's today (yyyy-MM-dd). */
+  today?: string
   onSelect: (date: Date) => void
 }) => (
   <div className="flex w-[300px] flex-col">
@@ -134,6 +142,7 @@ export const DateFlyout = ({
       selected={selected}
       defaultMonth={selected ?? defaultMonth}
       disabled={disabledBefore ? { before: disabledBefore } : undefined}
+      today={today ? dayToPickerDate(today) : undefined}
       onSelect={date => date && onSelect(date)}
       modifiersClassNames={{
         today:
@@ -154,12 +163,15 @@ export const DateFlyout = ({
  */
 export const StartSegment = ({
   startDate,
+  today,
   activation,
   checkoutAvailable,
   onChange,
   signature,
 }: {
   startDate: Date
+  /** The customer's today (yyyy-MM-dd), once loaded. */
+  today?: string
   activation: ActivationCondition
   /** Checkout needs an online payment provider. */
   checkoutAvailable: boolean
@@ -192,7 +204,7 @@ export const StartSegment = ({
             ? 'Manual start'
             : checkout
               ? 'At checkout'
-              : dayLabel(startDate)}
+              : dayLabel(startDate, today)}
       </SegmentTrigger>
       <DropdownMenuContent align="start" className="w-60">
         <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
@@ -235,6 +247,7 @@ export const StartSegment = ({
             <DateFlyout
               selected={!manual && !checkout && !signed ? startDate : undefined}
               defaultMonth={startDate}
+              today={today}
               onSelect={date =>
                 onChange({ startDate: date, activationCondition: ActivationCondition.ON_START })
               }
@@ -342,7 +355,12 @@ export const EndSegment = ({
         ))}
         <DropdownMenuSeparator />
         {!ending && forever}
-        <UntilDate startDate={startDate} endDate={endDate} selected={endDate && !duration ? endDate : undefined} onChange={onChange} />
+        <UntilDate
+          startDate={startDate}
+          endDate={endDate}
+          selected={endDate && !duration ? endDate : undefined}
+          onChange={onChange}
+        />
       </DropdownMenuContent>
     </DropdownMenu>
   )

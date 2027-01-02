@@ -1,16 +1,18 @@
 //! A subscription's projection (ADR 0015): the invoices its facts bill over the coming months,
 //! as the billing core evaluates them, phases, dated items, discounts, terms and coupons
 //! included. Fixed fees only: the usage to come is not known.
+use crate::services::subscriptions::utils::timezone_history_of_subscription;
 use billing_core::assembly::discount as core;
 use billing_core::charge::{ChargeKey, Fee};
 use billing_core::evaluate::{Charge, Evaluation};
 use billing_core::facts::FeeFact;
 use billing_core::issued::IssuedLine;
-use chrono::{Months, NaiveDate, NaiveTime};
+use chrono::{Months, NaiveDate};
 use common_domain::ids::{
     AddOnId, ScheduledEventId, SubscriptionAddOnId, SubscriptionId, SubscriptionPriceComponentId,
     TenantId,
 };
+use common_domain::timezone_history::TimezoneHistory;
 use error_stack::Report;
 use meteroid_domain::enums::ScheduledEventTypeEnum;
 use meteroid_domain::timeline::{ProjectedInvoice, ProjectedLine, Projection, VersionMoveAmounts};
@@ -108,12 +110,16 @@ pub(crate) async fn project_tx(
     subscription_id: SubscriptionId,
     months: u32,
 ) -> StoreResult<Projection> {
-    project_from_tx(
+    let timezone_history =
+        timezone_history_of_subscription(conn, tenant_id, subscription_id).await?;
+    let today = timezone_history.day_of(common_clock::now());
+    project_from_in(
         conn,
+        &timezone_history,
         tenant_id,
         subscription_id,
         months,
-        common_clock::now().date_naive(),
+        today,
     )
     .await
 }
@@ -122,16 +128,45 @@ pub(crate) async fn project_tx(
 /// change's own documents, shown apart).
 pub(crate) async fn project_from_tx(
     conn: &mut crate::store::PgConn,
+    timezone_history: &TimezoneHistory,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
     months: u32,
     today: NaiveDate,
 ) -> StoreResult<Projection> {
-    let until = common_clock::now()
-        .date_naive()
+    project_from_in(
+        conn,
+        timezone_history,
+        tenant_id,
+        subscription_id,
+        months,
+        today,
+    )
+    .await
+}
+
+async fn project_from_in(
+    conn: &mut crate::store::PgConn,
+    timezone_history: &TimezoneHistory,
+    tenant_id: TenantId,
+    subscription_id: SubscriptionId,
+    months: u32,
+    today: NaiveDate,
+) -> StoreResult<Projection> {
+    let until = timezone_history
+        .day_of(common_clock::now())
         .checked_add_months(Months::new(months.clamp(1, 60)))
         .unwrap_or(today);
-    project_window_tx(conn, tenant_id, subscription_id, today, until, Some(today)).await
+    project_window_tx(
+        conn,
+        timezone_history,
+        tenant_id,
+        subscription_id,
+        today,
+        until,
+        Some(today),
+    )
+    .await
 }
 
 /// What a subscription with nothing billed yet bills from `from` to `until`, whenever today
@@ -143,13 +178,25 @@ pub(crate) async fn value_tx(
     from: NaiveDate,
     until: NaiveDate,
 ) -> StoreResult<Projection> {
-    project_window_tx(conn, tenant_id, subscription_id, from, until, None).await
+    let timezone_history =
+        timezone_history_of_subscription(conn, tenant_id, subscription_id).await?;
+    project_window_tx(
+        conn,
+        &timezone_history,
+        tenant_id,
+        subscription_id,
+        from,
+        until,
+        None,
+    )
+    .await
 }
 
 /// The invoices due from `from` to `until`; `today`: what is due that day is what its documents
 /// have not billed yet.
 async fn project_window_tx(
     conn: &mut crate::store::PgConn,
+    timezone_history: &TimezoneHistory,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
     from: NaiveDate,
@@ -160,20 +207,30 @@ async fn project_window_tx(
         conn,
         tenant_id,
         subscription_id,
-        common_clock::now().date_naive(),
+        timezone_history.day_of(common_clock::now()),
         None,
     )
     .await?;
     let facts = &loaded.facts;
     let evaluation = billing_core::evaluate::evaluate(
         facts,
-        until.and_time(NaiveTime::MIN).and_utc(),
+        timezone_history.start_of(until),
         None,
         &crate::services::evaluate::pricer::StorePricer,
     )
     .map_err(crate::services::invoice_lines::fees::pricing_error)?;
     let issued = match today {
-        Some(today) => issued_today(conn, tenant_id, subscription_id, &evaluation, today).await?,
+        Some(today) => {
+            issued_today(
+                conn,
+                tenant_id,
+                subscription_id,
+                &evaluation,
+                timezone_history,
+                today,
+            )
+            .await?
+        }
         None => Default::default(),
     };
     let coupons = Coupons::load(conn, tenant_id, subscription_id).await?;
@@ -181,7 +238,7 @@ async fn project_window_tx(
     let mut by_day: BTreeMap<NaiveDate, Vec<Projected>> = BTreeMap::new();
     let mut keys_today: Vec<&ChargeKey> = Vec::new();
     for charge in &evaluation.charges {
-        let on = charge.due_at.date_naive();
+        let on = timezone_history.day_of(charge.due_at);
         if on < from || on > until {
             continue;
         }
@@ -190,7 +247,7 @@ async fn project_window_tx(
                 continue;
             }
             keys_today.push(&charge.key);
-            match owed_today(&evaluation, &issued, &charge.key, on) {
+            match owed_today(&evaluation, &issued, &charge.key, timezone_history, on) {
                 Some(owed) => owed,
                 None => continue,
             }
@@ -301,12 +358,13 @@ async fn issued_today(
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
     evaluation: &Evaluation,
+    timezone_history: &TimezoneHistory,
     today: NaiveDate,
 ) -> StoreResult<Vec<IssuedLine>> {
     let Some(from) = evaluation
         .charges
         .iter()
-        .filter(|charge| charge.due_at.date_naive() == today)
+        .filter(|charge| timezone_history.day_of(charge.due_at) == today)
         .map(|charge| charge.key.from)
         .min()
     else {
@@ -334,6 +392,7 @@ fn owed_today(
     evaluation: &Evaluation,
     issued: &[IssuedLine],
     key: &ChargeKey,
+    timezone_history: &TimezoneHistory,
     today: NaiveDate,
 ) -> Option<i64> {
     use billing_core::reconcile::{Adjustment, Expected, TakeBack, reconcile};
@@ -345,7 +404,7 @@ fn owed_today(
     let amount: i64 = evaluation
         .charges
         .iter()
-        .filter(|charge| charge.key == *key && charge.due_at.date_naive() <= today)
+        .filter(|charge| charge.key == *key && timezone_history.day_of(charge.due_at) <= today)
         .map(|charge| charge.amount)
         .sum();
     if key.kind == billing_core::charge::ChargeKind::Shortfall {

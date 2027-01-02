@@ -1,5 +1,6 @@
 use meteroid_domain as domain;
 use meteroid_domain::prices::FeeStructure;
+use meteroid_rest_common::datetime::ApiDateTime;
 
 use super::model::*;
 
@@ -16,8 +17,8 @@ pub fn product_to_rest(product: domain::Product, charge_structures: &[FeeStructu
         fee_structure: single.map(fee_structure_to_rest),
         product_family_id: product.product_family_id,
         catalog: product.catalog,
-        created_at: product.created_at.into(),
-        archived_at: product.archived_at.map(Into::into),
+        created_at: ApiDateTime::utc(product.created_at),
+        archived_at: product.archived_at.map(ApiDateTime::utc),
         icon: product.icon,
         color: product.color,
     }

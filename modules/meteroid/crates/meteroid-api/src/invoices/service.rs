@@ -144,11 +144,12 @@ impl InvoicesService for InvoiceServiceComponents {
             .await
             .map_err(Into::<InvoiceApiError>::into)?;
 
+        let now = common_clock::now();
         let mut invoices: Vec<Invoice> = items
             .into_iter()
             .map(|item| Invoice {
                 settled_by_credit_notes: settled.contains(&item.invoice.id),
-                ..mapping::invoices::domain_to_server(item)
+                ..mapping::invoices::domain_to_server(item, now)
             })
             .collect();
 

@@ -14,6 +14,7 @@ use uuid::Uuid;
 use super::kit::{
     Halyard, LITE, M, STANDARD, Tax, at, at_time, day, expiring, grant, lines, money,
 };
+use common_domain::timezone::UtcDay;
 
 const CREDITS: &str = "HALYARD_CREDITS";
 
@@ -126,7 +127,7 @@ async fn bought_two_thousand(h: &Halyard, customer: CustomerId) {
             Some(
                 chrono::NaiveDate::from_ymd_opt(2026, 9, 10)
                     .unwrap()
-                    .and_time(chrono::NaiveTime::MIN)
+                    .utc_and_time(chrono::NaiveTime::MIN)
                     .and_utc()
             )
         ),

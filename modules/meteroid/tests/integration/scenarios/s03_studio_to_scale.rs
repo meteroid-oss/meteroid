@@ -9,6 +9,7 @@ use meteroid_store::repositories::credit_notes::CreditType;
 use super::kit::{
     Halyard, LITE, M, STANDARD, Tax, at, at_time, day, expiring, grant, lines, money,
 };
+use common_domain::timezone::UtcDayOf;
 
 /// Studio from Sep 1, its first invoice (fee 4900) paid at once: 5000 credits to Oct 1.
 async fn on_studio(h: &Halyard) -> (CustomerId, SubscriptionId) {
@@ -44,7 +45,11 @@ async fn s03_studio_to_scale_waits_for_the_period_end() {
         .schedule_plan_change(Actor::System, sub, h.tenant, h.scale, vec![])
         .await
         .expect("the portal's change");
-    assert_eq!(scheduled.scheduled_time.date(), day(10, 1), "a downgrade");
+    assert_eq!(
+        scheduled.scheduled_time.utc_day(),
+        day(10, 1),
+        "a downgrade"
+    );
     h.check().await;
 
     let renewal = h.renew(sub, at(10, 1)).await.expect("INV-1");

@@ -7,7 +7,6 @@ use billing_core::charge::ChargeKind;
 use billing_core::evaluate::{DocumentSlot, evaluate};
 pub use billing_core::reconcile::Adjustment;
 use billing_core::reconcile::{TakeBack, reconcile};
-use chrono::NaiveTime;
 use common_domain::ids::{SubscriptionId, TenantId};
 use meteroid_domain::Invoice;
 use meteroid_domain::enums::{InvoiceStatusEnum, InvoiceType};
@@ -53,7 +52,7 @@ pub async fn owed_on_written_documents(
     let loaded = load_facts(conn, tenant_id, subscription_id, until, None)
         .await
         .expect("facts");
-    let now = until.and_time(NaiveTime::MIN).and_utc();
+    let now = loaded.facts.timezone_history.start_of(until);
     let evaluation = evaluate(&loaded.facts, now, None, &StorePricer).expect("evaluation");
     let mut expected = evaluation.expected();
     expected.retain(|charge| {

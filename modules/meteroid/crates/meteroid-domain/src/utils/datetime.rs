@@ -1,4 +1,5 @@
-use chrono::{Datelike, Months, NaiveDate, NaiveDateTime, NaiveTime, Weekday};
+use chrono::{Datelike, Months, NaiveDate, NaiveDateTime, Weekday};
+use common_domain::timezone_history::TimezoneHistory;
 
 pub fn start_of_week(date: NaiveDate) -> NaiveDate {
     if date.weekday() == Weekday::Mon {
@@ -74,13 +75,19 @@ pub fn sub_months(date: NaiveDate, n: u32) -> NaiveDate {
         .expect("invalid date")
 }
 
-fn start_of(date: NaiveDate) -> NaiveDateTime {
-    date.and_time(NaiveTime::MIN)
-}
-
 /// Share of `[start, end_exclusive)` elapsed at `now`, clamped to 0..=1; an empty period is 1.
-pub fn elapsed_fraction(start: NaiveDate, end_exclusive: NaiveDate, now: NaiveDateTime) -> f64 {
-    elapsed_between(start_of(start), start_of(end_exclusive), now)
+/// The days are `calendar`'s.
+pub fn elapsed_fraction(
+    timezone_history: &TimezoneHistory,
+    start: NaiveDate,
+    end_exclusive: NaiveDate,
+    now: NaiveDateTime,
+) -> f64 {
+    elapsed_between(
+        timezone_history.start_of(start).naive_utc(),
+        timezone_history.start_of(end_exclusive).naive_utc(),
+        now,
+    )
 }
 
 /// [`elapsed_fraction`] between two instants.
@@ -96,6 +103,7 @@ pub fn elapsed_between(start: NaiveDateTime, end: NaiveDateTime, now: NaiveDateT
 mod tests {
     use crate::utils::datetime::*;
     use chrono::{Datelike, NaiveDate, Weekday};
+    use common_domain::timezone::UtcDay;
 
     #[test]
     fn test_start_of_week() {
@@ -177,7 +185,7 @@ mod tests {
         let at = |day: u32| {
             NaiveDate::from_ymd_opt(2026, 9, day)
                 .unwrap()
-                .and_hms_opt(0, 0, 0)
+                .utc_and_hms_opt(0, 0, 0)
                 .unwrap()
         };
         let (start, end) = (at(1), at(11));

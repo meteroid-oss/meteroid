@@ -2,6 +2,7 @@
 //! plan and family it starts on; an offer limited to itself, its plan or its family reads them.
 use common_domain::actor::Actor;
 use common_domain::ids::{CustomerId, TenantId};
+use common_domain::timezone_history::TimezoneHistory;
 use diesel_models::PgConn;
 use diesel_models::subscriptions::SubscriptionRowNew;
 use diesel_models::trial_offers::{TrialOfferRow, TrialRedemptionRow};
@@ -31,6 +32,13 @@ pub(super) async fn given_tx(
     .await
 }
 
+/// A trial of a subscription just inserted, with its customer's calendar.
+pub(crate) struct InsertedTrial<'a> {
+    pub subscription: &'a SubscriptionRowNew,
+    pub trial: &'a ResolvedTrial,
+    pub timezone_history: TimezoneHistory,
+}
+
 /// The trials of subscriptions just inserted recorded, under their customers' locks, and what
 /// ends them written: the subscription's end date for one cancelling, a phase switching plan for
 /// one falling back; a manual end is decided at the end. One given once that the customer already had refuses the creation.
@@ -38,9 +46,14 @@ pub(in crate::services) async fn record_trials_tx(
     services: &Services,
     conn: &mut PgConn,
     actor: &Actor,
-    trials: &[(&SubscriptionRowNew, &ResolvedTrial)],
+    trials: &[InsertedTrial<'_>],
 ) -> StoreResult<()> {
-    for (subscription, trial) in trials {
+    for InsertedTrial {
+        subscription,
+        trial,
+        timezone_history,
+    } in trials
+    {
         let tenant_id = subscription.tenant_id;
         let plan = PlanRef::of_version_tx(conn, tenant_id, subscription.plan_version_id).await?;
         if let Some(offer_id) = trial.offer
@@ -93,6 +106,7 @@ pub(in crate::services) async fn record_trials_tx(
                     services,
                     conn,
                     actor,
+                    timezone_history,
                     tenant_id,
                     subscription.id,
                     until,

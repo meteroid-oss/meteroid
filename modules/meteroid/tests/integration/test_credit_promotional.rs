@@ -369,6 +369,8 @@ async fn a_tax_inclusive_note_states_the_net_promotional_credit() -> TestResult 
         .await
         .map_err(test_error)?;
     assert_eq!(restored, 5_000);
+    let issued_on = common_domain::timezone::Timezone::UTC
+        .day_of(note.finalized_at.unwrap_or(note.created_at).and_utc());
     let document = meteroid::services::credit_note_rendering::mapper::map_credit_note_to_invoicing(
         note,
         &entity,
@@ -377,6 +379,7 @@ async fn a_tax_inclusive_note_states_the_net_promotional_credit() -> TestResult 
         &finalized,
         &std::collections::HashMap::new(),
         restored,
+        issued_on,
     )
     .map_err(test_error)?;
     let line = &document.lines[0];

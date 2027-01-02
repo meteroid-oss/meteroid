@@ -3,6 +3,7 @@ use crate::services::subscriptions::insert::context::ResolvedCustomComponents;
 use crate::store::PgConn;
 use chrono::NaiveDate;
 use common_domain::ids::{ConnectorId, ProductFamilyId};
+use common_domain::timezone_history::TimezoneHistory;
 use common_utils::decimals::ToSubunit;
 use error_stack::Report;
 use itertools::Itertools;
@@ -932,6 +933,7 @@ async fn granted_plans(
 /// on `on`.
 pub(crate) async fn rescope_coupons_to_plan_tx(
     conn: &mut PgConn,
+    timezone_history: &TimezoneHistory,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
     plan_version_id: PlanVersionId,
@@ -968,9 +970,23 @@ pub(crate) async fn rescope_coupons_to_plan_tx(
         tenant_id,
         subscription_id,
         &ended,
-        on.and_time(chrono::NaiveTime::MIN),
+        timezone_history.start_of(on).naive_utc(),
     )
     .await
+}
+
+/// The zones of the customer of `subscription_id`, for a path that holds neither the
+/// subscription nor its customer's lock.
+pub(crate) async fn timezone_history_of_subscription(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    subscription_id: SubscriptionId,
+) -> StoreResult<TimezoneHistory> {
+    let customer_id = SubscriptionRow::get_customer_id(conn, &tenant_id, subscription_id).await?;
+    Ok(
+        diesel_models::customers::CustomerRow::timezone_history_of(conn, tenant_id, customer_id)
+            .await?,
+    )
 }
 
 /// The windows off its coupon's plans a redemption spent once its subscription is on one of

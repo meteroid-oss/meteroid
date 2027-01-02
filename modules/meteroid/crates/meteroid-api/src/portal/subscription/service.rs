@@ -1,6 +1,7 @@
 use crate::portal::subscription::PortalSubscriptionServiceComponents;
 use crate::portal::subscription::error::PortalSubscriptionApiError;
 use common_domain::ids::{BillableMetricId, SubscriptionId};
+use common_domain::timezone_history::TimezoneHistory;
 use common_grpc::middleware::server::auth::RequestExt;
 use meteroid_app::conversions::ProtoConv;
 use meteroid_domain::enums::ScheduledEventTypeEnum;
@@ -104,7 +105,7 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
             .customer_trial(tenant_id, &details)
             .await
             .map_err(Into::<PortalSubscriptionApiError>::into)?
-            .map(portal_trial_to_proto);
+            .map(|trial| portal_trial_to_proto(trial, &details.subscription.timezone_history));
 
         let contract_ends_on = self
             .services
@@ -347,7 +348,14 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
 
         let (effective_date, scheduled_event_id) = match cancel_event {
             Some(e) => (e.scheduled_date.as_proto(), Some(e.id.to_string())),
-            None => (common_clock::now().date_naive().as_proto(), None),
+            None => (
+                refreshed
+                    .subscription
+                    .timezone_history
+                    .day_of(common_clock::now())
+                    .as_proto(),
+                None,
+            ),
         };
 
         Ok(Response::new(CancelSubscriptionResponse {
@@ -526,6 +534,7 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
                                 subscription_id,
                                 *quantity,
                                 current,
+                                &details.subscription.timezone_history,
                             )
                             .await?
                         }
@@ -623,9 +632,15 @@ impl PortalSubscriptionService for PortalSubscriptionServiceComponents {
                 .await
                 .map(|v| v as i64)
                 .unwrap_or(*initial_slots as i64);
-            let scheduled =
-                scheduled_seats(&self.store, tenant_id, subscription_id, *quantity, current)
-                    .await?;
+            let scheduled = scheduled_seats(
+                &self.store,
+                tenant_id,
+                subscription_id,
+                *quantity,
+                current,
+                &details.subscription.timezone_history,
+            )
+            .await?;
             components.push(AdjustableComponent {
                 component_id: String::new(),
                 name: add_on.name.clone(),
@@ -722,6 +737,7 @@ impl PortalSubscriptionServiceComponents {
 
 fn portal_trial_to_proto(
     trial: meteroid_domain::trials::CustomerTrial,
+    timezone_history: &TimezoneHistory,
 ) -> meteroid_grpc::meteroid::portal::subscription::v1::PortalTrial {
     use meteroid_grpc::meteroid::portal::subscription::v1::{
         PortalAfterTrial, PortalAfterTrialAmount, PortalTrial, PortalTrialInvoice,
@@ -749,7 +765,9 @@ fn portal_trial_to_proto(
             invoice_number: invoice.invoice_number,
             amount_due: invoice.amount_due,
             currency: invoice.currency,
-            due_date: invoice.due_at.map(|at| at.date().as_proto()),
+            due_date: invoice
+                .due_at
+                .map(|at| timezone_history.day_of(at.and_utc()).as_proto()),
         }),
     }
 }

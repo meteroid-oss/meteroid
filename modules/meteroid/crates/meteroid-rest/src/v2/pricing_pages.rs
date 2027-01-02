@@ -489,7 +489,8 @@ pub async fn render(
         .await?;
     let plan_ids: Vec<PlanId> = page.cards.iter().map(|card| card.plan_id).collect();
     let codes = state.store.plan_codes(tenant_id, &plan_ids).await?;
-    let today = common_clock::now().date_naive();
+    // A catalog page, for no customer: the UTC day.
+    let today = common_domain::timezone::Timezone::UTC.day_of(common_clock::now());
     let currency = page.currency.clone();
     Ok(PricingPage {
         family: ProductFamilyRef {

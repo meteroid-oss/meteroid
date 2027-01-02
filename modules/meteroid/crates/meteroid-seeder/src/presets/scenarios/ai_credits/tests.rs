@@ -25,11 +25,12 @@ use crate::presets::scenarios::timeline::{
 };
 use crate::utils::slugify;
 use common_domain::ids::CustomerId;
+use common_domain::timezone::{UtcDay, UtcDayOf};
 
 fn reference_as_of() -> NaiveDateTime {
     NaiveDate::from_ymd_opt(2026, 10, 8)
         .unwrap()
-        .and_hms_opt(19, 13, 0)
+        .utc_and_hms_opt(19, 13, 0)
         .unwrap()
 }
 
@@ -118,7 +119,7 @@ fn events_are_time_ordered_and_stay_in_the_past_whatever_the_seed_day() {
     let scenario = ai_credits_scenario();
     let mut as_of = NaiveDate::from_ymd_opt(2026, 1, 1)
         .unwrap()
-        .and_time(NaiveTime::from_hms_opt(0, 30, 0).unwrap());
+        .utc_and_time(NaiveTime::from_hms_opt(0, 30, 0).unwrap());
     for _ in 0..800 {
         for (customer, history) in histories(&scenario) {
             let clock = Clock::new(as_of, history.cycle_age_days);
@@ -142,9 +143,9 @@ fn events_are_time_ordered_and_stay_in_the_past_whatever_the_seed_day() {
                     customer.name
                 );
                 let back = (0..12)
-                    .find(|k| clock.cycle_start(*k).and_time(NaiveTime::MIN) <= from)
+                    .find(|k| clock.cycle_start(*k).utc_and_time(NaiveTime::MIN) <= from)
                     .unwrap();
-                let end = clock.cycle_start(back - 1).and_time(NaiveTime::MIN);
+                let end = clock.cycle_start(back - 1).utc_and_time(NaiveTime::MIN);
                 assert!(
                     to <= end,
                     "{} window spans a cycle at {as_of}",
@@ -326,7 +327,12 @@ fn purchased_expiry(
 ) -> Option<NaiveDateTime> {
     match expiry {
         CreditExpiry::BillingPeriod => Some(period.1.max(paid_at + (period.1 - period.0))),
-        other => other.resolve(paid_at.and_utc()).map(|t| t.naive_utc()),
+        other => other
+            .resolve(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
+                paid_at.and_utc(),
+            )
+            .map(|t| t.naive_utc()),
     }
 }
 
@@ -526,7 +532,10 @@ impl<'a> Simulation<'a> {
             }
             let expires = rollover
                 .expiry
-                .resolve(expired_at.and_utc())
+                .resolve(
+                    &common_domain::timezone_history::TimezoneHistory::UTC,
+                    expired_at.and_utc(),
+                )
                 .map(|t| t.naive_utc());
             self.grant(
                 GrantRef::Rollover { invoice, component },
@@ -648,7 +657,10 @@ impl<'a> Simulation<'a> {
             .unwrap_or_else(|| panic!("{payable} is unknown"));
         let expires = months.map(|m| {
             CreditExpiry::Month(m)
-                .resolve(at.and_utc())
+                .resolve(
+                    &common_domain::timezone_history::TimezoneHistory::UTC,
+                    at.and_utc(),
+                )
                 .unwrap()
                 .naive_utc()
         });
@@ -669,11 +681,13 @@ impl<'a> Simulation<'a> {
         let first = self.last_bill.is_none();
         let usage = self.unbilled(at);
         let back = (0..24)
-            .find(|k| self.clock.cycle_start(*k) == at.date())
+            .find(|k| self.clock.cycle_start(*k) == at.utc_day())
             .unwrap_or_else(|| panic!("{invoice} is not issued on a billing day, {ctx}"));
         let period = (
             at,
-            self.clock.cycle_start(back - 1).and_time(NaiveTime::MIN),
+            self.clock
+                .cycle_start(back - 1)
+                .utc_and_time(NaiveTime::MIN),
         );
 
         // Fixed fees and paid packs bill in advance; only fees are payable from currency credit.
@@ -810,7 +824,12 @@ impl<'a> Simulation<'a> {
         for (component, amount, denomination, expiry, rollover) in included {
             let expires = match expiry {
                 CreditExpiry::BillingPeriod => Some(period.1),
-                other => other.resolve(period.0.and_utc()).map(|t| t.naive_utc()),
+                other => other
+                    .resolve(
+                        &common_domain::timezone_history::TimezoneHistory::UTC,
+                        period.0.and_utc(),
+                    )
+                    .map(|t| t.naive_utc()),
             };
             self.grant(
                 GrantRef::PlanCredit { invoice, component },
@@ -956,9 +975,13 @@ impl<'a> Simulation<'a> {
                         .iter()
                         .find(|p| p.code == code)
                         .expect("a scenario promotion code");
-                    let expires = CreditExpiry::Day(promo.expires_after_days)
-                        .resolve(at.and_utc())
-                        .map(|t| t.naive_utc());
+                    let expires =
+                        meteroid_domain::credit::CreditTerm::Days(promo.expires_after_days)
+                            .lapses_at(
+                                &common_domain::timezone_history::TimezoneHistory::UTC,
+                                at.and_utc(),
+                            )
+                            .map(|lapses| lapses.naive_utc());
                     self.grant(
                         GrantRef::PromoCode(code),
                         promo.currency,
@@ -1065,7 +1088,7 @@ impl<'a> Simulation<'a> {
                 .iter()
                 .find_map(|e| e.limit())
                 .expect("a token limit");
-            let start = self.clock.cycle_start(0).and_time(NaiveTime::MIN);
+            let start = self.clock.cycle_start(0).utc_and_time(NaiveTime::MIN);
             let tokens: u64 = self
                 .windows
                 .iter()
@@ -1138,7 +1161,7 @@ fn reference_dates_match_the_story() {
             .unwrap();
         Clock::new(reference_as_of(), history.cycle_age_days)
             .resolve(when)
-            .date()
+            .utc_day()
     };
     let d = |m, day| NaiveDate::from_ymd_opt(2026, m, day).unwrap();
     assert_eq!(date("Tessera Health", cycle(3)), d(6, 29));

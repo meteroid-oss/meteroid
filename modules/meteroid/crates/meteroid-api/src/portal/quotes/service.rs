@@ -425,6 +425,7 @@ pub(crate) async fn quote_portal_details(
     let mut proto_quote = crate::quotes::mapping::quotes::quote_to_proto(
         &detailed_quote.quote,
         Some(detailed_quote.customer.name.clone()),
+        &detailed_quote.customer.timezone_history,
         true,
     );
     proto_quote.trial_plan_name = detailed_quote.trial_plan_name.clone();

@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 
 use chrono::{Months, NaiveDate, NaiveDateTime};
 use common_domain::ids::{BaseId, CustomerId};
+use common_domain::timezone::Timezone;
 use meteroid_domain::StoreResult;
 use meteroid_domain::credit_units::CreditUnitCode;
 use meteroid_domain::eligibility::{CustomerFacts, check};
@@ -42,7 +43,7 @@ pub fn check_scenario(scenario: &Scenario, now: NaiveDateTime) -> StoreResult<()
             ensure(
                 start
                     .checked_add_months(Months::new(term.months))
-                    .is_some_and(|end| end > now.date()),
+                    .is_some_and(|end| end > Timezone::UTC.day_of(now.and_utc())),
                 || {
                     format!(
                         "the quote to {} is sent after its term ended",
@@ -399,7 +400,9 @@ fn check_changes(scenario: &Scenario, now: NaiveDateTime) -> StoreResult<()> {
                 let on = change.on;
                 let name = &customer.name;
                 ensure(
-                    on > previous && on <= now.date() && sub.end_date.is_none_or(|end| on < end),
+                    on > previous
+                        && on <= Timezone::UTC.day_of(now.and_utc())
+                        && sub.end_date.is_none_or(|end| on < end),
                     || {
                         format!(
                             "{name}'s change on {on} is not made after {previous} while its \
@@ -528,7 +531,7 @@ fn is_renewal(start: NaiveDate, months: u32, day: NaiveDate) -> bool {
 /// Each coupon is on plans of the scenario and redeemable at the seed; each one applied is
 /// on a plan in its scope, by a customer its rule lets in, within its redemption limit.
 fn check_coupons(scenario: &Scenario, now: NaiveDateTime) -> StoreResult<()> {
-    let today = now.date();
+    let today = Timezone::UTC.day_of(now.and_utc());
     let mut codes = HashSet::new();
     for coupon in &scenario.coupons {
         ensure(codes.insert(coupon.code), || {
@@ -646,26 +649,27 @@ mod tests {
     use super::*;
     use crate::presets::scenarios::domain::Subscription;
     use crate::presets::scenarios::{ai_credits, beacon, currencies, pulse};
+    use common_domain::timezone::UtcDayOf;
 
     #[test]
     fn every_sandbox_passes() {
         let now = chrono::Utc::now().naive_utc();
-        check_scenario(&pulse::pulse_scenario(now.date()), now).unwrap();
+        check_scenario(&pulse::pulse_scenario(now.utc_day()), now).unwrap();
         check_scenario(&ai_credits::ai_credits_scenario(), now).unwrap();
-        check_scenario(&currencies::currencies_scenario(now.date()), now).unwrap();
+        check_scenario(&currencies::currencies_scenario(now.utc_day()), now).unwrap();
     }
 
     #[test]
     fn a_quote_is_published_before_its_term_ends() {
         let now = chrono::Utc::now().naive_utc();
-        let mut scenario = beacon::hybrid_saas_scenario(now.date(), None);
+        let mut scenario = beacon::hybrid_saas_scenario(now.utc_day(), None);
         check_scenario(&scenario, now).unwrap();
         let quote = scenario
             .quotes
             .iter_mut()
             .find(|q| q.term.is_some() && q.starts_on.is_some())
             .expect("a quote with a term, signed in the past");
-        quote.starts_on = now.date().checked_sub_months(Months::new(13));
+        quote.starts_on = now.utc_day().checked_sub_months(Months::new(13));
         let refused = check_scenario(&scenario, now).unwrap_err();
         assert!(format!("{refused:?}").contains("after its term ended"));
     }
@@ -673,7 +677,7 @@ mod tests {
     #[test]
     fn a_customer_is_sold_a_plan_priced_in_its_currency() {
         let now = chrono::Utc::now().naive_utc();
-        let mut scenario = currencies::currencies_scenario(now.date());
+        let mut scenario = currencies::currencies_scenario(now.utc_day());
         for plan in &mut scenario.plans {
             plan.currency_prices.clear();
         }
@@ -684,7 +688,7 @@ mod tests {
     #[test]
     fn a_coupon_applied_must_exist() {
         let now = chrono::Utc::now().naive_utc();
-        let mut scenario = currencies::currencies_scenario(now.date());
+        let mut scenario = currencies::currencies_scenario(now.utc_day());
         scenario.coupons.clear();
         let refused = check_scenario(&scenario, now).unwrap_err();
         assert!(format!("{refused:?}").contains("unknown coupon"));
@@ -693,7 +697,7 @@ mod tests {
     #[test]
     fn a_coupon_is_redeemed_only_by_who_its_rule_lets_in() {
         let now = chrono::Utc::now().naive_utc();
-        let mut scenario = currencies::currencies_scenario(now.date());
+        let mut scenario = currencies::currencies_scenario(now.utc_day());
         for customer in &mut scenario.customers {
             if customer.currency == "BRL" {
                 customer.custom_properties = serde_json::Value::Null;
@@ -706,7 +710,7 @@ mod tests {
     #[test]
     fn a_coupon_is_redeemed_on_its_plans_only() {
         let now = chrono::Utc::now().naive_utc();
-        let mut scenario = currencies::currencies_scenario(now.date());
+        let mut scenario = currencies::currencies_scenario(now.utc_day());
         for coupon in &mut scenario.coupons {
             coupon.plans = vec!["Business"];
         }
@@ -717,7 +721,7 @@ mod tests {
     #[test]
     fn a_customer_property_must_be_defined() {
         let now = chrono::Utc::now().naive_utc();
-        let mut scenario = currencies::currencies_scenario(now.date());
+        let mut scenario = currencies::currencies_scenario(now.utc_day());
         scenario.customer_properties.clear();
         let refused = check_scenario(&scenario, now).unwrap_err();
         assert!(format!("{refused:?}").contains("undefined customer property student"));
@@ -726,7 +730,7 @@ mod tests {
     #[test]
     fn a_switch_is_never_a_new_subscription() {
         let now = chrono::Utc::now().naive_utc();
-        let mut scenario = pulse::pulse_scenario(now.date());
+        let mut scenario = pulse::pulse_scenario(now.utc_day());
         let switched = scenario
             .customers
             .iter_mut()
@@ -745,7 +749,7 @@ mod tests {
     #[test]
     fn seats_removed_wait_for_a_renewal() {
         let now = chrono::Utc::now().naive_utc();
-        let mut scenario = pulse::pulse_scenario(now.date());
+        let mut scenario = pulse::pulse_scenario(now.utc_day());
         let contracted = scenario
             .customers
             .iter_mut()

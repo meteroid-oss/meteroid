@@ -6,7 +6,8 @@
 //! the open billing cycle has been running `cycle_age_days`, which fixes the billing day, and
 //! earlier cycles fall on that day of earlier months.
 
-use chrono::{Datelike, Duration, Months, NaiveDate, NaiveDateTime, NaiveTime};
+use chrono::{Datelike, Duration, Months, NaiveDate, NaiveDateTime};
+use common_domain::timezone::Timezone;
 use meteroid_domain::price_components::CreditExpiry;
 use rust_decimal::Decimal;
 
@@ -96,7 +97,8 @@ pub struct Clock {
 
 impl Clock {
     pub fn new(as_of: NaiveDateTime, cycle_age_days: u32) -> Self {
-        let current_start = as_of.date() - Duration::days(i64::from(cycle_age_days));
+        let current_start =
+            Timezone::UTC.day_of(as_of.and_utc()) - Duration::days(i64::from(cycle_age_days));
         Clock {
             as_of,
             billing_day: current_start.day(),
@@ -123,7 +125,7 @@ impl Clock {
     pub fn resolve(&self, when: When) -> NaiveDateTime {
         match when {
             When::Cycle { back, offset } => {
-                self.cycle_start(back).and_time(NaiveTime::MIN) + offset
+                Timezone::UTC.start_of(self.cycle_start(back)).naive_utc() + offset
             }
             When::Ago(d) => self.as_of - d,
         }
@@ -382,10 +384,17 @@ pub struct ExpectedGrant {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Expiry {
     At(When),
-    /// `expiry` after `from` (a payment, a redemption or an earlier expiry).
+    /// `expiry` after `from` (a payment or an earlier expiry), on the UTC calendar every seeded
+    /// customer bills on.
     After {
         from: When,
         expiry: CreditExpiry,
+    },
+    /// A promo code's credit: whole days after the instant it was granted, rounded up to the
+    /// customer's next midnight (OQ20).
+    DaysAfterGrant {
+        granted: When,
+        days: u32,
     },
 }
 
@@ -394,8 +403,19 @@ impl Expiry {
         match self {
             Expiry::At(when) => Some(clock.resolve(*when)),
             Expiry::After { from, expiry } => expiry
-                .resolve(clock.resolve(*from).and_utc())
+                .resolve(
+                    &common_domain::timezone_history::TimezoneHistory::UTC,
+                    clock.resolve(*from).and_utc(),
+                )
                 .map(|at| at.naive_utc()),
+            Expiry::DaysAfterGrant { granted, days } => {
+                meteroid_domain::credit::CreditTerm::Days(*days)
+                    .lapses_at(
+                        &common_domain::timezone_history::TimezoneHistory::UTC,
+                        clock.resolve(*granted).and_utc(),
+                    )
+                    .map(|at| at.naive_utc())
+            }
         }
     }
 }
@@ -422,13 +442,14 @@ pub fn resolve_events(history: &History, clock: &Clock) -> Vec<(NaiveDateTime, A
 #[cfg(test)]
 mod tests {
     use super::*;
+    use common_domain::timezone::UtcDay;
     use meteroid_domain::BillingPeriodEnum;
     use meteroid_domain::utils::periods::find_period_containing_date;
 
     fn at(y: i32, m: u32, d: u32, h: u32) -> NaiveDateTime {
         NaiveDate::from_ymd_opt(y, m, d)
             .unwrap()
-            .and_hms_opt(h, 0, 0)
+            .utc_and_hms_opt(h, 0, 0)
             .unwrap()
     }
 

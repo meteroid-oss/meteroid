@@ -4,6 +4,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use common_domain::ids::{
     CustomerId, OrganizationId, SubscriptionId, SubscriptionPhaseId, TenantId,
 };
+use common_domain::timezone::Timezone;
 use diesel::sql_types::{Bool, Date, Int4, Int8, Nullable, Numeric, Text, Uuid as SqlUuid};
 use diesel::{Insertable, Queryable, QueryableByName, Selectable};
 
@@ -30,6 +31,12 @@ pub struct RenewalCandidateRow {
     pub customer_id: CustomerId,
     #[diesel(sql_type = Text)]
     pub customer_name: String,
+    /// The zone from the customer's last switch on: read with `timezone_history` through
+    /// `timezone_history()`, never alone.
+    #[diesel(sql_type = Text)]
+    pub timezone: Timezone,
+    #[diesel(sql_type = Nullable<diesel::sql_types::Jsonb>)]
+    pub timezone_history: Option<serde_json::Value>,
     #[diesel(sql_type = Text)]
     pub plan_name: String,
     #[diesel(sql_type = Text)]
@@ -75,4 +82,13 @@ pub struct RenewalNoticeRow {
     pub mode: String,
     pub audience: String,
     pub notified_at: DateTime<Utc>,
+}
+
+impl RenewalCandidateRow {
+    /// Its customer's zones (ADR-0029).
+    pub fn timezone_history(
+        &self,
+    ) -> crate::DbResult<common_domain::timezone_history::TimezoneHistory> {
+        crate::customers::stored_history(self.timezone, self.timezone_history.clone())
+    }
 }

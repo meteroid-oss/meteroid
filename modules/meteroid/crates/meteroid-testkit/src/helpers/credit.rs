@@ -1,6 +1,7 @@
 //! Customer credit reads and grants every credit test states its amounts through.
 use chrono::{DateTime, Utc};
 use common_domain::ids::{BaseId, CreditGrantId, CustomerId, ProductId, SubscriptionId, TenantId};
+use common_domain::timezone::Timezone;
 use meteroid_domain::credit::{
     CreditApplication, CreditCost, CreditWallet, GrantClassification, GrantScope,
 };
@@ -395,7 +396,7 @@ pub async fn pack_subscription(
         PlanVersionId::from(derived("credit-pack-plan-version")),
     );
     let now = common_clock::now().naive_utc();
-    let today = now.date();
+    let today = Timezone::UTC.day_of(now.and_utc());
     conn.transaction(async |tx| {
         PlanRowNew {
             id: plan_id,

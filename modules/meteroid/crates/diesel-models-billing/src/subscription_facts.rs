@@ -1,6 +1,7 @@
 //! A subscription's dated facts: its plan windows, trial, settled start and endings.
 use chrono::{NaiveDate, NaiveDateTime};
 use common_domain::ids::{PlanVersionId, SubscriptionId, TenantId};
+use common_domain::timezone_history::TimezoneHistory;
 use diesel::{Insertable, Queryable, QueryableByName, Selectable};
 use uuid::Uuid;
 
@@ -119,7 +120,9 @@ pub struct SubscriptionEndingRow {
 
 impl SubscriptionEndingRow {
     /// A cancellation requested after the day it ends.
-    pub fn is_backdated_cancellation(&self) -> bool {
-        self.kind == ENDING_CANCEL && self.requested_at.date() > self.at.date()
+    pub fn is_backdated_cancellation(&self, timezone_history: &TimezoneHistory) -> bool {
+        self.kind == ENDING_CANCEL
+            && timezone_history.day_of(self.requested_at.and_utc())
+                > timezone_history.day_of(self.at.and_utc())
     }
 }

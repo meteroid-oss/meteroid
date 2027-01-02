@@ -1,11 +1,14 @@
+use common_domain::timezone_history::TimezoneHistory;
 use std::collections::BTreeSet;
 
+use common_domain::timezone::Timezone;
 use rust_decimal::Decimal;
 use uuid::Uuid;
 
 use super::*;
 use crate::charge::{ChargeKind, Denomination, Fee};
 use crate::facts::{AfterTrial, Billing, Ending, EndingKind, FeeFact, PlanWindow, Start, Trial};
+use common_domain::timezone::UtcDay;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 struct TestFee {
@@ -53,7 +56,7 @@ fn d(y: i32, m: u32, day: u32) -> NaiveDate {
 }
 
 fn at(y: i32, m: u32, day: u32, h: u32) -> DateTime<Utc> {
-    d(y, m, day).and_hms_opt(h, 0, 0).unwrap().and_utc()
+    d(y, m, day).utc_and_hms_opt(h, 0, 0).unwrap().and_utc()
 }
 
 fn id<T: From<Uuid>>(n: u128) -> T {
@@ -73,6 +76,7 @@ fn plan(version: u128, from: NaiveDate, cadence: u32, origin: NaiveDate) -> Plan
 /// Started on `start` with no checkout (settled then), on plan version 100.
 fn subscription(start: NaiveDate, anchor: u32, cadence: u32) -> Facts<TestFee> {
     Facts {
+        timezone_history: TimezoneHistory::UTC,
         subscription: id(1),
         billing_day_anchor: anchor,
         start: Start {
@@ -449,10 +453,11 @@ fn a_cancellation_applies_at_its_instant() {
     facts
         .fees
         .push(fee(20, 2, d(2024, 1, 1), Billing::Arrears, 3_100));
-    facts.ending = Some(Ending {
-        at: at(2024, 1, 20, 0),
-        kind: EndingKind::Cancel,
-    });
+    facts.ending = Some(Ending::new(
+        &common_domain::timezone_history::TimezoneHistory::UTC,
+        at(2024, 1, 20, 0),
+        EndingKind::Cancel,
+    ));
     let mut controller = Controller::inserted(&facts, at(2023, 12, 15, 0));
     controller.apply(&facts, at(2024, 1, 1, 1));
     assert_eq!(controller.written, vec![recurring(d(2024, 1, 1))]);
@@ -485,10 +490,11 @@ fn a_cancellation_before_the_start_settled_bills_nothing() {
     facts.start.settled = None;
     facts.start.checkout = true;
     facts.fees.push(fixed(10, 1, d(2024, 1, 1), 3_100));
-    facts.ending = Some(Ending {
-        at: at(2024, 1, 5, 12),
-        kind: EndingKind::Cancel,
-    });
+    facts.ending = Some(Ending::new(
+        &common_domain::timezone_history::TimezoneHistory::UTC,
+        at(2024, 1, 5, 12),
+        EndingKind::Cancel,
+    ));
     let mut controller = Controller::inserted(&facts, at(2023, 12, 15, 0));
 
     let cancelled = controller.apply(&facts, at(2024, 1, 10, 0));
@@ -624,10 +630,11 @@ fn the_step_is_idempotent_and_the_same_run_daily_or_late() {
         ..fixed(10, 1, d(2024, 1, 1), 3_100)
     });
     facts.fees.push(fixed(20, 2, d(2024, 4, 1), 5_000));
-    facts.ending = Some(Ending {
-        at: at(2024, 5, 10, 0),
-        kind: EndingKind::Cancel,
-    });
+    facts.ending = Some(Ending::new(
+        &common_domain::timezone_history::TimezoneHistory::UTC,
+        at(2024, 5, 10, 0),
+        EndingKind::Cancel,
+    ));
 
     let mut daily = Controller::inserted(&facts, at(2023, 12, 20, 0));
     let mut transitions = Vec::new();
@@ -771,10 +778,11 @@ fn an_ending_on_the_start_day_opens_the_invoice_of_its_usage() {
     facts
         .fees
         .push(fee(30, 3, d(2024, 1, 1), Billing::Arrears, 0));
-    facts.ending = Some(Ending {
-        at: at(2024, 1, 1, 14),
-        kind: EndingKind::Cancel,
-    });
+    facts.ending = Some(Ending::new(
+        &common_domain::timezone_history::TimezoneHistory::UTC,
+        at(2024, 1, 1, 14),
+        EndingKind::Cancel,
+    ));
 
     let ended = metered_step(&facts, at(2024, 1, 1, 1), at(2024, 1, 1, 15), &[]);
     assert_eq!(slots(&ended), vec![recurring(d(2024, 1, 1))]);
@@ -790,14 +798,19 @@ fn an_ending_after_its_day_was_invoiced_is_due_once_its_usage_window_closed() {
     facts
         .fees
         .push(fee(30, 3, d(2024, 1, 1), Billing::Arrears, 0));
-    facts.ending = Some(Ending {
-        at: at(2024, 2, 1, 14),
-        kind: EndingKind::Cancel,
-    });
+    facts.ending = Some(Ending::new(
+        &common_domain::timezone_history::TimezoneHistory::UTC,
+        at(2024, 2, 1, 14),
+        EndingKind::Cancel,
+    ));
     let written = [recurring(d(2024, 1, 1)), recurring(d(2024, 2, 1))];
 
     let open = metered_step(&facts, at(2024, 2, 1, 1), at(2024, 2, 1, 10), &written);
     assert!(!slots(&open).contains(&DocumentSlot::Final));
     let ended = metered_step(&facts, at(2024, 2, 1, 1), at(2024, 2, 1, 15), &written);
     assert!(slots(&ended).contains(&DocumentSlot::Final));
+}
+
+fn midnight(day: NaiveDate) -> DateTime<Utc> {
+    Timezone::UTC.start_of(day)
 }

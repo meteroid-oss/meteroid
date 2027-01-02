@@ -154,17 +154,22 @@ impl CheckoutSessionsInterface for Store {
         if let meteroid_domain::trials::TrialRequest::Custom { free, .. } = &params.trial {
             meteroid_domain::trials::refuse_billed(*free)?;
         }
+        let mut conn = self.get_conn().await?;
+        let timezone_history = diesel_models::customers::CustomerRow::timezone_history_of(
+            &mut conn,
+            params.tenant_id,
+            params.customer_id,
+        )
+        .await
+        .map_err(Into::<Report<StoreError>>::into)?;
+        let today = timezone_history.day_of(common_clock::now());
         // Only a self-serve checkout creates its subscription, from this start.
         if params.checkout_type == CheckoutType::SelfServe
             && let Some(start) = params.billing_start_date
         {
-            meteroid_domain::subscription_start::check_checkout_start(
-                start,
-                common_clock::now().date_naive(),
-            )
-            .map_err(|message| Report::new(StoreError::InvalidArgument(message)))?;
+            meteroid_domain::subscription_start::check_checkout_start(start, today)
+                .map_err(|message| Report::new(StoreError::InvalidArgument(message)))?;
         }
-        let mut conn = self.get_conn().await?;
 
         // Refused now rather than ignored when the customer pays.
         if params.coupon_ids.is_empty()
@@ -250,9 +255,7 @@ impl CheckoutSessionsInterface for Store {
                 &mut conn,
                 params.tenant_id,
                 resource_id,
-                params
-                    .billing_start_date
-                    .unwrap_or_else(|| common_clock::now().date_naive()),
+                params.billing_start_date.unwrap_or(today),
                 params.end_date,
                 None,
             )
@@ -270,7 +273,7 @@ impl CheckoutSessionsInterface for Store {
         } else {
             meteroid_domain::SaleWarnings::default()
         };
-        let row_new: CheckoutSessionRowNew = params.try_into_row()?;
+        let row_new: CheckoutSessionRowNew = params.try_into_row(&timezone_history)?;
 
         let row = row_new
             .insert(&mut conn)

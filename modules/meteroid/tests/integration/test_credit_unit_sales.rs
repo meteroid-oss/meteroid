@@ -18,6 +18,7 @@ use diesel::{ExpressionMethods, QueryDsl, SelectableHelper};
 use diesel_models::customer_credit::{CreditPurchaseRow, CustomerCreditOperationRow};
 use diesel_models::run::RunQueryDsl;
 
+use common_domain::timezone::{UtcDay, UtcDayOf};
 use diesel_models::products::ProductRowNew;
 use meteroid::workers::pgmq::processors::run_once_invoice_orchestration;
 use meteroid_domain::InvoicingEntityPatch;
@@ -560,6 +561,7 @@ async fn customer_in(setup: &MeteroidSetup, currency: &str) -> TestResult<Custom
     };
     let mut conn = setup.store.get_conn().await.map_err(test_error)?;
     CustomerRowNew {
+        timezone: common_domain::timezone::Timezone::UTC,
         id: customer_id,
         name: format!("{currency} buyer"),
         created_at: Some(chrono::Utc::now().naive_utc()),
@@ -737,8 +739,8 @@ async fn a_backdated_unit_sale_funds_its_credits_from_the_payment() -> TestResul
     let (_, wallet) = sellable(&setup).await?;
     let at = |days: i64| {
         (chrono::Utc::now() - chrono::Duration::days(days))
-            .date_naive()
-            .and_hms_opt(9, 30, 0)
+            .utc_day()
+            .utc_and_hms_opt(9, 30, 0)
             .expect("valid time")
             .and_utc()
     };
@@ -755,7 +757,7 @@ async fn a_backdated_unit_sale_funds_its_credits_from_the_payment() -> TestResul
         .await
         .map_err(test_error)?;
     let invoice = sold.invoice.invoice;
-    assert_eq!(invoice.invoice_date, sold_at.date_naive());
+    assert_eq!(invoice.invoice_date, sold_at.utc_day());
     assert_eq!(invoice.finalized_at, Some(sold_at.naive_utc()));
     assert_eq!(
         (invoice.subtotal, invoice.tax_amount, invoice.total),

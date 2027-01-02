@@ -36,6 +36,7 @@ use crate::presets::scenarios::domain::{
 };
 use crate::presets::scenarios::timeline::{Action, Event, When};
 use chrono::{Datelike, Days, Duration, Months, NaiveDate};
+use common_domain::timezone::Timezone;
 use meteroid_domain::credit_exhausted::{CreditExhaustedRule, UsageAtZero};
 use meteroid_domain::customer_acquisition::{AcquisitionCapture as Via, AcquisitionMotion};
 use meteroid_domain::eligibility::{Eligibility, PropertyMatch};
@@ -1211,7 +1212,10 @@ fn customers(now: NaiveDate) -> Vec<Customer> {
 
 /// The template as of today: the history spans the trailing year whenever it is created.
 pub fn scenario(quote_templates: Arc<dyn QuoteTemplateWriter>) -> Scenario {
-    hybrid_saas_scenario(chrono::Utc::now().naive_utc().date(), Some(quote_templates))
+    hybrid_saas_scenario(
+        Timezone::UTC.day_of(chrono::Utc::now()),
+        Some(quote_templates),
+    )
 }
 
 pub fn hybrid_saas_scenario(
@@ -1419,6 +1423,7 @@ fn without_credit(components: Vec<PriceComponent>) -> Vec<PriceComponent> {
 mod tests {
     use super::*;
     use crate::presets::check_scenario;
+    use common_domain::timezone::UtcDay;
 
     fn scenario() -> Scenario {
         hybrid_saas_scenario(NaiveDate::from_ymd_opt(2026, 11, 29).unwrap(), None)
@@ -1451,7 +1456,7 @@ mod tests {
             &core,
             NaiveDate::from_ymd_opt(2026, 11, 29)
                 .unwrap()
-                .and_hms_opt(0, 0, 0)
+                .utc_and_hms_opt(0, 0, 0)
                 .unwrap(),
         )
         .expect("the core cut passes the preconditions");
@@ -1550,7 +1555,7 @@ mod tests {
     fn the_scenario_passes_the_seed_preconditions() {
         let now = NaiveDate::from_ymd_opt(2026, 11, 29)
             .unwrap()
-            .and_hms_opt(12, 0, 0)
+            .utc_and_hms_opt(12, 0, 0)
             .unwrap();
         check_scenario(&scenario(), now).unwrap();
     }
@@ -1562,7 +1567,7 @@ mod tests {
     fn a_switch_changes_its_one_subscription_whatever_the_day() {
         let mut day = NaiveDate::from_ymd_opt(2026, 1, 1).unwrap();
         for _ in 0..400 {
-            let at = day.and_hms_opt(12, 0, 0).unwrap();
+            let at = day.utc_and_hms_opt(12, 0, 0).unwrap();
             check_scenario(&hybrid_saas_scenario(day, None), at)
                 .unwrap_or_else(|e| panic!("{day}: {e:?}"));
             day += Duration::days(1);

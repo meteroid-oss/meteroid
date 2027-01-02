@@ -229,6 +229,18 @@ message GetCustomerHierarchyResponse {
   CustomerHierarchy hierarchy = 1;
 }
 
+message GetEarliestTimezoneChangeDayRequest {
+  string customer_id = 1;
+  // The IANA timezone the customer would move to.
+  string timezone = 2;
+}
+
+message GetEarliestTimezoneChangeDayResponse {
+  // The first day a change to `timezone` can take effect for the customer (YYYY-MM-DD): today
+  // before it is billed, else tomorrow in both its current zone and the new one.
+  string effective_on = 1;
+}
+
 service CustomersService {
   rpc CreateCustomer(CreateCustomerRequest) returns (CreateCustomerResponse) {}
   rpc UpdateCustomer(UpdateCustomerRequest) returns (UpdateCustomerResponse) {}
@@ -251,5 +263,6 @@ service CustomersService {
   // Assign / unassign the account owner for one or more customers.
   rpc AssignCustomerOwner(AssignCustomerOwnerRequest) returns (AssignCustomerOwnerResponse) {}
   rpc GetCustomerHierarchy(GetCustomerHierarchyRequest) returns (GetCustomerHierarchyResponse) {}
+  rpc GetEarliestTimezoneChangeDay(GetEarliestTimezoneChangeDayRequest) returns (GetEarliestTimezoneChangeDayResponse) {}
 }
 

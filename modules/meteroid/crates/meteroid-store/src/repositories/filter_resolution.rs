@@ -3,8 +3,9 @@
 //! JSONB shape; resolve built-in ("native") fields against a static per-list registry
 //! ([`native_fields`]) that names each field's SQL column and type.
 
-use chrono::{DateTime, Duration, NaiveDate, NaiveDateTime};
+use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveDateTime};
 use common_domain::ids::{BaseId, CustomerId, PlanId, UserId};
+use common_domain::timezone::Timezone;
 use diesel_models::extend::filtering::{
     CmpOp, CpFilter, CpKind, ListFilter, NativeCast, NativeFilter, NativeKind,
 };
@@ -316,10 +317,10 @@ const SUBSCRIPTION_FIELDS: &[NativeField] = &[
         NativeType::Date,
     ),
     // Past due as its page badges it: an invoice the receivables read (its own, or a consolidated
-    // one it is part of) due before today or with a failed charge.
+    // one it is part of) due before today on its customer's calendar, or with a failed charge.
     field(
         "payment",
-        "(CASE WHEN EXISTS (SELECT 1 FROM invoice i \
+        "(CASE WHEN EXISTS (SELECT 1 FROM invoice i JOIN customer ic ON ic.id = i.customer_id \
           WHERE i.tenant_id = subscription.tenant_id \
             AND (i.subscription_id = subscription.id OR i.id IN ( \
               SELECT m.consolidated_into_invoice_id FROM invoice m \
@@ -328,7 +329,8 @@ const SUBSCRIPTION_FIELDS: &[NativeField] = &[
             AND i.status = 'FINALIZED' AND i.consolidated_into_invoice_id IS NULL \
             AND i.voided_at IS NULL AND i.marked_as_uncollectible_at IS NULL \
             AND i.amount_due > 0 AND i.payment_status IN ('UNPAID', 'PARTIALLY_PAID', 'ERRORED') \
-            AND (i.payment_status = 'ERRORED' OR i.due_at::date < ({now} AT TIME ZONE 'UTC')::date \
+            AND (i.payment_status = 'ERRORED' \
+              OR i.due_at::date < billing_day(customer_zone_at(ic.timezone, ic.timezone_history, {now}), {now}) \
               OR EXISTS (SELECT 1 FROM payment_transaction t \
                 WHERE t.tenant_id = i.tenant_id AND t.invoice_id = i.id AND t.status = 'FAILED' \
                   AND t.payment_type IN ('PAYMENT', 'TOP_UP', 'AUTO_TOPUP')))) \
@@ -443,9 +445,11 @@ fn parse_date(s: &str, id: &str) -> StoreResult<NaiveDate> {
     if let Ok(d) = NaiveDate::parse_from_str(s, "%Y-%m-%d") {
         return Ok(d);
     }
+    // The day the value states, in its own offset.
     DateTime::parse_from_rfc3339(s)
-        .map(|dt| dt.date_naive())
-        .map_err(|_| invalid_arg(format!("invalid date '{s}' for '{id}'")))
+        .ok()
+        .and_then(|dt| NaiveDate::from_ymd_opt(dt.year(), dt.month(), dt.day()))
+        .ok_or_else(|| invalid_arg(format!("invalid date '{s}' for '{id}'")))
 }
 
 /// A date-only value is a whole day; a full timestamp is an instant.
@@ -464,10 +468,6 @@ fn parse_time(s: &str, id: &str) -> StoreResult<TimeValue> {
     NaiveDateTime::parse_from_str(s, "%Y-%m-%dT%H:%M")
         .map(TimeValue::Instant)
         .map_err(|_| invalid_arg(format!("invalid date/time '{s}' for '{id}'")))
-}
-
-fn midnight(d: NaiveDate) -> NaiveDateTime {
-    d.and_hms_opt(0, 0, 0).expect("valid midnight")
 }
 
 /// Formats a UTC instant for a `CAST(... AS timestamp[tz])`.
@@ -608,31 +608,32 @@ fn resolve_native(
         T::Timestamp | T::Timestamptz => {
             let tz = matches!(f.ty, T::Timestamptz);
             let t = |i| parse_time(nth(values, i, id)?, id);
+            // Tenant list filters count days in UTC.
+            let day_start = |d: NaiveDate| Timezone::UTC.start_of(d).naive_utc();
+            let next_day_start = |d: NaiveDate| day_start(d + Duration::days(1));
             // A whole day: "before" excludes it, "after" starts the next day, a range includes both
             // ends in full.
             let kind = match op {
                 Op::Before => {
                     let at = match t(0)? {
-                        TimeValue::Day(d) => midnight(d),
+                        TimeValue::Day(d) => day_start(d),
                         TimeValue::Instant(i) => i,
                     };
                     NativeKind::Cmp(CmpOp::Lt, ts_text(at, tz))
                 }
                 Op::After => match t(0)? {
                     TimeValue::Day(d) => {
-                        NativeKind::Cmp(CmpOp::Gte, ts_text(midnight(d) + Duration::days(1), tz))
+                        NativeKind::Cmp(CmpOp::Gte, ts_text(next_day_start(d), tz))
                     }
                     TimeValue::Instant(i) => NativeKind::Cmp(CmpOp::Gt, ts_text(i, tz)),
                 },
                 _ => {
                     let lo = match t(0)? {
-                        TimeValue::Day(d) => midnight(d),
+                        TimeValue::Day(d) => day_start(d),
                         TimeValue::Instant(i) => i,
                     };
                     let hi = match t(1)? {
-                        TimeValue::Day(d) => {
-                            midnight(d) + Duration::days(1) - Duration::microseconds(1)
-                        }
+                        TimeValue::Day(d) => next_day_start(d) - Duration::microseconds(1),
                         TimeValue::Instant(i) => i,
                     };
                     NativeKind::Between(ts_text(lo, tz), ts_text(hi, tz))

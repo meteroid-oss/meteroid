@@ -75,16 +75,16 @@ impl InvoiceRow {
 }
 
 impl CreditNoteRow {
-    /// The credit notes finalized over `[from, to)` (voided since included), each with the date
-    /// of the invoice it credits, in `(finalized_at, id)` order after `after`. The note a void
-    /// issues is left out: the void reverses its invoice itself.
+    /// The credit notes issued (voided since included) with an `issue_date` within `[from, to]`,
+    /// each with the date of the invoice it credits, in `(issue_date, id)` order after `after`.
+    /// The note a void issues is left out: the void reverses its invoice itself.
     pub async fn list_for_tax_report_page(
         conn: &mut PgConn,
         param_tenant_id: TenantId,
-        from: NaiveDateTime,
-        to: NaiveDateTime,
+        from: NaiveDate,
+        to: NaiveDate,
         param_invoicing_entity_id: Option<InvoicingEntityId>,
-        after: Option<(NaiveDateTime, CreditNoteId)>,
+        after: Option<(NaiveDate, CreditNoteId)>,
         limit: i64,
     ) -> DbResult<Vec<(CreditNoteRow, NaiveDate)>> {
         use crate::schema::credit_note::dsl as cn_dsl;
@@ -100,24 +100,24 @@ impl CreditNoteRow {
             .filter(cn_dsl::tenant_id.eq(param_tenant_id))
             .filter(cn_dsl::status.eq_any([CreditNoteStatus::Finalized, CreditNoteStatus::Voided]))
             .filter(cn_dsl::voids_invoice.eq(false))
-            .filter(cn_dsl::finalized_at.ge(from))
-            .filter(cn_dsl::finalized_at.lt(to))
+            .filter(cn_dsl::issue_date.ge(from))
+            .filter(cn_dsl::issue_date.le(to))
             .select((CreditNoteRow::as_select(), i_dsl::invoice_date))
             .into_boxed();
 
         if let Some(entity_id) = param_invoicing_entity_id {
             query = query.filter(cn_dsl::invoicing_entity_id.eq(entity_id));
         }
-        if let Some((after_at, after_id)) = after {
+        if let Some((after_date, after_id)) = after {
             query = query.filter(
-                cn_dsl::finalized_at.gt(after_at).or(cn_dsl::finalized_at
-                    .eq(after_at)
+                cn_dsl::issue_date.gt(after_date).or(cn_dsl::issue_date
+                    .eq(after_date)
                     .and(cn_dsl::id.gt(after_id))),
             );
         }
 
         let query = query
-            .order((cn_dsl::finalized_at.asc(), cn_dsl::id.asc()))
+            .order((cn_dsl::issue_date.asc(), cn_dsl::id.asc()))
             .limit(limit);
         let query = crate::debug_sql(query);
 

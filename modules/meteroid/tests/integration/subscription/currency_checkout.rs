@@ -16,6 +16,7 @@ use rust_decimal_macros::dec;
 use crate::data::ids::*;
 use crate::data::plans::{PlanSeed, SeedComp, SeedPrice};
 use crate::harness::{TestEnv, test_env};
+use common_domain::timezone::UtcDay;
 
 fn priced(id: PriceId, cadence: DieselBillingPeriodEnum, rate: Decimal) -> SeedPrice {
     SeedPrice {
@@ -113,7 +114,7 @@ async fn previewed_rate(env: &TestEnv, session: &CheckoutSession) -> Decimal {
 #[tokio::test]
 async fn a_checkout_previews_the_price_of_its_option_in_the_customers_currency() {
     let env = test_env().await;
-    env.set_now(start().and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(start().utc_and_hms_opt(9, 0, 0).unwrap().and_utc());
     let version = pro_plan(&env, "EUR").await;
     let store = env.store();
 
@@ -159,7 +160,7 @@ async fn a_checkout_previews_the_price_of_its_option_in_the_customers_currency()
 #[tokio::test]
 async fn a_coupon_code_is_redeemed_in_the_currency_the_checkout_bills() {
     let env = test_env().await;
-    env.set_now(start().and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(start().utc_and_hms_opt(9, 0, 0).unwrap().and_utc());
     let store = env.store();
     let in_usd = pro_plan(&env, "USD").await;
     env.set_customer_currency(CUST_UBER_ID, "USD").await;
@@ -213,7 +214,7 @@ async fn a_coupon_code_is_redeemed_in_the_currency_the_checkout_bills() {
 #[tokio::test]
 async fn a_preview_refuses_a_coupon_scoped_to_another_plan() {
     let env = test_env().await;
-    env.set_now(start().and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(start().utc_and_hms_opt(9, 0, 0).unwrap().and_utc());
     let store = env.store();
     let version = pro_plan(&env, "EUR").await;
     let other = PlanId::new();

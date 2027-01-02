@@ -3,6 +3,7 @@
 use crate::data::ids::METRIC_BANDWIDTH;
 use crate::meteroid_it::container::SeedLevel;
 use crate::{helpers, meteroid_it};
+use common_domain::timezone::UtcDayOf;
 use meteroid_grpc::meteroid::api::ratecards::v1 as grpc;
 use tonic::Code;
 
@@ -587,7 +588,7 @@ async fn a_cost_card_takes_a_correction_of_a_past_day() {
         )
         .await
         .expect("a cost card");
-    let today = common_clock::now().date_naive();
+    let today = common_clock::now().utc_day();
     let past = today - chrono::Days::new(10);
     let write = |rate| RateCardRatesSet {
         effective_from: Some(past),

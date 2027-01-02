@@ -1237,7 +1237,7 @@ impl InvoiceReminderUpdates {
 pub const LIST_REMINDER_CANDIDATES_SQL: &str = "\
 SELECT i.id AS invoice_id, i.customer_id, i.due_at, i.finalized_at, \
        GREATEST(i.due_at, i.finalized_at) AS anchor, \
-       c.payment_reminder_sequence_id AS customer_override_id \
+       c.payment_reminder_sequence_id AS customer_override_id, c.timezone, c.timezone_history \
 FROM invoice i \
 JOIN tenant t ON t.id = i.tenant_id AND t.status = 'ACTIVE' AND t.email_delivery_mode <> 'OFF' \
 JOIN customer c ON c.id = i.customer_id \
@@ -1317,6 +1317,10 @@ pub struct ReminderCandidateRow {
     pub anchor: NaiveDateTime,
     #[diesel(sql_type = sql_types::Nullable<sql_types::Uuid>)]
     pub customer_override_id: Option<PaymentReminderSequenceId>,
+    #[diesel(sql_type = sql_types::Text)]
+    timezone: common_domain::timezone::Timezone,
+    #[diesel(sql_type = sql_types::Nullable<sql_types::Jsonb>)]
+    timezone_history: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, QueryableByName)]
@@ -1352,6 +1356,10 @@ pub struct ReminderInFlightRow {
     pub due_at: NaiveDateTime,
     #[diesel(sql_type = sql_types::Timestamp)]
     pub finalized_at: NaiveDateTime,
+    #[diesel(sql_type = sql_types::Text)]
+    timezone: common_domain::timezone::Timezone,
+    #[diesel(sql_type = sql_types::Nullable<sql_types::Jsonb>)]
+    timezone_history: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, QueryableByName)]
@@ -1507,8 +1515,10 @@ impl InvoicePaymentReminderRow {
         invoicing_entity_id: InvoicingEntityId,
     ) -> DbResult<Vec<ReminderInFlightRow>> {
         diesel::sql_query(
-            "SELECT r.invoice_id, r.sequence_id, r.last_offset_days, i.due_at, i.finalized_at \
+            "SELECT r.invoice_id, r.sequence_id, r.last_offset_days, i.due_at, i.finalized_at, \
+                    c.timezone, c.timezone_history \
              FROM invoice_payment_reminder r JOIN invoice i ON i.id = r.invoice_id \
+             JOIN customer c ON c.id = i.customer_id \
              WHERE r.tenant_id = $1 AND i.invoicing_entity_id = $2 AND r.state = 'ENROLLED' \
                AND r.stopped_at IS NULL AND r.next_reminder_at IS NOT NULL \
                AND r.sequence_id IS NOT NULL AND i.due_at IS NOT NULL AND i.finalized_at IS NOT NULL",
@@ -1519,6 +1529,69 @@ impl InvoicePaymentReminderRow {
         .await
         .attach("Error while listing in-flight payment reminders")
         .into_db_result()
+    }
+}
+
+impl ReminderCandidateRow {
+    /// Its customer's zones, in which its reminders are sent.
+    pub fn timezone_history(&self) -> DbResult<common_domain::timezone_history::TimezoneHistory> {
+        diesel_models_core::customers::stored_history(self.timezone, self.timezone_history.clone())
+    }
+}
+
+impl ReminderInFlightRow {
+    /// Its customer's zones, in which its reminders are sent.
+    pub fn timezone_history(&self) -> DbResult<common_domain::timezone_history::TimezoneHistory> {
+        diesel_models_core::customers::stored_history(self.timezone, self.timezone_history.clone())
+    }
+}
+
+/// A customer's stored instants, read and moved when its zones change (ADR-0029).
+impl InvoicePaymentReminderRow {
+    /// The reminders of the customer's invoices with a send slot or pause at or after `from`.
+    pub async fn scheduled_of_customer_from(
+        conn: &mut PgConn,
+        customer_id: common_domain::ids::CustomerId,
+        from: NaiveDateTime,
+    ) -> DbResult<Vec<Self>> {
+        use crate::schema::invoice::dsl as i;
+        use crate::schema::invoice_payment_reminder::dsl as r;
+        use diesel::{BoolExpressionMethods, SelectableHelper};
+
+        r::invoice_payment_reminder
+            .filter(
+                r::invoice_id.eq_any(
+                    i::invoice
+                        .filter(i::customer_id.eq(customer_id))
+                        .select(i::id),
+                ),
+            )
+            .filter(r::next_reminder_at.ge(from).or(r::paused_until.ge(from)))
+            .select(Self::as_select())
+            .load(conn)
+            .await
+            .attach("Error while reading a customer's reminder slots")
+            .into_db_result()
+    }
+
+    pub async fn move_slots(
+        conn: &mut PgConn,
+        invoice_id: InvoiceId,
+        next_reminder_at: Option<NaiveDateTime>,
+        paused_until: Option<NaiveDateTime>,
+    ) -> DbResult<()> {
+        use crate::schema::invoice_payment_reminder::dsl as r;
+
+        diesel::update(r::invoice_payment_reminder.filter(r::invoice_id.eq(invoice_id)))
+            .set((
+                r::next_reminder_at.eq(next_reminder_at),
+                r::paused_until.eq(paused_until),
+            ))
+            .execute(conn)
+            .await
+            .attach("Error while moving a reminder's slots")
+            .into_db_result()
+            .map(drop)
     }
 }
 

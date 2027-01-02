@@ -2,9 +2,11 @@
 //! the instant it is decided, so a run sees only what was known by then. Operations hold choices
 //! only and resolve against the facts written before them, so a shrunk story stays valid.
 
+use common_domain::timezone::Timezone;
+use common_domain::timezone_history::TimezoneHistory;
 use std::collections::BTreeMap;
 
-use chrono::{DateTime, Days, Duration, NaiveDate, NaiveTime, Utc};
+use chrono::{DateTime, Days, Duration, NaiveDate, Utc};
 use common_domain::ids::{BillableMetricId, PlanVersionId};
 use proptest::prelude::*;
 use uuid::Uuid;
@@ -20,10 +22,6 @@ use crate::timeline::Grid;
 pub type At = DateTime<Utc>;
 
 pub const METRIC: u128 = 9_000;
-
-pub fn midnight(day: NaiveDate) -> At {
-    day.and_time(NaiveTime::MIN).and_utc()
-}
 
 pub fn id<T: From<Uuid>>(n: u128) -> T {
     Uuid::from_u128(n).into()
@@ -130,7 +128,7 @@ pub enum Decided {
 pub enum How {
     /// At the instant it is decided (R-016).
     Immediate,
-    /// At its day's midnight.
+    /// At its day's start.
     Dated,
     /// At the end of the period holding its day.
     PeriodEnd,
@@ -198,6 +196,8 @@ pub enum End {
 
 #[derive(Clone, Debug)]
 pub struct Story {
+    /// The customer's calendar: every date of the story is a day of it.
+    pub timezone_history: TimezoneHistory,
     pub setup: Setup,
     pub ops: Vec<Op>,
     pub end: End,
@@ -305,12 +305,88 @@ prop_compose! {
     }
 }
 
+/// The zones whose days start oddly: off the hour, far from UTC, a day of 23 or 25 hours, a
+/// 30-minute change, a midnight skipped or doubled.
+pub const ZONES: [&str; 7] = [
+    "Asia/Kathmandu",
+    "America/St_Johns",
+    "Pacific/Kiritimati",
+    "Pacific/Pago_Pago",
+    "Australia/Lord_Howe",
+    "America/Santiago",
+    "America/Havana",
+];
+
+/// The day `Setup::start` counts from.
+fn first_day() -> NaiveDate {
+    NaiveDate::from_ymd_opt(2023, 1, 1).expect("a day")
+}
+
+pub fn zone(name: &str) -> Timezone {
+    name.parse().expect("a zone")
+}
+
+/// UTC most often, and first so a failure shrinks to it when the zone plays no part.
+fn timezone() -> impl Strategy<Value = Timezone> {
+    prop_oneof![
+        4 => Just(Timezone::UTC),
+        7 => prop::sample::select(ZONES.map(zone).to_vec()),
+    ]
+}
+
+/// A move to another zone, taking effect `days` after the story starts.
+#[derive(Clone, Debug)]
+struct Move {
+    to: Timezone,
+    days: u16,
+}
+
+/// No move most often, and first so a failure shrinks to staying in one zone.
+fn moves() -> impl Strategy<Value = Option<Move>> {
+    prop::option::weighted(
+        0.3,
+        (timezone(), 1u16..400).prop_map(|(to, days)| Move { to, days }),
+    )
+}
+
+/// The story's zones: `timezone`, then `to` from its day when the move is one the customer could
+/// schedule. A move to the same zone or a day apart stays in `timezone`.
+fn zones(timezone: Timezone, start: u16, moved: Option<Move>) -> TimezoneHistory {
+    let stays = TimezoneHistory::from(timezone);
+    let Some(moved) = moved else {
+        return stays;
+    };
+    let scheduled_before_the_story = first_day() - Days::new(30);
+    let switch = common_domain::timezone_history::TimezoneSwitch {
+        timezone: moved.to,
+        effective_on: first_day() + Days::new(u64::from(start) + u64::from(moved.days)),
+    };
+    stays
+        .schedule(timezone.start_of(scheduled_before_the_story), switch)
+        .unwrap_or(stays)
+}
+
 pub fn story() -> impl Strategy<Value = Story> {
-    (setup(), prop::collection::vec(op(), 0..9), end()).prop_map(|(setup, ops, end)| Story {
-        setup,
-        ops,
-        end,
-    })
+    (
+        timezone(),
+        moves(),
+        setup(),
+        prop::collection::vec(op(), 0..9),
+        end(),
+    )
+        .prop_map(|(timezone, moved, setup, ops, end)| Story {
+            timezone_history: zones(timezone, setup.start, moved),
+            setup,
+            ops,
+            end,
+        })
+}
+
+/// `hours` into `day`, at most its last hour: a day of 23 hours still holds hour 23 on itself.
+fn hour_of(timezone_history: &TimezoneHistory, day: NaiveDate, hours: u8) -> At {
+    let next = timezone_history.start_of(day + Days::new(1));
+    (timezone_history.start_of(day) + Duration::hours(i64::from(hours % 24)))
+        .min(next - Duration::hours(1))
 }
 
 // ---- writing the facts
@@ -318,6 +394,7 @@ pub fn story() -> impl Strategy<Value = Story> {
 /// A story's facts as known at each instant, and what happens to its documents.
 #[derive(Clone, Debug)]
 pub struct Built {
+    pub timezone_history: TimezoneHistory,
     /// Each decision's instant and the facts known from it on, in order.
     pub snapshots: Vec<(At, Facts<Price>)>,
     /// Voids: when, and which document.
@@ -369,6 +446,7 @@ pub fn grid_for<F>(facts: &Facts<F>, origin: NaiveDate, months: u32) -> Option<G
 }
 
 struct Builder {
+    timezone_history: TimezoneHistory,
     facts: Facts<Price>,
     next: u128,
     names: BTreeMap<Fee, String>,
@@ -384,8 +462,11 @@ struct Builder {
     own_grid: bool,
 }
 
-fn when_text(at: At) -> String {
-    at.format("%Y-%m-%d %H:%M").to_string()
+/// An instant as the customer's clock reads it.
+pub fn when_text(timezone_history: &TimezoneHistory, at: At) -> String {
+    at.with_timezone(&timezone_history.zone_at(at).zone())
+        .format("%Y-%m-%d %H:%M")
+        .to_string()
 }
 
 impl Builder {
@@ -477,8 +558,10 @@ impl Builder {
     /// When an operation dated `on` is decided, never before the one before it.
     fn decide(&self, on: NaiveDate, decided: Decided) -> At {
         let at = match decided {
-            Decided::Same(hour) => midnight(on) + Duration::hours(i64::from(hour % 24)),
-            Decided::Ahead(days) => midnight(on - Days::new(u64::from(days))) + Duration::hours(1),
+            Decided::Same(hour) => hour_of(&self.timezone_history, on, hour),
+            Decided::Ahead(days) => {
+                hour_of(&self.timezone_history, on - Days::new(u64::from(days)), 1)
+            }
         };
         at.max(self.prev_decided)
     }
@@ -496,8 +579,10 @@ impl Builder {
         self.prev_day = on;
         self.prev_decided = decided;
         self.snapshots.push((decided, self.facts.clone()));
-        self.narrative
-            .push(format!("{on} (decided {}): {text}", when_text(decided)));
+        self.narrative.push(format!(
+            "{on} (decided {}): {text}",
+            when_text(&self.timezone_history, decided)
+        ));
     }
 
     /// R-084: an amendment leaving fees of another shortest cadence renews on it from `on`, on
@@ -724,8 +809,7 @@ impl Builder {
             Op::Cancel { when, decided, how } => self.cancel(when, decided, how),
             Op::Void { when, hour, pick } => {
                 let on = self.resolve(when);
-                let at =
-                    (midnight(on) + Duration::hours(i64::from(hour % 24))).max(self.prev_decided);
+                let at = hour_of(&self.timezone_history, on, hour).max(self.prev_decided);
                 if on > self.last_day {
                     return;
                 }
@@ -734,7 +818,7 @@ impl Builder {
                 self.prev_decided = at;
                 self.narrative.push(format!(
                     "{on} (at {}): void a document issued before (pick {pick})",
-                    when_text(at)
+                    when_text(&self.timezone_history, at)
                 ));
             }
         }
@@ -872,33 +956,33 @@ impl Builder {
                 let at = match decided {
                     Decided::Same(_) => decided_at,
                     Decided::Ahead(_) => {
-                        (midnight(resolved) + Duration::hours(12)).max(self.prev_decided)
+                        hour_of(&self.timezone_history, resolved, 12).max(self.prev_decided)
                     }
                 };
                 decided_at = at;
-                (at.date_naive(), at)
+                (self.timezone_history.day_of(at), at)
             }
-            How::Dated => (resolved, midnight(resolved)),
+            How::Dated => (resolved, self.timezone_history.start_of(resolved)),
             How::PeriodEnd => {
                 let end = plan_grid(&self.facts, resolved)
                     .and_then(|grid| grid.period_containing(resolved))
                     .map_or(resolved, |(_, end)| end);
-                (end, midnight(end))
+                (end, self.timezone_history.start_of(end))
             }
         };
         // A cancellation decided after its instant applies at the decision (R-016).
         let at = at.max(decided_at);
-        let on = on.max(at.date_naive());
+        let on = on.max(self.timezone_history.day_of(at));
         if on > self.last_day || self.ending.is_some() {
             return;
         }
-        let ending = Ending {
-            at,
-            kind: EndingKind::Cancel,
-        };
+        let ending = Ending::new(&self.timezone_history, at, EndingKind::Cancel);
         self.ending = Some(ending);
         self.facts.ending = Some(ending);
-        let text = format!("cancel {how:?}, ending at {}", when_text(at));
+        let text = format!(
+            "cancel {how:?}, ending at {}",
+            when_text(&self.timezone_history, at)
+        );
         self.record(decided_at.min(at), resolved.min(on), text);
         self.prev_day = on.max(self.prev_day);
     }
@@ -906,15 +990,17 @@ impl Builder {
 
 pub fn build(story: &Story) -> Built {
     let setup = &story.setup;
-    let start =
-        NaiveDate::from_ymd_opt(2023, 1, 1).expect("a day") + Days::new(u64::from(setup.start));
+    let timezone_history = &story.timezone_history;
+    let start = first_day() + Days::new(u64::from(setup.start));
     let mut builder = Builder {
+        timezone_history: timezone_history.clone(),
         facts: Facts {
+            timezone_history: timezone_history.clone(),
             subscription: id(1),
             billing_day_anchor: setup.anchor,
             start: Start {
                 date: start,
-                settled: Some(midnight(start)),
+                settled: Some(timezone_history.start_of(start)),
                 checkout: false,
                 usage_from: None,
             },
@@ -955,7 +1041,7 @@ pub fn build(story: &Story) -> Built {
         names: BTreeMap::new(),
         kinds: BTreeMap::new(),
         prev_day: start,
-        prev_decided: midnight(start),
+        prev_decided: timezone_history.start_of(start),
         own_grid: false,
         last_day: start + Days::new(1_000),
         ending: None,
@@ -1008,9 +1094,9 @@ pub fn build(story: &Story) -> Built {
     }
     builder
         .snapshots
-        .push((midnight(start), builder.facts.clone()));
+        .push((timezone_history.start_of(start), builder.facts.clone()));
     builder.narrative.push(format!(
-        "{start}: start, anchor {}, every {} month(s), trial {:?}, minimum {:?}, {} coupon(s); {}",
+        "{start}: start in {timezone_history}, anchor {}, every {} month(s), trial {:?}, minimum {:?}, {} coupon(s); {}",
         setup.anchor,
         setup.cadence,
         setup.trial,
@@ -1039,16 +1125,15 @@ pub fn build(story: &Story) -> Built {
     }
     if builder.ending.is_none() {
         // A cancellation past the story's span: end it at the last day instead.
-        let at = midnight(builder.last_day).max(builder.prev_decided);
-        let ending = Ending {
-            at,
-            kind: EndingKind::Cancel,
-        };
+        let at = timezone_history
+            .start_of(builder.last_day)
+            .max(builder.prev_decided);
+        let ending = Ending::new(timezone_history, at, EndingKind::Cancel);
         builder.facts.ending = Some(ending);
         builder.ending = Some(ending);
         builder.record(
             at,
-            at.date_naive(),
+            timezone_history.day_of(at),
             "cancel at the story's last day".to_owned(),
         );
     }
@@ -1065,13 +1150,13 @@ pub fn build(story: &Story) -> Built {
                 // A renewal as the facts stood at its midnight, when its invoice was issued.
                 let known = builder
                     .snapshots
-                    .partition_point(|(decided, _)| *decided <= midnight(*day));
+                    .partition_point(|(decided, _)| *decided <= timezone_history.start_of(*day));
                 let facts = &builder.snapshots[known.saturating_sub(1)].1;
                 *day == start || plan_grid(facts, *day).is_some_and(|g| g.is_boundary(*day))
             });
         let first = renewals.next().unwrap_or(start);
         let day = renewals.take(usize::from(k)).last().unwrap_or(first);
-        (day, midnight(day) + Duration::minutes(30))
+        (day, timezone_history.start_of(day) + Duration::minutes(30))
     });
     if let Some((day, _)) = watermark {
         builder.narrative.push(format!(
@@ -1091,6 +1176,7 @@ pub fn build(story: &Story) -> Built {
     .expect("an instant")
         + Duration::days(1);
     Built {
+        timezone_history: timezone_history.clone(),
         snapshots: builder.snapshots,
         voids: builder.voids,
         watermark,

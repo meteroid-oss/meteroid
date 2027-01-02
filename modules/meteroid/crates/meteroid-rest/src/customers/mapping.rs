@@ -6,6 +6,7 @@ use crate::customers::model::{
 };
 use crate::einvoicing::ElectronicAddress;
 use common_domain::ids::{AliasOr, ConnectedAccountId, CustomerId};
+use common_domain::timezone::Timezone;
 use meteroid_app::errors::RestApiError;
 use meteroid_domain as domain;
 use meteroid_domain::enums::CustomerType as DomainCustomerType;
@@ -42,6 +43,7 @@ pub fn domain_to_rest(
     d: domain::Customer,
     tenant_currency: &str,
 ) -> Result<Customer, RestApiError> {
+    let timezone = d.timezone_at(common_clock::now()).name().to_owned();
     Ok(Customer {
         id: d.id,
         name: d.name,
@@ -59,6 +61,7 @@ pub fn domain_to_rest(
             .shipping_address
             .map(addresses::mapping::shipping_address::domain_to_rest),
         currency: currencies::mapping::from_str(d.currency.as_deref().unwrap_or(tenant_currency))?,
+        timezone,
         invoicing_entity_id: d.invoicing_entity_id,
         vat_number: d.vat_number,
         legal_number: d.legal_number,
@@ -80,8 +83,39 @@ pub fn domain_to_rest(
     })
 }
 
+/// A v1 `timezone` on an update: the latest zone keeps it, the zone in effect today cancels the
+/// switch scheduled to another, and any other switches on the earliest day allowed.
+fn timezone_change(
+    name: Option<&str>,
+    existing: &domain::Customer,
+) -> Result<Option<Option<domain::TimezoneChangeRequest>>, RestApiError> {
+    let Some(requested) = timezone(name)? else {
+        return Ok(None);
+    };
+    let history = &existing.timezone_history;
+    if requested == history.latest() {
+        return Ok(None);
+    }
+    if requested == history.zone_at(common_clock::now()) {
+        return Ok(Some(None));
+    }
+    Ok(Some(Some(domain::TimezoneChangeRequest {
+        timezone: requested,
+        effective_on: None,
+    })))
+}
+
+fn timezone(name: Option<&str>) -> Result<Option<Timezone>, RestApiError> {
+    name.map(|name| {
+        name.parse()
+            .map_err(|error| RestApiError::InvalidInput(format!("timezone: {error}")))
+    })
+    .transpose()
+}
+
 pub fn create_req_to_domain(req: CustomerCreateRequest) -> Result<CustomerNew, RestApiError> {
     Ok(CustomerNew {
+        timezone: timezone(req.timezone.as_deref())?,
         name: req.name,
         customer_type: customer_type_to_domain(req.customer_type),
         first_name: req.first_name,
@@ -133,6 +167,7 @@ pub fn update_req_to_domain(
     existing: &domain::Customer,
 ) -> Result<domain::CustomerUpdate, RestApiError> {
     Ok(domain::CustomerUpdate {
+        scheduled_timezone_change: timezone_change(req.timezone.as_deref(), existing)?,
         id_or_alias,
         name: req.name,
         // Preserve the stored identity when the update omits it, so a partial replace
@@ -224,15 +259,17 @@ fn preferred_locales_patch(
 }
 
 pub fn patch_req_to_domain(
-    id: CustomerId,
+    existing: &domain::Customer,
     mut req: CustomerPatchRequest,
 ) -> Result<domain::CustomerPatch, RestApiError> {
+    let id = existing.id;
     let preferred_locales =
         preferred_locales_patch(req.preferred_locales.take(), req.invoicing_language.take());
     if let Some(locales) = preferred_locales.as_deref() {
         reject_unsupported_locales(locales)?;
     }
     Ok(domain::CustomerPatch {
+        scheduled_timezone_change: timezone_change(req.timezone.as_deref(), existing)?,
         id,
         name: req.name,
         customer_type: req.customer_type.map(customer_type_to_domain),

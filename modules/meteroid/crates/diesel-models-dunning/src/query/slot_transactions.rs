@@ -512,3 +512,56 @@ impl SlotTransactionRow {
             .into_db_result()
     }
 }
+
+/// A customer's stored instants, read and moved when its zones change (ADR-0029).
+impl SlotTransactionRow {
+    /// The seat changes of the customer's subscriptions taking effect at or after `from`.
+    pub async fn of_customer_from(
+        conn: &mut PgConn,
+        customer_id: common_domain::ids::CustomerId,
+        from: NaiveDateTime,
+    ) -> DbResult<Vec<Self>> {
+        use crate::schema::slot_transaction::dsl as t;
+        use crate::schema::subscription::dsl as s;
+        use diesel::{ExpressionMethods, QueryDsl, SelectableHelper};
+        use diesel_models_core::run::RunQueryDsl;
+
+        t::slot_transaction
+            .filter(
+                t::subscription_id.eq_any(
+                    s::subscription
+                        .filter(s::customer_id.eq(customer_id))
+                        .select(s::id),
+                ),
+            )
+            .filter(t::effective_at.ge(from))
+            .select(Self::as_select())
+            .load(conn)
+            .await
+            .attach("Error while reading a customer's seat changes")
+            .into_db_result()
+    }
+
+    /// Moves its effect to `effective_at`, and its transaction to `transaction_at`.
+    pub async fn move_to(
+        conn: &mut PgConn,
+        id: common_domain::ids::SlotTransactionId,
+        effective_at: NaiveDateTime,
+        transaction_at: NaiveDateTime,
+    ) -> DbResult<()> {
+        use crate::schema::slot_transaction::dsl as t;
+        use diesel::{ExpressionMethods, QueryDsl};
+        use diesel_models_core::run::RunQueryDsl;
+
+        diesel::update(t::slot_transaction.filter(t::id.eq(id)))
+            .set((
+                t::effective_at.eq(effective_at),
+                t::transaction_at.eq(transaction_at),
+            ))
+            .execute(conn)
+            .await
+            .attach("Error while moving a seat change")
+            .into_db_result()
+            .map(drop)
+    }
+}

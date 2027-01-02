@@ -14,6 +14,7 @@ use common_domain::ids::{
     BaseId, CreditGrantId, CreditNoteId, CustomerId, InvoiceId, LedgerEntryId,
     PaymentTransactionId, ProductId, SubscriptionId, TenantId, UsageSettlementId, WalletId,
 };
+use common_domain::timezone_history::TimezoneHistory;
 use diesel_models::customer_credit::{
     CreditUnrecoveredRow, CreditUsageSettlementRow, CreditUsageSettlementRowNew,
     CustomerCreditAccountRow, CustomerCreditAccountRowNew, CustomerCreditEntryRow,
@@ -791,9 +792,12 @@ pub(crate) async fn unswept_rollovers_tx(
 ) -> StoreResult<Vec<(CreditGrantId, i64)>> {
     let expired =
         CustomerCreditGrantRow::list_unswept_rollovers_for_account(conn, account_id, now).await?;
-    let Some(tenant_id) = expired.first().map(|grant| grant.tenant_id) else {
+    let Some(first) = expired.first() else {
         return Ok(Vec::new());
     };
+    let tenant_id = first.tenant_id;
+    let timezone_history =
+        CustomerRow::timezone_history_of(conn, tenant_id, first.customer_id).await?;
     let ids = expired.iter().map(|grant| grant.id).collect::<Vec<_>>();
     let rolled = CustomerCreditGrantRow::list_rolled_over(conn, tenant_id, &ids).await?;
     let mut carried = Vec::new();
@@ -808,7 +812,7 @@ pub(crate) async fn unswept_rollovers_tx(
         };
         let still_spendable = grant
             .expires_at
-            .and_then(|at| rollover.rolled_expiry(at))
+            .and_then(|at| rollover.rolled_expiry(&timezone_history, at))
             .is_some_and(|at| at > now);
         if still_spendable {
             carried.push((grant.id, rollover.carried(grant.remaining)));
@@ -1453,8 +1457,10 @@ pub(crate) async fn roll_over_tx(
         };
         return Ok((lapsed, None));
     }
+    let timezone_history =
+        CustomerRow::timezone_history_of(conn, grant.tenant_id, grant.customer_id).await?;
     let expires_at = rollover
-        .rolled_expiry(expired_at)
+        .rolled_expiry(&timezone_history, expired_at)
         .ok_or_else(|| invalid("rolled credit expires a number of days or months later"))?;
     let cost = super::cost::carried_cost(grant, carried)?;
     let rolled_at = lapse_moment_tx(conn, grant).await?;
@@ -1745,7 +1751,13 @@ pub fn after_paid_settlements(
         .iter()
         .map(|(grant, amount)| (None, grant.clone(), *amount))
         .collect::<Vec<_>>();
-    after_settlements_in_windows(request, charges, &unplaced)
+    // No settlement is placed in a window, so no window's start is read.
+    after_settlements_in_windows(
+        &common_domain::timezone_history::TimezoneHistory::UTC,
+        request,
+        charges,
+        &unplaced,
+    )
 }
 
 /// The core's view of settled credit held by window.
@@ -1765,11 +1777,13 @@ pub(crate) fn core_settled(
 
 /// [`after_paid_settlements`], each settlement's credit on the usage of the window it paid.
 fn after_settlements_in_windows(
+    timezone_history: &TimezoneHistory,
     request: &CreditRequest,
     charges: &[UsageCharge],
     paid_settled: &[(Option<SettledWindow>, GrantCandidate, i64)],
 ) -> StoreResult<CreditRequest> {
     billing_core::credit::owed::after_settlements(
+        timezone_history,
         &request.into(),
         &charges.iter().map(UsageCharge::core).collect::<Vec<_>>(),
         &core_settled(paid_settled),
@@ -2045,6 +2059,7 @@ fn signed_sum<'a>(
 /// ([`after_paid_settlements`]): usage they paid is never paid again by promotional credit and
 /// their grant never lapses it.
 fn ahead_of(
+    timezone_history: &TimezoneHistory,
     pool: GrantPool,
     request: &CreditRequest,
     charges: &[UsageCharge],
@@ -2053,7 +2068,7 @@ fn ahead_of(
     if pool != GrantPool::Promotional {
         return Ok(request.clone());
     }
-    after_settlements_in_windows(request, charges, paid_settled)
+    after_settlements_in_windows(timezone_history, request, charges, paid_settled)
 }
 
 /// What each grant of `pool` among `movements` (one invoice's) holds for `draw_source`, net of
@@ -2134,12 +2149,17 @@ fn settled_in_pool(
 
 /// [`assign`] of settled credit, each settlement's on the usage of the window it paid only (R10).
 pub(crate) fn assign_settled(
+    timezone_history: &TimezoneHistory,
     held: &[(Option<SettledWindow>, GrantCandidate, i64)],
     request: &CreditRequest,
 ) -> StoreResult<Allocation> {
-    billing_core::credit::owed::assign_settled(&core_settled(held), &request.into())
-        .map(Into::into)
-        .map_err(|_| overflow())
+    billing_core::credit::owed::assign_settled(
+        timezone_history,
+        &core_settled(held),
+        &request.into(),
+    )
+    .map(Into::into)
+    .map_err(|_| overflow())
 }
 
 /// What the grants that paid `settlements` still hold of them in `pool`, by the window each paid.
@@ -2316,6 +2336,7 @@ pub(crate) async fn net_settlements_then_draw_tx(
     let settlements =
         CreditUsageSettlementRow::list_by_invoice(conn, tenant_id, invoice_id).await?;
     let request = &ahead_of(
+        lock.timezone_history(),
         pool,
         request,
         charges,
@@ -2354,6 +2375,7 @@ pub(crate) async fn net_settlements_then_draw_tx(
             .collect(),
     };
     let kept = assign_settled(
+        lock.timezone_history(),
         &settled_in_pool(&movements, &settlements, grants, pool)?,
         &usage_only,
     )?;
@@ -2507,6 +2529,7 @@ pub(crate) async fn finalizing_grants_tx(
             drawable: drawable.iter().map(Into::into).collect(),
             settled: core_settled(&settled),
             at,
+            timezone_history: lock.timezone_history().clone(),
         },
         settled,
     })
@@ -2727,10 +2750,12 @@ pub(crate) async fn estimate_candidates_tx(
         })
         .map(|scoped| scoped.grant.id)
         .collect::<Vec<_>>();
-    let rolled = if expired.is_empty() {
-        Vec::new()
-    } else {
-        CustomerCreditGrantRow::list_rolled_over(conn, tenant_id, &expired).await?
+    let (rolled, timezone_history) = match grants.first() {
+        Some(scoped) if !expired.is_empty() => (
+            CustomerCreditGrantRow::list_rolled_over(conn, tenant_id, &expired).await?,
+            CustomerRow::timezone_history_of(conn, tenant_id, scoped.grant.customer_id).await?,
+        ),
+        _ => (Vec::new(), TimezoneHistory::UTC),
     };
     grants
         .iter()
@@ -2740,10 +2765,14 @@ pub(crate) async fn estimate_candidates_tx(
                 expired.contains(&scoped.grant.id) && !rolled.contains(&scoped.grant.id)
             });
             Ok(match pending {
-                Some(rollover) => {
-                    rollover_stand_in(&candidate, &GrantRollover::from_json(rollover)?, 0, at)
-                        .unwrap_or(candidate)
-                }
+                Some(rollover) => rollover_stand_in(
+                    &candidate,
+                    &GrantRollover::from_json(rollover)?,
+                    &timezone_history,
+                    0,
+                    at,
+                )
+                .unwrap_or(candidate),
                 None => candidate,
             })
         })
@@ -3404,10 +3433,20 @@ mod tests {
             NaiveDate::from_ymd_opt(2026, 2, 17).unwrap(),
         ));
 
-        let kept = assign_settled(&[(window, overpay.clone(), 11_629)], &request).unwrap();
+        let kept = assign_settled(
+            &common_domain::timezone_history::TimezoneHistory::UTC,
+            &[(window, overpay.clone(), 11_629)],
+            &request,
+        )
+        .unwrap();
         assert_eq!(kept.covered, vec![0, 11_629]);
 
-        let unplaced = assign_settled(&[(None, overpay, 11_629)], &request).unwrap();
+        let unplaced = assign_settled(
+            &common_domain::timezone_history::TimezoneHistory::UTC,
+            &[(None, overpay, 11_629)],
+            &request,
+        )
+        .unwrap();
         assert_eq!(
             unplaced.covered,
             vec![11_629, 0],
@@ -3451,14 +3490,24 @@ mod tests {
             requested_minor: 42_200,
             demands: vec![usage(ours, 42_200, day(17)), usage(ours, 0, march)],
         };
-        let kept = assign_settled(&[(window, overpay.clone(), 5_000)], &nothing_billed).unwrap();
+        let kept = assign_settled(
+            &common_domain::timezone_history::TimezoneHistory::UTC,
+            &[(window, overpay.clone(), 5_000)],
+            &nothing_billed,
+        )
+        .unwrap();
         assert_eq!(kept.covered, vec![0, 0]);
 
         let consolidated = CreditRequest {
             requested_minor: 50_000,
             demands: vec![usage(theirs, 20_000, day(10)), usage(ours, 30_000, march)],
         };
-        let kept = assign_settled(&[(window, overpay, 5_000)], &consolidated).unwrap();
+        let kept = assign_settled(
+            &common_domain::timezone_history::TimezoneHistory::UTC,
+            &[(window, overpay, 5_000)],
+            &consolidated,
+        )
+        .unwrap();
         assert_eq!(kept.covered, vec![0, 5_000]);
     }
 

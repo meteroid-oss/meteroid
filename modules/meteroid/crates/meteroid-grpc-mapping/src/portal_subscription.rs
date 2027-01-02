@@ -1,5 +1,6 @@
 //! A subscription's fees and quantities as the customer portal shows them.
 use common_domain::ids::{CreditUnitId, ManagedQuantityId, SubscriptionId, TenantId};
+use common_domain::timezone_history::TimezoneHistory;
 use meteroid_app::conversions::ProtoConv;
 use meteroid_domain::credit_units::CreditUnitsById;
 use meteroid_domain::enums::SubscriptionFeeBillingPeriod;
@@ -224,6 +225,7 @@ pub async fn scheduled_seats(
     subscription_id: SubscriptionId,
     quantity: ManagedQuantityId,
     current: i64,
+    timezone_history: &TimezoneHistory,
 ) -> Result<Option<ScheduledSeats>, Status> {
     use meteroid_store::repositories::subscriptions::slots::SubscriptionSlotsInterfaceAuto;
 
@@ -250,6 +252,6 @@ pub async fn scheduled_seats(
         .map_err(store_status)? as i64;
     Ok((count != current).then(|| ScheduledSeats {
         count,
-        effective_date: at.date().as_proto(),
+        effective_date: timezone_history.day_of(at.and_utc()).as_proto(),
     }))
 }

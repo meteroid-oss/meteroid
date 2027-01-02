@@ -3,6 +3,7 @@ use crate::currencies;
 use crate::invoices::mapping::{map_line_item_to_rest, map_tax_breakdown_to_rest};
 use meteroid_app::errors::RestApiError;
 use meteroid_domain as domain;
+use meteroid_rest_common::datetime::ApiDateTime;
 
 pub fn domain_to_rest(d: domain::CreditNote) -> Result<CreditNote, RestApiError> {
     Ok(CreditNote {
@@ -33,10 +34,10 @@ pub fn domain_to_rest(d: domain::CreditNote) -> Result<CreditNote, RestApiError>
             .collect(),
         reason: d.reason,
         memo: d.memo,
-        created_at: d.created_at.into(),
-        updated_at: d.updated_at.map(Into::into),
-        finalized_at: d.finalized_at.map(Into::into),
-        voided_at: d.voided_at.map(Into::into),
+        created_at: ApiDateTime::utc(d.created_at),
+        updated_at: d.updated_at.map(ApiDateTime::utc),
+        finalized_at: d.finalized_at.map(ApiDateTime::utc),
+        voided_at: d.voided_at.map(ApiDateTime::utc),
         custom_properties: d.custom_properties,
     })
 }

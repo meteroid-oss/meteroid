@@ -172,7 +172,7 @@ fn instance(edition: &dyn InstanceEdition) -> MeInstance {
         license: edition.license().map(|license| MeLicense {
             condition: license.condition.into(),
             id: license.license_id,
-            expires_at: license.expires_at.map(Into::into),
+            expires_at: license.expires_at.map(ApiDateTime::utc),
             ephemeral: license.ephemeral,
             non_production: license.non_production,
             suspended_by_production_tenant: license.suspended_by_production_tenant,
@@ -220,7 +220,7 @@ pub async fn get_me(
                 kind: MeKeyKind::SecretKey,
                 id: token.id,
                 name: token.name,
-                created_at: token.created_at.and_utc().into(),
+                created_at: ApiDateTime::utc(token.created_at.and_utc()),
             }
         }
         // The REST API authenticates keys; a Connect access token never reaches API v2, nor a

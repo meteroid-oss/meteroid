@@ -1,5 +1,6 @@
 use chrono::NaiveDate;
 use common_domain::country::CountryCode;
+use common_domain::timezone_history::TimezoneHistory;
 use meteroid_invoicing::model::{Coupon, Flags, PaymentStatus, TaxBreakdownItem, TaxExemptionType};
 use meteroid_invoicing::pdf::PdfGenerator;
 use meteroid_invoicing::{
@@ -278,6 +279,7 @@ fn sample_event_annex() -> meteroid_invoicing::model::Annex {
     };
 
     Annex {
+        timezone_history: TimezoneHistory::UTC.clone(),
         title: "Invoice appendix".to_string(),
         description: Some("One unit corresponds to one mission active for one month.".to_string()),
         table: AnnexTable {

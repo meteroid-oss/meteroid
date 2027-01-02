@@ -1037,6 +1037,7 @@ impl Modify for WebhooksAddon {
                             invoicing_emails: vec!["invoices@acme.example".to_string()],
                             phone: Some("+1-555-0123".to_string()),
                             currency: Some("USD".to_string()),
+                            timezone: "America/New_York".to_string(),
                             custom_properties: serde_json::json!({ "account_tier": "enterprise" }),
                         },
                         timestamp: Default::default(),

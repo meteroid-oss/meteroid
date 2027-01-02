@@ -10,11 +10,12 @@ use crate::services::subscriptions::proration::{
 };
 use crate::services::subscriptions::timeline_rewrite;
 use crate::store::PgConn;
-use chrono::{Datelike, NaiveDate, NaiveTime};
+use chrono::{Datelike, NaiveDate};
 use common_domain::ids::{
     AddOnId, BaseId, CouponId, CreditNoteId, PlanVersionId, PriceComponentId, ProductId,
     SubscriptionId, SubscriptionPriceComponentId, TenantId,
 };
+use common_domain::timezone_history::TimezoneHistory;
 use diesel_models::plan_component_prices::PlanComponentPriceRow;
 use diesel_models::plan_version_add_ons::PlanVersionAddOnRow;
 use diesel_models::plans::PlanRow;
@@ -726,15 +727,29 @@ impl Services {
                 ))
             })?;
 
-        refuse_after_a_cancellation(conn, tenant_id, subscription_id, effective_date).await?;
+        refuse_after_a_cancellation(
+            conn,
+            tenant_id,
+            subscription_id,
+            &ctx.subscription_details.subscription.timezone_history,
+            effective_date,
+        )
+        .await?;
 
         // The timeline from its day is written again over it (R-162); a phase
         // switching plan that day takes this plan instead.
-        let mut lifted =
-            timeline_rewrite::lift_tx(conn, tenant_id, subscription_id, effective_date).await?;
+        let mut lifted = timeline_rewrite::lift_tx(
+            conn,
+            lock.timezone_history(),
+            tenant_id,
+            subscription_id,
+            effective_date,
+        )
+        .await?;
         let dropped = lifted.drop_rollouts(conn).await?;
         crate::services::subscriptions::phases::withdraw_one_offs_tx(
             conn,
+            lock.timezone_history(),
             tenant_id,
             subscription_id,
             &[diesel_models::enums::SubscriptionChangeKindEnum::PlanChange],
@@ -761,7 +776,12 @@ impl Services {
                     ScheduledEventNew {
                         subscription_id,
                         tenant_id,
-                        scheduled_time: effective_date.and_time(NaiveTime::MIN),
+                        scheduled_time: ctx
+                            .subscription_details
+                            .subscription
+                            .timezone_history
+                            .start_of(effective_date)
+                            .naive_utc(),
                         event_data: ScheduledEventData::ApplyPlanChange {
                             source_plan_version_id: Some(
                                 ctx.subscription_details.subscription.plan_version_id,
@@ -794,7 +814,8 @@ impl Services {
             }
         };
         // A period's end already past (the controller behind): dated as a late change.
-        if effective_date <= common_clock::now().date_naive() {
+        let timezone_history = ctx.subscription_details.subscription.timezone_history;
+        if effective_date <= timezone_history.day_of(common_clock::now()) {
             crate::repositories::subscriptions::usage_attribution::settle_late_change(
                 conn,
                 tenant_id,
@@ -823,6 +844,7 @@ impl Services {
 
         crate::services::volume_agreements::recheck_memberships_tx(
             conn,
+            lock.timezone_history(),
             tenant_id,
             subscription_id,
         )
@@ -901,7 +923,10 @@ impl Services {
             let currency = ctx.subscription_details.subscription.currency.clone();
 
             let effective_date = if is_immediate {
-                common_clock::now().naive_utc().date()
+                ctx.subscription_details
+                    .subscription
+                    .timezone_history
+                    .day_of(common_clock::now())
             } else {
                 ctx.subscription_details
                     .subscription
@@ -1263,6 +1288,7 @@ impl Services {
                 }
             }
             let seats_after = seats_after_change(
+                &before.subscription.timezone_history,
                 prepared.component_mappings(),
                 &held_seat_quantities(before),
                 on,
@@ -1398,7 +1424,13 @@ impl Services {
                     })?;
 
                     if !self
-                        .cancel_pending_change_tx(conn, actor, event, "Cancelled by user")
+                        .cancel_pending_change_tx(
+                            conn,
+                            actor,
+                            lock.timezone_history(),
+                            event,
+                            "Cancelled by user",
+                        )
                         .await?
                     {
                         return Err(Report::new(StoreError::ValueNotFound(
@@ -1472,7 +1504,13 @@ impl Services {
                                 )));
                             }
                             if !self
-                                .cancel_pending_change_tx(conn, actor, &change, "Cancelled by user")
+                                .cancel_pending_change_tx(
+                                    conn,
+                                    actor,
+                                    lock.timezone_history(),
+                                    &change,
+                                    "Cancelled by user",
+                                )
                                 .await?
                             {
                                 return Err(Report::new(StoreError::InvalidArgument(
@@ -1571,19 +1609,26 @@ impl Services {
         &self,
         conn: &mut PgConn,
         actor: &Actor,
+        timezone_history: &TimezoneHistory,
         event: &SubscriptionChangeRow,
         reason: &str,
     ) -> StoreResult<bool> {
         // The timeline after it was written over it: written again over what it leaves (R-162).
         let lifted = timeline_rewrite::lift_tx(
             conn,
+            timezone_history,
             event.tenant_id,
             event.subscription_id,
-            event.effective_at.date(),
+            timezone_history.day_of(event.effective_at.and_utc()),
         )
         .await?;
-        let cancelled =
-            crate::services::facts::pending::withdraw_pending_tx(conn, event, reason).await?;
+        let cancelled = crate::services::facts::pending::withdraw_pending_tx(
+            conn,
+            timezone_history,
+            event,
+            reason,
+        )
+        .await?;
         timeline_rewrite::replay_tx(self, conn, actor, lifted).await?;
         if cancelled {
             self.derive_state_tx(
@@ -1606,16 +1651,16 @@ impl Services {
         target: impl Into<PlanTarget>,
         component_params: Vec<ComponentParameterization>,
     ) -> StoreResult<ImmediatePlanChangeResult> {
-        let target: PlanTarget = target.into();
-        let today = common_clock::now().naive_utc().date();
-        self.apply_plan_change_immediate_at(
+        // Boxed so callers hold a pointer, not this state machine; see services/mod.rs.
+        Box::pin(self.apply_plan_change_requested(
             typed_actor,
             subscription_id,
             tenant_id,
-            target,
+            target.into(),
             component_params,
-            today,
-        )
+            PlanChangeDay::Holding(common_clock::now()),
+            None,
+        ))
         .await
     }
 
@@ -1635,7 +1680,7 @@ impl Services {
             tenant_id,
             target.into(),
             component_params,
-            change_date,
+            PlanChangeDay::On(change_date),
             None,
         ))
         .await
@@ -1650,7 +1695,7 @@ impl Services {
         tenant_id: TenantId,
         target: PlanTarget,
         component_params: Vec<ComponentParameterization>,
-        change_date: NaiveDate,
+        day: PlanChangeDay,
         requested_at: Option<chrono::DateTime<chrono::Utc>>,
     ) -> StoreResult<ImmediatePlanChangeResult> {
         let new_plan_version_id = target.version;
@@ -1660,9 +1705,13 @@ impl Services {
             let component_params = &component_params;
             let target = target.clone();
             async move {
+                let lock =
+                    SubscriptionRow::lock_subscription_for_update(conn, subscription_id).await?;
+                let change_date = day.in_calendar(lock.timezone_history());
                 let mut prepared = services
-                    .prepare_plan_change_tx(
+                    .prepare_plan_change_locked_tx(
                         conn,
+                        &lock,
                         subscription_id,
                         tenant_id,
                         target,
@@ -1673,7 +1722,14 @@ impl Services {
                 prepared.requested_at = requested_at;
                 refuse_while_a_paid_change_is_pending(conn, tenant_id, subscription_id, None)
                     .await?;
-                refuse_after_a_cancellation(conn, tenant_id, subscription_id, change_date).await?;
+                refuse_after_a_cancellation(
+                    conn,
+                    tenant_id,
+                    subscription_id,
+                    &prepared.subscription_details.subscription.timezone_history,
+                    change_date,
+                )
+                .await?;
                 let customer_id = prepared.subscription_details.customer.id;
 
                 let starts_billing = prepared.starts_billing();
@@ -1832,7 +1888,12 @@ impl Services {
                 )
                 .await
                 .map_err(Into::<Report<StoreError>>::into)?,
-            ..Change::of_rows(on, GiveBack::Unused, "plan change")
+            ..Change::of_rows(
+                &subscription.timezone_history,
+                on,
+                GiveBack::Unused,
+                "plan change",
+            )
         };
         Ok(change_documents(
             conn,
@@ -1859,15 +1920,42 @@ impl Services {
     ) -> StoreResult<PreparedPlanChange> {
         // Boxed so callers hold a pointer, not this state machine; see services/mod.rs.
         Box::pin(async move {
-            let target: PlanTarget = target.into();
             let lock = SubscriptionRow::lock_subscription_for_update(conn, subscription_id).await?;
-            credit_inputs::bump_customer(conn, &lock).await?;
+            self.prepare_plan_change_locked_tx(
+                conn,
+                &lock,
+                subscription_id,
+                tenant_id,
+                target,
+                component_params,
+                change_date,
+            )
+            .await
+        })
+        .await
+    }
+
+    /// [`Self::prepare_plan_change_tx`] under the lock the caller took.
+    #[allow(clippy::too_many_arguments)]
+    async fn prepare_plan_change_locked_tx(
+        &self,
+        conn: &mut PgConn,
+        lock: &diesel_models::lock::CustomerLock,
+        subscription_id: SubscriptionId,
+        tenant_id: TenantId,
+        target: impl Into<PlanTarget>,
+        component_params: &[ComponentParameterization],
+        change_date: NaiveDate,
+    ) -> StoreResult<PreparedPlanChange> {
+        // Boxed so callers hold a pointer, not this state machine; see services/mod.rs.
+        Box::pin(async move {
+            credit_inputs::bump_customer(conn, lock).await?;
             let prepared = self
                 .prepare_plan_change_inner(
                     conn,
                     subscription_id,
                     tenant_id,
-                    target,
+                    target.into(),
                     component_params,
                     change_date,
                     DraftTarget::Refused,
@@ -2288,16 +2376,17 @@ impl Services {
 
         // A target seat fee counting a quantity the subscription holds carries its seats.
         let held = held_seat_quantities(&prepared.subscription_details);
+        let timezone_history = &prepared.subscription_details.subscription.timezone_history;
         let written_at = common_clock::now().naive_utc();
         let seeds: Vec<_> = component_mappings
             .iter()
             .filter_map(|mapping| match mapping {
                 ComponentMapping::Added { fee, seats, .. } => {
-                    plan_change_seat_seed(fee, *seats, false, &held, change_date)
+                    plan_change_seat_seed(timezone_history, fee, *seats, false, &held, change_date)
                 }
                 // A count the change sets is written as the scheduled change writes it.
                 ComponentMapping::Matched { fee, seats, .. } => {
-                    plan_change_seat_seed(fee, *seats, true, &held, change_date)
+                    plan_change_seat_seed(timezone_history, fee, *seats, true, &held, change_date)
                 }
                 ComponentMapping::Removed { .. } => None,
             })
@@ -2325,6 +2414,7 @@ impl Services {
 
         super::utils::rescope_coupons_to_plan_tx(
             conn,
+            timezone_history,
             tenant_id,
             subscription_id,
             new_plan_version_id,
@@ -2504,7 +2594,11 @@ impl Services {
             actor,
             tenant_id,
             subscription_id,
-            crate::services::evaluate::bill::midnight(change_date),
+            prepared
+                .subscription_details
+                .subscription
+                .timezone_history
+                .start_of(change_date),
         )
         .await?;
         // A version without options leaves none of the old version's.
@@ -2524,6 +2618,7 @@ impl Services {
 
         crate::services::volume_agreements::recheck_memberships_tx(
             conn,
+            &prepared.subscription_details.subscription.timezone_history,
             tenant_id,
             subscription_id,
         )
@@ -2633,7 +2728,12 @@ impl PreparedPlanChange {
             previous_period_start: self
                 .cycle_reset_on(on)
                 .and_then(|reset| reset.cut_period_start),
-            ..Change::of_rows(on, GiveBack::Unused, "plan change")
+            ..Change::of_rows(
+                &self.subscription_details.subscription.timezone_history,
+                on,
+                GiveBack::Unused,
+                "plan change",
+            )
         }
     }
 
@@ -2918,8 +3018,15 @@ pub(crate) async fn clear_ahead_of_immediate_change_tx(
     subscription_id: SubscriptionId,
     change_date: NaiveDate,
 ) -> StoreResult<(timeline_rewrite::Lifted, Vec<RewriteEntry>)> {
-    let mut lifted =
-        timeline_rewrite::lift_tx(conn, tenant_id, subscription_id, change_date).await?;
+    let timezone_history = &prepared.subscription_details.subscription.timezone_history;
+    let mut lifted = timeline_rewrite::lift_tx(
+        conn,
+        timezone_history,
+        tenant_id,
+        subscription_id,
+        change_date,
+    )
+    .await?;
     let mut timeline = lifted.drop_rollouts(conn).await?;
     if prepared.is_trial() {
         timeline.extend(
@@ -2934,6 +3041,7 @@ pub(crate) async fn clear_ahead_of_immediate_change_tx(
     }
     crate::services::subscriptions::phases::withdraw_one_offs_tx(
         conn,
+        timezone_history,
         tenant_id,
         subscription_id,
         crate::services::facts::pending::CHANGES,
@@ -2978,9 +3086,10 @@ async fn refuse_after_a_cancellation(
     conn: &mut PgConn,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
+    timezone_history: &TimezoneHistory,
     effective_date: NaiveDate,
 ) -> StoreResult<()> {
-    let cancels_at = SubscriptionEndingRow::list_of(conn, tenant_id, subscription_id)
+    let cancels_on = SubscriptionEndingRow::list_of(conn, tenant_id, subscription_id)
         .await
         .map_err(Into::<Report<StoreError>>::into)?
         .into_iter()
@@ -2988,13 +3097,12 @@ async fn refuse_after_a_cancellation(
             ending.tenant_id == tenant_id
                 && ending.kind == diesel_models::subscription_facts::ENDING_CANCEL
         })
-        .map(|ending| ending.at)
+        .map(|ending| timezone_history.day_of(ending.at.and_utc()))
         .min();
-    match cancels_at.filter(|at| at.date() <= effective_date) {
-        Some(cancels_at) => Err(Report::new(StoreError::InvalidArgument(format!(
-            "The subscription is cancelled on {}, before this plan change would take effect on \
-             {effective_date}",
-            cancels_at.date()
+    match cancels_on.filter(|on| *on <= effective_date) {
+        Some(cancels_on) => Err(Report::new(StoreError::InvalidArgument(format!(
+            "The subscription is cancelled on {cancels_on}, before this plan change would take \
+             effect on {effective_date}",
         )))),
         None => Ok(()),
     }
@@ -3634,14 +3742,18 @@ pub(crate) fn held_seat_quantities(
 /// counted them (R-108, R-137); the count the change sets; else the fee's initial count. A fee
 /// naming no quantity (a v1 target) carries when `matched`, as before quantities.
 pub(crate) fn plan_change_seat_seed(
+    timezone_history: &TimezoneHistory,
     fee: &SubscriptionFee,
     sets: Option<u32>,
     matched: bool,
     held: &std::collections::HashSet<common_domain::ids::ManagedQuantityId>,
     on: NaiveDate,
 ) -> Option<meteroid_domain::slot_transactions::SlotTransactionNewInternal> {
-    let mut seed =
-        meteroid_domain::slot_transactions::SlotTransactionNewInternal::from_fee(fee, on)?;
+    let mut seed = meteroid_domain::slot_transactions::SlotTransactionNewInternal::from_fee(
+        fee,
+        timezone_history,
+        on,
+    )?;
     let carried = match fee.seat_quantity() {
         Some(quantity) => held.contains(&quantity),
         None => matched,
@@ -3674,6 +3786,7 @@ async fn on_its_own_plan(
 /// the count the change sets, else the initial one of a quantity not held yet. A quantity held
 /// and not set keeps its live count, so it is absent.
 pub(crate) fn seats_after_change(
+    timezone_history: &TimezoneHistory,
     mappings: &[ComponentMapping],
     held: &std::collections::HashSet<common_domain::ids::ManagedQuantityId>,
     on: NaiveDate,
@@ -3682,10 +3795,10 @@ pub(crate) fn seats_after_change(
         .iter()
         .filter_map(|mapping| match mapping {
             ComponentMapping::Added { fee, seats, .. } => {
-                plan_change_seat_seed(fee, *seats, false, held, on)
+                plan_change_seat_seed(timezone_history, fee, *seats, false, held, on)
             }
             ComponentMapping::Matched { fee, seats, .. } => {
-                plan_change_seat_seed(fee, *seats, true, held, on)
+                plan_change_seat_seed(timezone_history, fee, *seats, true, held, on)
             }
             ComponentMapping::Removed { .. } => None,
         })
@@ -4127,22 +4240,77 @@ mod tests {
         let (held, other) = (ManagedQuantityId::new(), ManagedQuantityId::new());
         let holding = std::collections::HashSet::from([held]);
 
-        assert!(plan_change_seat_seed(&seats(Some(held)), None, false, &holding, on).is_none());
-        assert!(plan_change_seat_seed(&seats(Some(held)), None, true, &holding, on).is_none());
-        let set = plan_change_seat_seed(&seats(Some(held)), Some(7), false, &holding, on)
-            .expect("a count set");
+        assert!(
+            plan_change_seat_seed(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
+                &seats(Some(held)),
+                None,
+                false,
+                &holding,
+                on
+            )
+            .is_none()
+        );
+        assert!(
+            plan_change_seat_seed(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
+                &seats(Some(held)),
+                None,
+                true,
+                &holding,
+                on
+            )
+            .is_none()
+        );
+        let set = plan_change_seat_seed(
+            &common_domain::timezone_history::TimezoneHistory::UTC,
+            &seats(Some(held)),
+            Some(7),
+            false,
+            &holding,
+            on,
+        )
+        .expect("a count set");
         assert_eq!((set.quantity_id, set.prev_active_slots), (Some(held), 7));
-        let fresh = plan_change_seat_seed(&seats(Some(other)), None, true, &holding, on)
-            .expect("another quantity starts anew");
+        let fresh = plan_change_seat_seed(
+            &common_domain::timezone_history::TimezoneHistory::UTC,
+            &seats(Some(other)),
+            None,
+            true,
+            &holding,
+            on,
+        )
+        .expect("another quantity starts anew");
         assert_eq!(
             (fresh.quantity_id, fresh.prev_active_slots),
             (Some(other), 1)
         );
 
-        assert!(plan_change_seat_seed(&seats(None), None, true, &holding, on).is_none());
-        assert!(plan_change_seat_seed(&seats(None), None, false, &holding, on).is_some());
         assert!(
             plan_change_seat_seed(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
+                &seats(None),
+                None,
+                true,
+                &holding,
+                on
+            )
+            .is_none()
+        );
+        assert!(
+            plan_change_seat_seed(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
+                &seats(None),
+                None,
+                false,
+                &holding,
+                on
+            )
+            .is_some()
+        );
+        assert!(
+            plan_change_seat_seed(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
                 &SubscriptionFee::Rate {
                     rate: rust_decimal::Decimal::TEN
                 },
@@ -4192,6 +4360,7 @@ mod tests {
             seats: None,
         };
         let after = seats_after_change(
+            &common_domain::timezone_history::TimezoneHistory::UTC,
             &[matched(held, Some(7)), matched(kept, None), added],
             &holding,
             on,
@@ -4301,4 +4470,21 @@ pub(crate) async fn applied_coupons_of(
     .filter(|row| coupon_ids.contains(&row.applied_coupon.coupon_id))
     .map(TryInto::try_into)
     .collect()
+}
+
+/// The day an immediate plan change applies on: a stated one, or the customer's day holding an
+/// instant, read under the lock the change is made under.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum PlanChangeDay {
+    On(NaiveDate),
+    Holding(chrono::DateTime<chrono::Utc>),
+}
+
+impl PlanChangeDay {
+    fn in_calendar(self, timezone_history: &TimezoneHistory) -> NaiveDate {
+        match self {
+            Self::On(day) => day,
+            Self::Holding(at) => timezone_history.day_of(at),
+        }
+    }
 }

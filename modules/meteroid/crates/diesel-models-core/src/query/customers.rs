@@ -1,3 +1,4 @@
+use crate::customers::stored_history;
 use crate::customers::{
     CustomerBriefRow, CustomerLifecycleSignalRow, CustomerRow, CustomerRowNew, CustomerRowPatch,
     CustomerRowUpdate, CustomerWithMetricsRow,
@@ -14,6 +15,8 @@ use common_domain::ids::{
     AliasOr, BaseId, ConnectedAccountId, ConnectorId, CustomerId, CustomerPaymentMethodId,
     OrganizationId, PaymentReminderSequenceId, TenantId,
 };
+use common_domain::timezone::Timezone;
+use common_domain::timezone_history::TimezoneHistory;
 use diesel::{
     BoolExpressionMethods, ExpressionMethods, JoinOnDsl, NullableExpressionMethods,
     OptionalExtension, PgExpressionMethods, PgSortExpressionMethods, PgTextExpressionMethods,
@@ -831,6 +834,29 @@ impl CustomerRow {
             .into_db_result()
     }
 
+    /// The alias and latest zone of each of the tenant's customers aliased one of `aliases`.
+    pub async fn timezones_by_aliases(
+        conn: &mut PgConn,
+        tenant_id: TenantId,
+        aliases: &[String],
+    ) -> DbResult<Vec<(Option<String>, common_domain::timezone::Timezone)>> {
+        use crate::run::RunQueryDsl;
+        use crate::schema::customer::dsl as c;
+
+        let query = c::customer
+            .filter(c::tenant_id.eq(tenant_id))
+            .filter(c::alias.eq_any(aliases))
+            .select((c::alias, c::timezone));
+
+        let query = crate::debug_sql(query);
+
+        query
+            .get_results(conn)
+            .await
+            .attach("Error while reading customer timezones by alias")
+            .into_db_result()
+    }
+
     /// Whether the customer bills in its currency already: a subscription not ended and not
     /// provisional (ADR-0028), an invoice finalized, or a credit grant in that currency. Its
     /// currency is then fixed.
@@ -881,6 +907,75 @@ impl CustomerRow {
         .map(|row| row.history)
     }
 
+    /// Whether anything of the customer has counted a day yet: a subscription, an invoice or a
+    /// credit grant, of any status. A customer without one moves to another timezone at once.
+    pub async fn has_counted_days(
+        conn: &mut PgConn,
+        tenant_id: TenantId,
+        id: CustomerId,
+    ) -> DbResult<bool> {
+        use crate::run::RunQueryDsl;
+        use diesel::sql_types;
+
+        #[derive(diesel::QueryableByName)]
+        struct Exists {
+            #[diesel(sql_type = sql_types::Bool)]
+            counted: bool,
+        }
+
+        diesel::sql_query(
+            r#"
+            SELECT EXISTS (
+                       SELECT 1 FROM subscription s
+                       WHERE s.tenant_id = $1 AND s.customer_id = $2
+                   )
+                OR EXISTS (
+                       SELECT 1 FROM invoice i
+                       WHERE i.tenant_id = $1 AND i.customer_id = $2
+                   )
+                OR EXISTS (
+                       SELECT 1
+                       FROM customer_credit_grant g
+                       JOIN customer_credit_account a ON a.id = g.account_id
+                       WHERE a.tenant_id = $1 AND a.customer_id = $2
+                   ) AS counted
+            "#,
+        )
+        .bind::<sql_types::Uuid, _>(tenant_id)
+        .bind::<sql_types::Uuid, _>(id)
+        .get_result::<Exists>(conn)
+        .await
+        .attach("Error while reading whether a customer has counted a day")
+        .into_db_result()
+        .map(|row| row.counted)
+    }
+
+    /// Writes the locked customer's zones.
+    pub async fn store_timezone_history(
+        conn: &mut PgConn,
+        lock: &CustomerLock,
+        history: &TimezoneHistory,
+    ) -> DbResult<()> {
+        use crate::run::RunQueryDsl;
+        use crate::schema::customer::dsl as c_dsl;
+
+        lock.on(conn);
+        diesel::update(
+            c_dsl::customer
+                .filter(c_dsl::id.eq(lock.customer_id()))
+                .filter(c_dsl::tenant_id.eq(lock.tenant_id())),
+        )
+        .set((
+            c_dsl::timezone.eq(history.latest()),
+            c_dsl::timezone_history.eq(history.earlier_to_store()),
+        ))
+        .execute(conn)
+        .await
+        .attach("Error while writing a customer's timezone")
+        .into_db_result()
+        .map(|_| ())
+    }
+
     /// The first lock of a customer's transaction (`crate::lock`).
     pub async fn lock(
         conn: &mut PgConn,
@@ -892,18 +987,19 @@ impl CustomerRow {
 
         let query = c_dsl::customer
             .for_no_key_update()
-            .select(c_dsl::id)
+            .select((c_dsl::timezone, c_dsl::timezone_history))
             .filter(c_dsl::id.eq(id))
             .filter(c_dsl::tenant_id.eq(tenant_id));
 
         let query = crate::debug_sql(query);
 
-        let _: CustomerId = query
+        let (latest, earlier): (Timezone, Option<serde_json::Value>) = query
             .first(conn)
             .await
             .attach("Error while locking a customer")
             .into_db_result()?;
-        Ok(CustomerLock::taken(conn, tenant_id, id))
+        let timezone_history = stored_history(latest, earlier)?;
+        Ok(CustomerLock::taken(conn, tenant_id, id, timezone_history))
     }
 
     /// `lock` for several customers of a tenant, in id order. Missing ids are skipped.
@@ -915,9 +1011,9 @@ impl CustomerRow {
         use crate::run::RunQueryDsl;
         use crate::schema::customer::dsl as c_dsl;
 
-        let locked: Vec<CustomerId> = c_dsl::customer
+        let locked: Vec<(CustomerId, Timezone, Option<serde_json::Value>)> = c_dsl::customer
             .for_no_key_update()
-            .select(c_dsl::id)
+            .select((c_dsl::id, c_dsl::timezone, c_dsl::timezone_history))
             .filter(c_dsl::tenant_id.eq(tenant_id))
             .filter(c_dsl::id.eq_any(ids))
             .order(c_dsl::id.asc())
@@ -925,10 +1021,13 @@ impl CustomerRow {
             .await
             .attach("Error while locking customers")
             .into_db_result()?;
-        Ok(locked
+        locked
             .into_iter()
-            .map(|id| CustomerLock::taken(conn, tenant_id, id))
-            .collect())
+            .map(|(id, latest, earlier)| {
+                let timezone_history = stored_history(latest, earlier)?;
+                Ok(CustomerLock::taken(conn, tenant_id, id, timezone_history))
+            })
+            .collect()
     }
 
     /// `lock_many` skipping the customers another transaction holds: the locked ones, in id order.
@@ -940,10 +1039,10 @@ impl CustomerRow {
         use crate::run::RunQueryDsl;
         use crate::schema::customer::dsl as c_dsl;
 
-        let locked: Vec<CustomerId> = c_dsl::customer
+        let locked: Vec<(CustomerId, Timezone, Option<serde_json::Value>)> = c_dsl::customer
             .for_no_key_update()
             .skip_locked()
-            .select(c_dsl::id)
+            .select((c_dsl::id, c_dsl::timezone, c_dsl::timezone_history))
             .filter(c_dsl::tenant_id.eq(tenant_id))
             .filter(c_dsl::id.eq_any(ids))
             .order(c_dsl::id.asc())
@@ -951,10 +1050,33 @@ impl CustomerRow {
             .await
             .attach("Error while locking customers")
             .into_db_result()?;
-        Ok(locked
+        locked
             .into_iter()
-            .map(|id| CustomerLock::taken(conn, tenant_id, id))
-            .collect())
+            .map(|(id, latest, earlier)| {
+                let timezone_history = stored_history(latest, earlier)?;
+                Ok(CustomerLock::taken(conn, tenant_id, id, timezone_history))
+            })
+            .collect()
+    }
+
+    /// The customer's zones.
+    pub async fn timezone_history_of(
+        conn: &mut PgConn,
+        tenant_id: TenantId,
+        id: CustomerId,
+    ) -> DbResult<TimezoneHistory> {
+        use crate::run::RunQueryDsl;
+        use crate::schema::customer::dsl as c_dsl;
+
+        let (latest, earlier): (Timezone, Option<serde_json::Value>) = c_dsl::customer
+            .select((c_dsl::timezone, c_dsl::timezone_history))
+            .filter(c_dsl::id.eq(id))
+            .filter(c_dsl::tenant_id.eq(tenant_id))
+            .first(conn)
+            .await
+            .attach("Error while reading a customer's timezone")
+            .into_db_result()?;
+        stored_history(latest, earlier)
     }
 
     /// `lock`, returning the customer row as well.
@@ -978,7 +1100,11 @@ impl CustomerRow {
             .await
             .attach("Error while selecting for update customer by id")
             .into_db_result()?;
-        Ok((CustomerLock::taken(conn, tenant_id, id), row))
+        let timezone_history = row.timezone_history()?;
+        Ok((
+            CustomerLock::taken(conn, tenant_id, id, timezone_history),
+            row,
+        ))
     }
 
     pub async fn archive(
@@ -1244,12 +1370,13 @@ impl CustomerRowPatch {
         param_tenant_id: TenantId,
     ) -> DbResult<Option<CustomerRow>> {
         use crate::run::RunQueryDsl;
-        use crate::schema::customer::dsl::{customer, id, tenant_id};
+        use crate::schema::customer::dsl::{customer, id, tenant_id, updated_at};
 
+        // Stamped on every patch, which also keeps one changing only the timezone a valid update.
         let query = diesel::update(customer)
             .filter(id.eq(self.id))
             .filter(tenant_id.eq(param_tenant_id))
-            .set(self);
+            .set((self, updated_at.eq(common_clock::now().naive_utc())));
 
         let query = crate::debug_sql(query);
 

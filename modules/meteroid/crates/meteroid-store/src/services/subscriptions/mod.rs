@@ -56,7 +56,7 @@ pub(crate) async fn coupon_start(
 ) -> meteroid_domain::StoreResult<chrono::NaiveDate> {
     Ok(cancel::period_end_in_force(conn, details, at)
         .await?
-        .unwrap_or_else(|| at.date_naive()))
+        .unwrap_or_else(|| details.subscription.timezone_history.day_of(at)))
 }
 
 /// The first paid period's start of a subscription billing from `billing_from` (a free trial's

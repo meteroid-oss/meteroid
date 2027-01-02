@@ -13,6 +13,7 @@ use crate::meteroid_it;
 use crate::meteroid_it::clients::AllClients;
 use crate::meteroid_it::container::{MeteroidSetup, SeedLevel};
 use common_domain::ids::{BaseId, BillableMetricId, EntitlementId};
+use common_domain::timezone::UtcDayOf;
 use meteroid_grpc::meteroid::api;
 use rust_decimal_macros::dec;
 
@@ -1781,7 +1782,7 @@ async fn test_rest_archived_feature_drops_out_and_comes_back() {
             .json(&json!({
                 "plan_id": PLAN_LEETCODE_ID.as_base62(),
                 "customer_id_or_alias": CUST_UBER_ID.as_base62(),
-                "start_date": chrono::Utc::now().date_naive(),
+                "start_date": chrono::Utc::now().utc_day(),
                 "activation_condition": "ON_START",
                 "charge_automatically": false,
             }))

@@ -2,8 +2,9 @@ use crate::repositories::subscriptions::usage_attribution::usage_scopes_of;
 use crate::services::Services;
 use crate::services::clients::usage::EventSearchOptions;
 use crate::store::PgConn;
-use chrono::{DateTime, NaiveDateTime, NaiveTime, Utc};
+use chrono::{DateTime, NaiveDateTime, Utc};
 use common_domain::ids::{CustomerId, InvoiceId, PlanVersionId, SubscriptionId, TenantId};
+use common_domain::timezone_history::TimezoneHistory;
 use diesel_models::billable_metrics::BillableMetricRow;
 use diesel_models::invoice_annex_templates::InvoiceAnnexTemplateRow;
 use diesel_models::invoices::InvoiceRow;
@@ -157,7 +158,13 @@ impl Services {
             return Ok(vec![]);
         }
 
-        let period = line_period(line_items);
+        let timezone_history = diesel_models::customers::CustomerRow::timezone_history_of(
+            conn,
+            tenant_id,
+            customer_id,
+        )
+        .await?;
+        let period = line_period(&timezone_history, line_items);
         let attribution = match subscription_id {
             Some(subscription_id) => {
                 Some(annex_attribution(conn, tenant_id, subscription_id, line_items).await?)
@@ -866,12 +873,17 @@ fn cell_value(event: &Event, column: &AnnexColumn) -> InvoiceAnnexCell {
 
 /// Billed period derived from the invoice line items: earliest start to (exclusive) day after
 /// the latest end, so the whole final day is covered regardless of the store's bound semantics.
-fn line_period(lines: &[LineItem]) -> Option<(NaiveDateTime, NaiveDateTime)> {
+fn line_period(
+    timezone_history: &TimezoneHistory,
+    lines: &[LineItem],
+) -> Option<(NaiveDateTime, NaiveDateTime)> {
     let start = lines.iter().map(|l| l.start_date).min()?;
     let end = lines.iter().map(|l| l.end_date).max()?;
 
-    let from = start.and_time(NaiveTime::MIN);
-    let to = end.succ_opt().unwrap_or(end).and_time(NaiveTime::MIN);
+    let from = timezone_history.start_of(start).naive_utc();
+    let to = timezone_history
+        .start_of(end.succ_opt().unwrap_or(end))
+        .naive_utc();
     Some((from, to))
 }
 

@@ -28,6 +28,8 @@ import {
   UpdateInvoiceLineSchema,
   UpdateInvoiceLineSchemaWithSublines,
 } from '@/lib/schemas/invoices'
+import { addDaysToDay, customerToday } from '@/lib/utils/customerDay'
+import { dayToPickerDate } from '@/lib/utils/date'
 import { formatCurrency, majorToMinorUnit } from '@/utils/numbers'
 
 type LineModalValue = UpdateInvoiceLineSchema | UpdateInvoiceLineSchemaWithSublines
@@ -42,6 +44,8 @@ interface LineItemModalProps {
   hasSublines?: boolean
   /** Prices on this invoice are entered tax-included. */
   taxInclusive?: boolean
+  /** The customer's, whose today a new line starts on. */
+  timeZone?: string
 }
 
 export const LineItemModal = ({
@@ -53,6 +57,7 @@ export const LineItemModal = ({
   isUsageBased = false,
   hasSublines = false,
   taxInclusive = false,
+  timeZone,
 }: LineItemModalProps) => {
   const lineItemMethods = useZodForm({
     schema: hasSublines
@@ -63,12 +68,8 @@ export const LineItemModal = ({
       initialData ||
       ({
         name: '',
-        startDate: new Date(),
-        endDate: (() => {
-          const d = new Date()
-          d.setDate(d.getDate() + 1)
-          return d
-        })(),
+        startDate: dayToPickerDate(customerToday(timeZone)),
+        endDate: dayToPickerDate(addDaysToDay(customerToday(timeZone), 1)),
         quantity: hasSublines ? undefined : 1.0,
         unitPrice: hasSublines ? undefined : 1.0,
         taxRate: 20.0,

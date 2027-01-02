@@ -8,6 +8,7 @@ use super::reference::{
     TrialSpec, last_renewal, midnight,
 };
 use crate::model::harness::Rng;
+use common_domain::timezone::{UtcDay, UtcDayOf};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Op {
@@ -246,8 +247,8 @@ fn plan(fee: u8, arrears: u8, months: u8, rate: u8, seat: u8) -> PlanSpec {
 fn slot(model: &Model, gap: u8, hour: u32) -> Option<At> {
     let now = model.now();
     let time = NaiveTime::from_hms_opt(hour, 0, 0).expect("an hour");
-    let mut at = (now.date_naive() + Duration::days(i64::from(gap % 6)))
-        .and_time(time)
+    let mut at = (now.utc_day() + Duration::days(i64::from(gap % 6)))
+        .utc_and_time(time)
         .and_utc();
     if at <= now {
         at = now + Duration::hours(1);
@@ -409,7 +410,7 @@ pub fn resolve(model: &Model, op: &Op) -> Option<Action> {
                 .rows
                 .iter()
                 .rev()
-                .find(|row| row.lineage == sub.fixed && row.from <= at.date_naive())
+                .find(|row| row.lineage == sub.fixed && row.from <= at.utc_day())
                 .map(|row| row.months);
             Some(Action::AmendAtEnd {
                 at,
@@ -462,7 +463,7 @@ pub fn resolve(model: &Model, op: &Op) -> Option<Action> {
         Op::CancelBackdated { back } => {
             open.then_some(())?;
             let at = slot(model, 0, 15)?;
-            let today = at.date_naive();
+            let today = at.utc_day();
             // The store takes any earlier day: back to the start.
             let days = (today - sub.start).num_days();
             (days > 0).then_some(())?;

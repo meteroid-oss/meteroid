@@ -117,8 +117,8 @@ pub(crate) fn to_api(t: DomainType) -> ResourceType {
         keys: t.keys,
         attributes: t.attributes,
         archived: t.archived_at.is_some(),
-        archived_at: t.archived_at.map(Into::into),
-        created_at: t.created_at.into(),
+        archived_at: t.archived_at.map(ApiDateTime::utc),
+        created_at: ApiDateTime::utc(t.created_at),
     }
 }
 

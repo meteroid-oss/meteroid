@@ -23,6 +23,7 @@ use rstest::rstest;
 use crate::data::ids::*;
 use crate::harness::{TestEnv, subscription, test_env_with_seed};
 use crate::meteroid_it::container::SeedLevel;
+use common_domain::timezone::UtcDay;
 
 fn day(m: u32, d: u32) -> NaiveDate {
     NaiveDate::from_ymd_opt(2024, m, d).unwrap()
@@ -194,7 +195,7 @@ async fn seats(env: &TestEnv, sub_id: SubscriptionId, delta: i32, on: NaiveDate)
             COMP_STARTER_SEATS_ID,
             delta,
             SlotUpgradeBillingMode::Optimistic,
-            Some(on.and_time(NaiveTime::MIN)),
+            Some(on.utc_and_time(NaiveTime::MIN)),
         )
         .await
         .expect("seats");

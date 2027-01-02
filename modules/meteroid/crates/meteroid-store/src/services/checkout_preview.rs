@@ -80,6 +80,7 @@ impl Services {
             .store
             .find_customer_by_id_with_conn(conn, session.customer_id, tenant_id)
             .await?;
+        let today = customer.timezone_history.day_of(common_clock::now());
         let free = crate::services::subscriptions::currency::free_sale_tx(
             conn,
             tenant_id,
@@ -143,6 +144,7 @@ impl Services {
             session.components.as_ref(),
             &units,
             &resolved_custom,
+            today,
         )?;
 
         let subscription_add_ons = self
@@ -152,6 +154,7 @@ impl Services {
                 session.add_ons.as_ref(),
                 &sold_in,
                 shortest_period(&subscription_components),
+                today,
             )
             .await?;
 
@@ -163,7 +166,7 @@ impl Services {
                 .chain(subscription_add_ons.iter().map(|a| &a.period)),
         );
 
-        let billing_start_date = session.start_on(common_clock::now().date_naive());
+        let billing_start_date = session.start_on(today);
 
         // As creation resolves it (R-153).
         let plan =
@@ -248,6 +251,7 @@ impl Services {
             customer_id: session.customer_id,
             customer_alias: customer.alias.clone(),
             customer_name: customer.name.clone(),
+            timezone_history: customer.timezone_history.clone(),
             billing_day_anchor,
             tenant_id,
             currency,
@@ -409,10 +413,11 @@ impl Services {
             )
             .await?
             .currency;
-        let customer_currency =
+        let customer =
             diesel_models::customers::CustomerRow::find_by_id(conn, &sub.customer_id, &tenant_id)
-                .await?
-                .currency;
+                .await?;
+        let today = customer.timezone_history()?.day_of(common_clock::now());
+        let customer_currency = customer.currency;
         let options = plan_options_of(conn, tenant_id, &[sub.plan_version_id])
             .await?
             .remove(&sub.plan_version_id)
@@ -479,6 +484,7 @@ impl Services {
             create.price_components.as_ref(),
             &units,
             &resolved_custom,
+            today,
         )?;
 
         let subscription_add_ons = self
@@ -488,6 +494,7 @@ impl Services {
                 create.add_ons.as_ref(),
                 &sold_in,
                 shortest_period(&subscription_components),
+                today,
             )
             .await?;
 
@@ -665,6 +672,7 @@ impl Services {
             customer_id: sub.customer_id,
             customer_alias: customer.alias.clone(),
             customer_name: customer.name.clone(),
+            timezone_history: customer.timezone_history.clone(),
             billing_day_anchor,
             tenant_id,
             currency,
@@ -762,6 +770,7 @@ impl Services {
         &self,
         pc: meteroid_domain::PriceComponent,
         units: &meteroid_domain::credit_units::CreditUnitsById,
+        today: NaiveDate,
     ) -> StoreResult<SubscriptionComponent> {
         let resolved = pc.resolve_fee(units, None).map_err(Report::new)?;
         Ok(SubscriptionComponent {
@@ -773,7 +782,7 @@ impl Services {
             fee: resolved.fee,
             period: resolved.period,
             price_id: resolved.price_id,
-            effective_from: common_clock::now().naive_utc().date(),
+            effective_from: today,
             effective_to: None,
             lineage_id: None,
             added_by_amendment: false,
@@ -787,6 +796,7 @@ impl Services {
         components: Option<&CreateSubscriptionComponents>,
         units: &meteroid_domain::credit_units::CreditUnitsById,
         resolved_custom: &crate::services::subscriptions::insert::context::ResolvedCustomComponents,
+        today: NaiveDate,
     ) -> StoreResult<Vec<SubscriptionComponent>> {
         let mut processed_components = Vec::new();
 
@@ -808,7 +818,8 @@ impl Services {
             // An override comes first, as at creation: a seat count sent beside it applies to
             // the custom price, not to the plan's.
             if let Some(resolved_override) = resolved_custom.overrides.get(&component_id) {
-                let mut component = self.resolved_to_subscription_component(resolved_override);
+                let mut component =
+                    self.resolved_to_subscription_component(resolved_override, today);
                 if let Some(param) = parameterized
                     .iter()
                     .find(|p| p.component_id == component_id)
@@ -839,7 +850,7 @@ impl Services {
                     fee: resolved.fee,
                     period: resolved.period,
                     price_id: resolved.price_id,
-                    effective_from: common_clock::now().naive_utc().date(),
+                    effective_from: today,
                     effective_to: None,
                     lineage_id: None,
                     added_by_amendment: false,
@@ -847,12 +858,13 @@ impl Services {
                 continue;
             }
 
-            let comp = self.build_subscription_component_from_price_component(pc.clone(), units)?;
+            let comp =
+                self.build_subscription_component_from_price_component(pc.clone(), units, today)?;
             processed_components.push(comp);
         }
 
         for extra in &resolved_custom.extras {
-            processed_components.push(self.resolved_to_subscription_component(extra));
+            processed_components.push(self.resolved_to_subscription_component(extra, today));
         }
 
         Ok(processed_components)
@@ -862,6 +874,7 @@ impl Services {
     fn resolved_to_subscription_component(
         &self,
         resolved: &crate::services::subscriptions::insert::context::ResolvedCustomComponent,
+        today: NaiveDate,
     ) -> SubscriptionComponent {
         SubscriptionComponent {
             id: SubscriptionPriceComponentId::new(),
@@ -872,7 +885,7 @@ impl Services {
             fee: resolved.fee.clone(),
             period: resolved.period,
             price_id: resolved.existing_price_id(),
-            effective_from: common_clock::now().naive_utc().date(),
+            effective_from: today,
             effective_to: None,
             lineage_id: None,
             added_by_amendment: false,
@@ -997,6 +1010,7 @@ impl Services {
         add_ons: Option<&CreateSubscriptionAddOns>,
         sold_in: &SubscriptionCurrency,
         term: Option<meteroid_domain::enums::BillingPeriodEnum>,
+        today: NaiveDate,
     ) -> StoreResult<Vec<SubscriptionAddOn>> {
         let Some(create_add_ons) = add_ons else {
             return Ok(Vec::new());
@@ -1073,7 +1087,7 @@ impl Services {
                 price_id: resolved.price_id,
                 created_at: common_clock::now().naive_utc(),
                 quantity: create_ao.quantity,
-                effective_from: common_clock::now().naive_utc().date(),
+                effective_from: today,
                 effective_to: None,
                 lineage_id: None,
                 added_by_amendment: false,

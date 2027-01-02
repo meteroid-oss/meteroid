@@ -19,12 +19,14 @@ use crate::v2::refs::{CreditUnitRef, MetricRef, ReferenceIds, Refs, Subscription
 use axum::Extension;
 use axum::Json;
 use axum::extract::State;
-use chrono::{DateTime, Duration, NaiveDate, NaiveDateTime, NaiveTime};
+use chrono::{DateTime, Duration, NaiveDate, NaiveDateTime};
 use common_domain::ids::{CreditUnitId, OrganizationId, SubscriptionId, TenantId};
+use common_domain::timezone_history::TimezoneHistory;
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use meteroid_domain::constants::Currencies;
 use meteroid_domain::{BillableMetric, UsagePeriod, unattributed_default_range};
 use meteroid_rest_common::datetime::ApiDateTime;
+use meteroid_store::repositories::SubscriptionInterface;
 use meteroid_store::repositories::billable_metrics::BillableMetricInterface;
 use meteroid_store::repositories::credit_units::CreditUnitsInterface;
 use meteroid_store::repositories::subscriptions::SubscriptionInterfaceAuto;
@@ -188,7 +190,7 @@ pub struct UnattributedQuery {
 pub fn moment(raw: &str, parameter: &str) -> Result<NaiveDateTime, Problem> {
     let raw = raw.trim();
     if let Ok(date) = NaiveDate::parse_from_str(raw, "%Y-%m-%d") {
-        return Ok(date.and_time(NaiveTime::MIN));
+        return Ok(TimezoneHistory::UTC.start_of(date).naive_utc());
     }
     DateTime::parse_from_rfc3339(raw)
         .map(|at| at.naive_utc())
@@ -321,8 +323,8 @@ impl<'a> Denominations<'a> {
     }
 }
 
-fn instant(date: NaiveDate) -> ApiDateTime {
-    date.and_time(NaiveTime::MIN).into()
+fn instant(timezone_history: &TimezoneHistory, date: NaiveDate) -> ApiDateTime {
+    ApiDateTime::utc(timezone_history.start_of(date))
 }
 
 /// v1's reading as v2 renders it, over `[from, to)`.
@@ -400,6 +402,7 @@ async fn usage_over(
     tenant_id: TenantId,
     customer_id: Option<common_domain::ids::CustomerId>,
     metrics: &[BillableMetric],
+    timezone_history: &TimezoneHistory,
     from: NaiveDateTime,
     to: NaiveDateTime,
 ) -> Result<Usage, Problem> {
@@ -415,15 +418,22 @@ async fn usage_over(
     )
     .await?;
     let reading = UsageResponse {
-        period_start: from.date(),
-        period_end: to.date(),
+        period_start: timezone_history.day_of(from.and_utc()),
+        period_end: timezone_history.day_of(to.and_utc()),
         usage,
         computed_at: None,
         totals: None,
         projected_totals: None,
         unpriced: false,
     };
-    render(state, tenant_id, &reading, from.into(), to.into()).await
+    render(
+        state,
+        tenant_id,
+        &reading,
+        ApiDateTime::utc(from),
+        ApiDateTime::utc(to),
+    )
+    .await
 }
 
 /// The metrics a tenant-wide or customer read covers: the one named, else the live ones.
@@ -476,6 +486,7 @@ pub async fn get_customer_usage(
             auth.tenant_id,
             Some(customer.id),
             &metrics,
+            &TimezoneHistory::UTC,
             from,
             to,
         )
@@ -511,14 +522,16 @@ pub async fn get_unattributed_usage(
 ) -> Result<Json<UnattributedUsage>, Problem> {
     crate::rate_limit::rate_limit_usage_costs(&state, &auth).await?;
     let customer = ids::customer(&state, auth.tenant_id, &id_or_external_id).await?;
-    let (default_from, default_to) = unattributed_default_range(common_clock::now().date_naive());
+    // Unattributed usage belongs to no subscription, so its default month is UTC's.
+    let utc = &TimezoneHistory::UTC;
+    let (default_from, default_to) = unattributed_default_range(utc.day_of(common_clock::now()));
     let from = match query.from.as_deref() {
         Some(raw) => moment(raw, "from")?,
-        None => default_from.and_time(NaiveTime::MIN),
+        None => utc.start_of(default_from).naive_utc(),
     };
     let to = match query.to.as_deref() {
         Some(raw) => moment(raw, "to")?,
-        None => default_to.and_time(NaiveTime::MIN),
+        None => utc.start_of(default_to).naive_utc(),
     };
     bounded(from, to, MAX_USAGE_RANGE_DAYS)?;
     let usage = state
@@ -535,8 +548,8 @@ pub async fn get_unattributed_usage(
     };
     let refs = Refs::load(&state.store, auth.tenant_id, &ids).await?;
     Ok(Json(UnattributedUsage {
-        from: from.into(),
-        to: to.into(),
+        from: ApiDateTime::utc(from),
+        to: ApiDateTime::utc(to),
         metrics: usage
             .into_iter()
             .map(|usage| UnattributedMetricUsage {
@@ -545,8 +558,8 @@ pub async fn get_unattributed_usage(
                     code: usage.metric.catalog_code,
                 },
                 name: usage.metric.name,
-                from: usage.from.into(),
-                to: usage.until.into(),
+                from: ApiDateTime::utc(usage.from),
+                to: ApiDateTime::utc(usage.until),
                 quantity: usage.quantity.normalize(),
                 subscriptions: usage
                     .subscription_ids
@@ -634,7 +647,15 @@ pub(crate) async fn subscription_usage(
                 .await;
         }
         let reading = current.only_metric(metric);
-        let (from, to) = (instant(reading.period_start), instant(reading.period_end));
+        let timezone_history = state
+            .store
+            .get_subscription(tenant_id, subscription_id)
+            .await?
+            .timezone_history;
+        let (from, to) = (
+            instant(&timezone_history, reading.period_start),
+            instant(&timezone_history, reading.period_end),
+        );
         return render(state, tenant_id, &reading, from, to).await;
     }
 
@@ -642,20 +663,20 @@ pub(crate) async fn subscription_usage(
         .store
         .get_subscription_details(tenant_id, subscription_id)
         .await?;
+    let timezone_history = details.subscription.timezone_history.clone();
     let from = match query.from.as_deref() {
         Some(raw) => moment(raw, "from")?,
-        None => details
-            .subscription
-            .current_period_start
-            .and_time(NaiveTime::MIN),
+        None => timezone_history
+            .start_of(details.subscription.current_period_start)
+            .naive_utc(),
     };
     let to = match query.to.as_deref() {
         Some(raw) => moment(raw, "to")?,
-        None => details
-            .subscription
-            .current_period_end
-            .unwrap_or_else(|| common_clock::now().date_naive() + chrono::Duration::days(1))
-            .and_time(NaiveTime::MIN),
+        None => timezone_history
+            .start_of(details.subscription.current_period_end.unwrap_or_else(|| {
+                timezone_history.day_of(common_clock::now()) + chrono::Duration::days(1)
+            }))
+            .naive_utc(),
     };
     bounded(from, to, MAX_USAGE_RANGE_DAYS)?;
     let metrics: Vec<BillableMetric> = details
@@ -668,6 +689,7 @@ pub(crate) async fn subscription_usage(
         tenant_id,
         Some(details.subscription.customer_id),
         &metrics,
+        &timezone_history,
         from,
         to,
     )
@@ -701,7 +723,16 @@ pub async fn get_usage_summary(
     let (from, to) = usage_range(&query.from, &query.to)?;
     let metrics = metrics_read(&state, auth.tenant_id, query.metric.as_deref()).await?;
     Ok(Json(
-        usage_over(&state, auth.tenant_id, None, &metrics, from, to).await?,
+        usage_over(
+            &state,
+            auth.tenant_id,
+            None,
+            &metrics,
+            &TimezoneHistory::UTC,
+            from,
+            to,
+        )
+        .await?,
     ))
 }
 
@@ -721,16 +752,15 @@ mod tests {
     fn a_moment_is_a_date_or_a_date_time() {
         assert_eq!(
             moment("2026-12-01", "from").unwrap(),
-            NaiveDate::from_ymd_opt(2026, 12, 1)
-                .unwrap()
-                .and_time(NaiveTime::MIN)
+            TimezoneHistory::UTC
+                .start_of(NaiveDate::from_ymd_opt(2026, 12, 1).unwrap())
+                .naive_utc()
         );
         assert_eq!(
             moment("2026-12-01T10:00:00+01:00", "from").unwrap(),
-            NaiveDate::from_ymd_opt(2026, 12, 1)
-                .unwrap()
-                .and_hms_opt(9, 0, 0)
-                .unwrap()
+            (TimezoneHistory::UTC.start_of(NaiveDate::from_ymd_opt(2026, 12, 1).unwrap())
+                + Duration::hours(9))
+            .naive_utc()
         );
         assert_eq!(
             moment("yesterday", "from").unwrap_err().errors[0].path,

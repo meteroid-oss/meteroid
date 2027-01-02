@@ -12,6 +12,7 @@ use common_domain::actor::Actor;
 use common_domain::ids::{
     AddOnId, AliasOr, BaseId, CreditUnitId, EntitlementEntityId, PlanVersionId, ResourceId,
 };
+use common_domain::timezone::UtcDayOf;
 use diesel_models::query::credit_rules::PlanVersionCreditRuleRow;
 use meteroid::module::Modules;
 use meteroid_app::credit_policy::CREDIT_LIMITS_UNAVAILABLE;
@@ -1861,7 +1862,7 @@ async fn test_the_legacy_readouts_list_a_credit_limit_with_its_balance() {
         .json(&json!({
             "plan_id": PLAN_LEETCODE_ID.as_base62(),
             "customer_id_or_alias": CUST_UBER_ID.as_base62(),
-            "start_date": chrono::Utc::now().date_naive(),
+            "start_date": chrono::Utc::now().utc_day(),
             "activation_condition": "ON_START",
             "charge_automatically": false,
         }))

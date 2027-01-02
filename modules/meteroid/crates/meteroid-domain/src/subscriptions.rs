@@ -169,6 +169,8 @@ pub struct Subscription {
     pub customer_id: CustomerId,
     pub customer_alias: Option<String>,
     pub customer_name: String,
+    /// The customer's zones, on whose days the subscription bills (ADR-0029).
+    pub timezone_history: common_domain::timezone_history::TimezoneHistory,
     pub billing_day_anchor: u16,
     pub tenant_id: TenantId,
     pub currency: String,
@@ -253,6 +255,7 @@ impl TryFrom<SubscriptionForDisplayRow> for Subscription {
 
     fn try_from(val: SubscriptionForDisplayRow) -> Result<Self, Self::Error> {
         let failures = shown_failures(&val.subscription);
+        let timezone_history = val.timezone_history()?;
         let period: BillingPeriodEnum = val.subscription.period.into();
         // Whole periods since billing started: what the invoice code reads as its cycle.
         let cycle_index = val.subscription.billing_start_date.map(|billing_start| {
@@ -267,6 +270,7 @@ impl TryFrom<SubscriptionForDisplayRow> for Subscription {
             id: val.subscription.id,
             customer_id: val.subscription.customer_id,
             customer_name: val.customer_name,
+            timezone_history,
             customer_alias: val.customer_alias,
             invoicing_entity_id: val.invoicing_entity_id,
             billing_day_anchor: val.subscription.billing_day_anchor as u16,
@@ -417,7 +421,11 @@ pub struct SubscriptionNewEnriched<'a> {
 }
 
 impl SubscriptionNewEnriched<'_> {
-    pub fn map_to_row(&self) -> Result<SubscriptionRowNew, StoreError> {
+    /// `calendar` is the customer's.
+    pub fn map_to_row(
+        &self,
+        timezone_history: &common_domain::timezone_history::TimezoneHistory,
+    ) -> Result<SubscriptionRowNew, StoreError> {
         let sub = &self.subscription;
 
         // pending_checkout controls billing logic (is_completed check) - always true for OnCheckout
@@ -486,7 +494,8 @@ impl SubscriptionNewEnriched<'_> {
                 None
             },
             currency_provisional: self.currency_provisional,
-            usage_from: (sub.start_date == created_at.date()).then_some(created_at),
+            usage_from: (sub.start_date == timezone_history.day_of(created_at.and_utc()))
+                .then_some(created_at),
         })
     }
 }

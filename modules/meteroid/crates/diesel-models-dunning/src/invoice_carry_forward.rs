@@ -315,7 +315,13 @@ impl InvoiceCarryForwardRow {
         use crate::schema::subscription::dsl as s;
         use crate::schema::subscription_ending::dsl as e;
         use diesel::BoolExpressionMethods;
-        let ends_by = after.and_time(chrono::NaiveTime::MIN);
+        let timezone_history = diesel_models_core::customers::CustomerRow::timezone_history_of(
+            conn,
+            tenant_id,
+            customer_id,
+        )
+        .await?;
+        let ends_by = timezone_history.start_of(after).naive_utc();
         s::subscription
             .filter(s::tenant_id.eq(tenant_id))
             .filter(s::customer_id.eq(customer_id))

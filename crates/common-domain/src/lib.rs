@@ -12,3 +12,5 @@ pub mod locale;
 pub mod pgmq;
 pub mod rbac;
 pub mod role_grants;
+pub mod timezone;
+pub mod timezone_history;

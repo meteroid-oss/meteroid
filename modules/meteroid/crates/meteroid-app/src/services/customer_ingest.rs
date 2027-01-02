@@ -74,6 +74,9 @@ pub struct NewCustomerCsv {
     pub currency: Option<CsvString>,
     #[serde(default, with = "string_serde_opt")]
     pub invoicing_entity_id: Option<InvoicingEntityId>,
+    /// Blank: the invoicing entity's timezone.
+    #[serde(default, with = "optional_csv_string")]
+    pub timezone: Option<CsvString>,
     #[serde(default, with = "optional_csv_string")]
     pub vat_number: Option<CsvString>,
     /// BT-47 — the buyer's national register identifier (SIREN/SIRET, HRB).

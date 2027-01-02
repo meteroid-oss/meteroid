@@ -33,6 +33,7 @@ import {
   invoiceLanguageIsUnsafeGuess,
 } from '@/components/InvoiceLanguageSelect'
 import { InlineLoading } from '@/components/Loading'
+import { TimezoneSelect } from '@/components/TimezoneSelect'
 import { Slot, useModule } from '@/edition'
 import { InvoicingEntitySelect } from '@/features/settings/components/InvoicingEntitySelect'
 import {
@@ -64,6 +65,7 @@ const invoiceDetailsFields = z.object({
     .regex(/\{number(:\d+)?\}/, 'Must contain a {number} or {number:N} placeholder')
     .optional(),
   gracePeriodHours: z.number().optional(),
+  timezone: z.string().optional(),
   netTerms: z.number().optional(),
   footerTranslations: z
     .record(z.string(), z.object({ info: z.string().optional(), legal: z.string().optional() }))
@@ -207,6 +209,7 @@ export const InvoiceTab = () => {
         invoiceNumberPattern: currentEntity.invoiceNumberPattern || '',
         creditNoteNumberPattern: currentEntity.creditNoteNumberPattern || '',
         gracePeriodHours: currentEntity.gracePeriodHours,
+        timezone: currentEntity.timezone || 'UTC',
         netTerms: currentEntity.netTerms,
         footerTranslations: seedFooterForm(
           FOOTER_LOCALES,
@@ -244,6 +247,7 @@ export const InvoiceTab = () => {
       id: invoiceEntityId,
       data: {
         gracePeriodHours: values.gracePeriodHours,
+        timezone: values.timezone,
         // The untagged base footer is what renders for a language we ship no bundle
         // for, so keep it mirroring the home-language text.
         invoiceFooterInfo: values.footerTranslations?.[homeLang]?.info ?? '',
@@ -329,6 +333,13 @@ export const InvoiceTab = () => {
                   label="Net terms (days)"
                   type="number"
                   placeholder="30"
+                />
+                <TimezoneSelect
+                  name="timezone"
+                  control={methods.control}
+                  label="Default timezone"
+                  description="New customers bill in this timezone unless you set another. Existing customers keep theirs."
+                  containerClassName="sm:col-span-2"
                 />
                 <div className="sm:col-span-2 space-y-1.5">
                   <InvoiceLanguageSelect

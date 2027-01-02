@@ -445,7 +445,7 @@ impl ServicesEdge {
             eligibility::check(rule, &CustomerFacts::of(customer))
                 .map_err(|why| invalid(why.message()))?;
         }
-        let today = common_clock::now().date_naive();
+        let today = customer.timezone_history.day_of(common_clock::now());
         // A trial asking a card starts once the customer gives one at checkout.
         let activation_condition = if online
             && origin.is_none()

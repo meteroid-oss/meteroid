@@ -106,6 +106,7 @@ mod test_tenant;
 mod test_tenant_copy;
 mod test_tenant_deletion_cascade;
 mod test_tenant_scoping;
+mod test_timezone;
 mod test_usage_costs_metering;
 mod test_user;
 mod test_user_deletion;

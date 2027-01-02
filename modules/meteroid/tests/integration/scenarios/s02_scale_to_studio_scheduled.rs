@@ -4,6 +4,7 @@
 use common_domain::actor::Actor;
 
 use super::kit::{Halyard, LITE, M, MAX, STANDARD, Tax, at, at_time, day, grant, lines, money};
+use common_domain::timezone::UtcDayOf;
 use meteroid_store::repositories::CreditNoteInterface;
 
 #[tokio::test]
@@ -69,7 +70,7 @@ async fn switched_at_renewal(h: &Halyard) -> common_domain::ids::CustomerId {
         .await
         .expect("the portal's change");
     assert_eq!(
-        scheduled.scheduled_time.date(),
+        scheduled.scheduled_time.utc_day(),
         day(10, 1),
         "a downgrade waits for the period end"
     );

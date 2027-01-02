@@ -343,7 +343,7 @@ impl From<domain::customer_acquisition::CustomerAcquisition> for Acquisition {
             touched_at: a
                 .touch
                 .touched_at
-                .map(|at| ApiDateTime::from(at.and_utc()).to_string()),
+                .map(|at| ApiDateTime::utc(at).to_string()),
             motion: a.motion.map(Into::into),
             partner: a.partner,
         }
@@ -380,6 +380,11 @@ pub struct Customer {
     /// or wallet credit sets it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub currency: Option<String>,
+    /// The IANA timezone the customer's billing days start in today, at local midnight.
+    pub timezone: String,
+    /// A move to another timezone that has not taken effect yet.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scheduled_timezone_change: Option<ScheduledTimezoneChange>,
     /// The address printed on its invoices, which its tax is computed from.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub billing_address: Option<Address>,
@@ -418,6 +423,15 @@ fn properties(value: serde_json::Value) -> serde_json::Value {
 
 impl Customer {
     pub fn new(customer: domain::Customer, updated_at: DateTime<Utc>) -> Self {
+        let now = common_clock::now();
+        let timezone = customer.timezone_at(now).name().to_owned();
+        let scheduled_timezone_change =
+            customer
+                .scheduled_timezone_change(now)
+                .map(|switch| ScheduledTimezoneChange {
+                    timezone: switch.timezone.name().to_owned(),
+                    effective_on: switch.effective_on,
+                });
         Customer {
             id: customer.id,
             external_id: customer.alias,
@@ -428,6 +442,8 @@ impl Customer {
             email: customer.billing_email,
             phone: customer.phone,
             currency: customer.currency,
+            timezone,
+            scheduled_timezone_change,
             billing_address: customer.billing_address.map(Into::into),
             shipping_address: customer.shipping_address.map(Into::into),
             tax: CustomerTax {
@@ -452,9 +468,9 @@ impl Customer {
             custom_properties: properties(customer.custom_properties),
             acquisition: None,
             archived: customer.archived_at.is_some(),
-            archived_at: customer.archived_at.map(Into::into),
-            created_at: customer.created_at.into(),
-            updated_at: updated_at.into(),
+            archived_at: customer.archived_at.map(ApiDateTime::utc),
+            created_at: ApiDateTime::utc(customer.created_at),
+            updated_at: ApiDateTime::utc(updated_at),
         }
     }
 }
@@ -567,6 +583,10 @@ pub struct CustomerInput {
     /// first subscription, invoice or wallet credit sets it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub currency: Option<String>,
+    /// An IANA timezone (`Europe/Paris`) the customer's billing days start in, at local midnight;
+    /// the invoicing entity's when omitted. Changed later with `scheduled_timezone_change`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timezone: Option<String>,
     /// The address printed on its invoices; an individual needs one with a `country`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub billing_address: Option<Address>,
@@ -622,6 +642,7 @@ impl CustomerInput {
             email: customer.billing_email.clone(),
             phone: customer.phone.clone(),
             currency: customer.currency.clone(),
+            timezone: Some(customer.timezone_at(common_clock::now()).name().to_owned()),
             billing_address: customer.billing_address.clone().map(Into::into),
             shipping_address: customer.shipping_address.clone().map(Into::into),
             tax: CustomerTaxInput {
@@ -648,6 +669,27 @@ impl CustomerInput {
             signup: None,
         }
     }
+}
+
+/// A move to another timezone.
+#[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ScheduledTimezoneChangeInput {
+    /// An IANA timezone (`Asia/Tokyo`).
+    pub timezone: String,
+    /// The first day billed in the new timezone, at the earliest tomorrow in whichever timezone is
+    /// ahead. Left out: the earliest day allowed, which is today for a customer not billed yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effective_on: Option<chrono::NaiveDate>,
+}
+
+/// A pending move to another timezone.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct ScheduledTimezoneChange {
+    /// The timezone the customer moves to.
+    pub timezone: String,
+    /// The first day billed in it.
+    pub effective_on: chrono::NaiveDate,
 }
 
 /// A JSON merge patch of a customer (RFC 7396): a field left out is unchanged, `null` clears it,
@@ -686,6 +728,11 @@ pub struct UpdateCustomer {
     /// subscription, finalized invoice or credits in it; never removed.
     #[serde(default)]
     pub currency: Option<String>,
+    /// Moves the customer to another timezone from a day of your choice; `null` cancels a
+    /// pending move.
+    #[serde(default, with = "::serde_with::rust::double_option")]
+    #[schema(value_type = Option<ScheduledTimezoneChangeInput>)]
+    pub scheduled_timezone_change: Option<Option<ScheduledTimezoneChangeInput>>,
     /// Merged part by part; `null` removes the address.
     #[serde(default, with = "::serde_with::rust::double_option")]
     #[schema(value_type = Option<Address>)]

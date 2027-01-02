@@ -1,6 +1,7 @@
 use chrono::{NaiveDate, NaiveDateTime};
 use common_domain::country::CountryCode;
 use common_domain::einvoicing::ElectronicAddress;
+use common_domain::timezone_history::TimezoneHistory;
 use meteroid_money::iso;
 use meteroid_money::iso::Currency;
 use rust_decimal::Decimal;
@@ -53,6 +54,8 @@ pub struct Invoice {
 /// snapshot (already projected/transformed/grouped) — the renderer only lays it
 /// out, it performs no aggregation or querying.
 pub struct Annex {
+    /// The customer's: its date cells show the days of this calendar.
+    pub timezone_history: TimezoneHistory,
     pub title: String,
     /// Optional free-text introduction shown under the title.
     pub description: Option<String>,

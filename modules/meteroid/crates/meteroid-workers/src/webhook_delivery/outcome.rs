@@ -159,6 +159,7 @@ mod tests {
     use super::*;
     use chrono::{Duration, NaiveDate};
     use common_domain::ids::BaseId;
+    use common_domain::timezone::UtcDay;
     use meteroid_store::services::webhooks::out::schedule::{
         AUTO_DISABLE_CONSECUTIVE_FAILURES, MAX_ATTEMPTS, PROBE_THRESHOLD,
     };
@@ -166,7 +167,7 @@ mod tests {
     fn fixed_now() -> NaiveDateTime {
         NaiveDate::from_ymd_opt(2026, 9, 19)
             .unwrap()
-            .and_hms_opt(12, 0, 0)
+            .utc_and_hms_opt(12, 0, 0)
             .unwrap()
     }
 

@@ -19,6 +19,7 @@ use axum::extract::State;
 use axum::response::Response;
 use common_domain::einvoicing::ElectronicAddress;
 use common_domain::ids::{AliasOr, InvoicingEntityId, TenantId};
+use common_domain::timezone::InvalidTimezone;
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use error_stack::Report;
 use http::StatusCode;
@@ -31,6 +32,7 @@ use meteroid_domain::errors::StoreError;
 use meteroid_domain::jwt_claims::default_customer_portal_token_ttl;
 use meteroid_domain::usage_levels::ChosenLevel;
 use meteroid_domain::{self as domain, CustomerNew, CustomerUpdate};
+use meteroid_rest_common::datetime::ApiDateTime;
 use meteroid_store::repositories::portal_tokens::PortalTokensInterface;
 use meteroid_store::repositories::{
     CustomerAcquisitionInterface, CustomersInterface, ResourcesInterface,
@@ -117,11 +119,35 @@ fn text(value: &Option<String>) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// The move a patch asks for: `None` leaves it, `Some(None)` cancels the pending one.
+fn timezone_change(
+    change: Option<Option<super::model::ScheduledTimezoneChangeInput>>,
+) -> Result<Option<Option<meteroid_domain::TimezoneChangeRequest>>, Problem> {
+    let Some(change) = change else {
+        return Ok(None);
+    };
+    let Some(change) = change else {
+        return Ok(Some(None));
+    };
+    let timezone = change.timezone.parse().map_err(|error: InvalidTimezone| {
+        Problem::field(
+            "/scheduled_timezone_change/timezone",
+            "invalid",
+            error.to_string(),
+        )
+    })?;
+    Ok(Some(Some(meteroid_domain::TimezoneChangeRequest {
+        timezone,
+        effective_on: change.effective_on,
+    })))
+}
+
 /// What the store is handed, read off a customer as written, every field checked first.
 struct Written {
     external_id: Option<String>,
     name: String,
     currency: Option<String>,
+    timezone: Option<common_domain::timezone::Timezone>,
     invoicing_entity_id: Option<InvoicingEntityId>,
     preferred_locales: Vec<String>,
     custom_properties: Option<serde_json::Value>,
@@ -176,6 +202,15 @@ fn checked(input: &CustomerInput) -> Result<Written, Problem> {
             "An ISO 4217 currency code, like EUR",
         ));
     }
+    let timezone = input
+        .timezone
+        .as_deref()
+        .map(|name| {
+            name.parse().map_err(|error: InvalidTimezone| {
+                Problem::field("/timezone", "invalid", error.to_string())
+            })
+        })
+        .transpose()?;
     let invoicing_entity_id = input
         .invoicing
         .entity
@@ -238,6 +273,7 @@ fn checked(input: &CustomerInput) -> Result<Written, Problem> {
         electronic_address,
         name,
         currency,
+        timezone,
         invoicing_entity_id,
         preferred_locales,
         custom_properties: input.custom_properties.clone(),
@@ -330,6 +366,7 @@ pub async fn create_customer(
     )
     .await?;
     let customer = CustomerNew {
+        timezone: written.timezone,
         name: written.name,
         alias: written.external_id.clone(),
         billing_email: text(&body.email),
@@ -482,7 +519,13 @@ pub async fn update_customer(
         ));
     }
     // Refuses a field of the wrong type before anything is read.
-    crate::v2::extract::from_value::<UpdateCustomer>(patch.clone())?;
+    let update = crate::v2::extract::from_value::<UpdateCustomer>(patch.clone())?;
+    let scheduled_timezone_change = timezone_change(update.scheduled_timezone_change)?;
+    let mut patch = patch;
+    if let Some(fields) = patch.as_object_mut() {
+        // Not a field of the customer as written: handed to the store on its own.
+        fields.remove("scheduled_timezone_change");
+    }
     let existing = ids::customer(&state, auth.tenant_id, &id_or_external_id).await?;
     let mut target =
         serde_json::to_value(CustomerInput::of(&existing)).map_err(|_| Problem::internal())?;
@@ -507,6 +550,7 @@ pub async fn update_customer(
             auth.as_actor(),
             auth.tenant_id,
             CustomerUpdate {
+                scheduled_timezone_change,
                 id_or_alias: AliasOr::Id(existing.id),
                 name: written.name,
                 alias: written.external_id.clone(),
@@ -702,7 +746,7 @@ pub async fn create_portal_token(
             state.portal_url.trim_end_matches('/')
         ),
         token,
-        expires_at: expires_at.into(),
+        expires_at: ApiDateTime::utc(expires_at),
         api_url: state.api_url.clone(),
     });
     // A bearer token, valid up to 30 days: its key never keeps the token.

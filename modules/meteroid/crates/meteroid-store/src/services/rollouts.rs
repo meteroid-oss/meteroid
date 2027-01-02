@@ -1,9 +1,10 @@
 //! The rollout engine (ADR-0026): what a rollout proposes for one subscription, read on its live
 //! facts, and its write under the subscription's lock, verified against what was planned.
 //! The rollouts module orchestrates; billing decisions are made here, next to the phases.
+use common_domain::timezone_history::TimezoneHistory;
 use std::sync::Arc;
 
-use chrono::{Datelike, Months, NaiveDate, NaiveTime};
+use chrono::{Datelike, Months, NaiveDate};
 use common_domain::actor::Actor;
 use common_domain::ids::{PlanVersionId, SubscriptionId, SubscriptionPhaseId, TenantId};
 use diesel_models::PgConn;
@@ -84,15 +85,14 @@ impl RolloutEngine {
         subscription_id: SubscriptionId,
         ask: Ask<'_>,
     ) -> StoreResult<Prepared> {
-        let today = common_clock::now().date_naive();
         let mut conn = self.0.store.get_conn().await?;
         let context =
-            match load_context(&self.0, &mut conn, tenant_id, subscription_id, ask, today).await? {
+            match load_context(&self.0, &mut conn, tenant_id, subscription_id, ask).await? {
                 Loaded::Skip(prepared) => return Ok(prepared),
                 Loaded::Context(context) => context,
             };
         let context = *context;
-        let first = match plan(&mut conn, &self.0, &context, ask, today, None).await? {
+        let first = match plan(&mut conn, &self.0, &context, ask, None).await? {
             Ok(draft) => draft,
             Err(outcome) => return Ok(context.prepared(outcome)),
         };
@@ -115,7 +115,7 @@ impl RolloutEngine {
         if track == first.proposal.track {
             return Ok(context.ready(first.proposal));
         }
-        let second = match plan(&mut conn, &self.0, &context, ask, today, Some(track)).await? {
+        let second = match plan(&mut conn, &self.0, &context, ask, Some(track)).await? {
             Ok(draft) => draft,
             Err(outcome) => return Ok(context.prepared(outcome)),
         };
@@ -147,11 +147,13 @@ impl RolloutEngine {
                 let draft = &draft;
                 let after = &mut after;
                 async move {
-                    SubscriptionRow::lock_subscription_for_update(conn, subscription_id).await?;
+                    let lock = SubscriptionRow::lock_subscription_for_update(conn, subscription_id)
+                        .await?;
                     apply_tx(
                         &self.0,
                         conn,
                         &Actor::System,
+                        lock.timezone_history(),
                         tenant_id,
                         subscription_id,
                         draft,
@@ -215,18 +217,20 @@ impl RolloutEngine {
                 async move {
                     let lock = SubscriptionRow::lock_subscription_for_update(conn, subscription_id)
                         .await?;
-                    let today = common_clock::now().date_naive();
-                    let context =
-                        match load_context(services, conn, tenant_id, subscription_id, ask, today)
-                            .await?
-                        {
-                            Loaded::Skip(prepared) => return Ok(skipped(prepared.outcome)),
-                            Loaded::Context(context) => context,
-                        };
+                    let context = match load_context(
+                        services,
+                        conn,
+                        tenant_id,
+                        subscription_id,
+                        ask,
+                    )
+                    .await?
+                    {
+                        Loaded::Skip(prepared) => return Ok(skipped(prepared.outcome)),
+                        Loaded::Context(context) => context,
+                    };
                     let draft =
-                        match plan(conn, services, &context, ask, today, Some(planned.track))
-                            .await?
-                        {
+                        match plan(conn, services, &context, ask, Some(planned.track)).await? {
                             Ok(draft) => draft,
                             Err(outcome) => return Ok(skipped(outcome)),
                         };
@@ -240,6 +244,7 @@ impl RolloutEngine {
                         services,
                         conn,
                         &actor,
+                        lock.timezone_history(),
                         tenant_id,
                         subscription_id,
                         &draft,
@@ -290,6 +295,7 @@ impl RolloutEngine {
                         services,
                         conn,
                         &actor,
+                        lock.timezone_history(),
                         tenant_id,
                         subscription_id,
                         rollout_id,
@@ -339,7 +345,13 @@ pub async fn change_state_tx(
     subscription_id: SubscriptionId,
     rollout_id: uuid::Uuid,
 ) -> StoreResult<ChangeState> {
-    let today = common_clock::now().date_naive();
+    let today = crate::services::subscriptions::utils::timezone_history_of_subscription(
+        conn,
+        tenant_id,
+        subscription_id,
+    )
+    .await?
+    .day_of(common_clock::now());
     let owned: Vec<_> = list_phases_tx(conn, tenant_id, subscription_id)
         .await?
         .into_iter()
@@ -365,7 +377,13 @@ pub async fn pending_rollout_phases_tx(
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
 ) -> StoreResult<Vec<meteroid_domain::subscription_phases::SubscriptionPhase>> {
-    let today = common_clock::now().date_naive();
+    let today = crate::services::subscriptions::utils::timezone_history_of_subscription(
+        conn,
+        tenant_id,
+        subscription_id,
+    )
+    .await?
+    .day_of(common_clock::now());
     Ok(list_phases_tx(conn, tenant_id, subscription_id)
         .await?
         .into_iter()
@@ -388,11 +406,12 @@ async fn withdraw_tx(
     services: &Services,
     conn: &mut PgConn,
     actor: &Actor,
+    timezone_history: &TimezoneHistory,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
     rollout_id: uuid::Uuid,
 ) -> StoreResult<Withdrawal> {
-    let today = common_clock::now().date_naive();
+    let today = timezone_history.day_of(common_clock::now());
     let (future, past): (Vec<_>, Vec<_>) = list_phases_tx(conn, tenant_id, subscription_id)
         .await?
         .into_iter()
@@ -441,15 +460,26 @@ async fn withdraw_tx(
             terms: phase.terms,
         })
         .collect();
-    phases::set_phases_tx(services, conn, actor, tenant_id, subscription_id, &kept).await?;
+    phases::set_phases_tx(
+        services,
+        conn,
+        actor,
+        timezone_history,
+        tenant_id,
+        subscription_id,
+        &kept,
+    )
+    .await?;
     Ok(partly)
 }
 
 /// What a proposal writes: its phases after those ahead, or the contract's renewal terms.
+#[allow(clippy::too_many_arguments)]
 async fn apply_tx(
     services: &Services,
     conn: &mut PgConn,
     actor: &Actor,
+    timezone_history: &TimezoneHistory,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
     draft: &Draft,
@@ -480,7 +510,16 @@ async fn apply_tx(
                 terms: phase.terms.clone(),
             }),
     );
-    phases::set_phases_tx(services, conn, actor, tenant_id, subscription_id, &inputs).await?;
+    phases::set_phases_tx(
+        services,
+        conn,
+        actor,
+        timezone_history,
+        tenant_id,
+        subscription_id,
+        &inputs,
+    )
+    .await?;
     if let Some(rollout_id) = rollout_id {
         let starts: Vec<NaiveDate> = draft.proposal.phases.iter().map(|p| p.start_date).collect();
         let ids: Vec<SubscriptionPhaseId> = list_phases_tx(conn, tenant_id, subscription_id)
@@ -511,6 +550,8 @@ struct Context {
     contract: Option<Contract>,
     notice_days: u32,
     plan_name: String,
+    /// Today in the subscription's billing calendar.
+    today: NaiveDate,
 }
 
 impl Context {
@@ -550,12 +591,15 @@ async fn load_context(
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
     ask: Ask<'_>,
-    today: NaiveDate,
 ) -> StoreResult<Loaded> {
     let mut details = services
         .store
         .get_subscription_details_with_conn(conn, tenant_id, subscription_id)
         .await?;
+    let today = details
+        .subscription
+        .timezone_history
+        .day_of(common_clock::now());
     // A provisional subscription moved to a plan that bills is priced in the currency its phase
     // will fix (ADR-0028, `provisional::retarget_tx`).
     if let RolloutChange::MoveTo { plan_version_id } = ask.change
@@ -605,6 +649,7 @@ async fn load_context(
         segment,
         reasons,
         contract,
+        today,
     };
     let leave = |reason: String| Ok(Loaded::Skip(context.prepared(Outcome::LeftOut(reason))));
     let sub = &context.details.subscription;
@@ -739,9 +784,9 @@ async fn plan(
     services: &Services,
     context: &Context,
     ask: Ask<'_>,
-    today: NaiveDate,
     track: Option<Track>,
 ) -> StoreResult<Result<Draft, Outcome>> {
+    let today = context.today;
     let tenant_id = context.details.subscription.tenant_id;
     let subscription_id = context.details.subscription.id;
     let currency = context.currency();
@@ -758,8 +803,15 @@ async fn plan(
         .max(ask.settings.start_after.unwrap_or(today))
         .max(today + chrono::Duration::days(1));
 
-    let loaded = phases::facts_through_ending(conn, tenant_id, subscription_id, false).await?;
-    let now = today.and_time(NaiveTime::MIN).and_utc();
+    let loaded = phases::facts_through_ending(
+        conn,
+        &context.details.subscription.timezone_history,
+        tenant_id,
+        subscription_id,
+        false,
+    )
+    .await?;
+    let now = loaded.facts.timezone_history.start_of(today);
     let renewal_from =
         |day: NaiveDate| billing_core::evaluate::renewal_on_or_after(&loaded.facts, day, now);
 

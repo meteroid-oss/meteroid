@@ -12,6 +12,7 @@ import { emptyQuoteV2State, quoteToV2State } from '@/features/quotes/editor/quot
 import { trialEndToForm } from '@/features/quotes/quoteTrial'
 import { paymentChoiceOf } from '@/features/subscriptions/paymentMethods'
 import { byPosition, optionHandle } from '@/features/subscriptions/pricecomponents/planOption'
+import { customerDay } from '@/lib/utils/customerDay'
 import {
   ComponentOverride,
   ComponentParameterization,
@@ -423,7 +424,7 @@ export function quoteToFormValues(detailed: DetailedQuote): Partial<QuoteFormVal
     trial_end_action: trialEndToForm(quote?.trialEndAction),
     ...quoteOfferToForm(detailed.offer),
     billing_day_anchor: quote?.billingDayAnchor,
-    expires_at: parseDate(quote?.expiresAt ?? quote?.validUntil),
+    expires_at: parseDate(customerDay(quote?.expiresAt) ?? quote?.validUntil),
     internal_notes: quote?.internalNotes,
     net_terms: quote?.netTerms,
     recipients: quote?.recipients.length

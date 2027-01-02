@@ -3,7 +3,7 @@ use crate::repositories::api_idempotency::{ClaimOutcome, claim_tx};
 use crate::repositories::invoice_account;
 use crate::services::{InvoiceDelivery, Services};
 use billing_core::settlement::Charge;
-use chrono::{DateTime, FixedOffset, Utc};
+use chrono::{DateTime, Datelike, FixedOffset, Utc};
 use common_domain::ids::{BaseId, InvoiceId, PaymentTransactionId, TenantId};
 use common_utils::decimals::ToSubunit;
 use diesel_models::PgConn;
@@ -326,7 +326,8 @@ fn check_payment_date(payment_date: DateTime<FixedOffset>, now: DateTime<Utc>) -
             "The payment date has no valid time zone offset".to_string(),
         )));
     }
-    if payment_date.date_naive() > now.with_timezone(payment_date.offset()).date_naive() {
+    let local_today = now.with_timezone(payment_date.offset());
+    if payment_date.num_days_from_ce() > local_today.num_days_from_ce() {
         return Err(Report::new(StoreError::InvalidArgument(
             "The payment date cannot be later than today".to_string(),
         )));

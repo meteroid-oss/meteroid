@@ -12,6 +12,7 @@ use std::sync::Arc;
 use super::amendment::create_rate_addon;
 use crate::data::ids::*;
 use crate::harness::{TestEnv, subscription, test_env_with_usage};
+use common_domain::timezone::UtcDay;
 use meteroid_domain::enums::{FeeTypeEnum, InvoiceType};
 use meteroid_domain::plan_version_add_ons::PlanVersionAddOnNew;
 use meteroid_domain::price_components::{PriceEntry, PriceInput, ProductRef};
@@ -45,8 +46,8 @@ fn bandwidth(from: NaiveDate, to: NaiveDate, units: i64) -> (MockUsageDataParams
     (
         MockUsageDataParams {
             metric_id: METRIC_BANDWIDTH,
-            period_start: from.and_time(NaiveTime::MIN),
-            period_end: to.and_time(NaiveTime::MIN),
+            period_start: from.utc_and_time(NaiveTime::MIN),
+            period_end: to.utc_and_time(NaiveTime::MIN),
         },
         Decimal::new(units, 0),
     )

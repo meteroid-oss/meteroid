@@ -181,7 +181,14 @@ pub async fn create_subscription(
         billing_day_anchor: body.billing_day_anchor,
         net_terms: body.invoicing.net_terms,
     })?;
-    let today = common_clock::now().date_naive();
+    let customer = ids::customer(&state, tenant_id, &body.customer)
+        .await
+        .map_err(not_found_at(
+            "/customer".to_owned(),
+            "customer",
+            &body.customer,
+        ))?;
+    let today = customer.timezone_history.day_of(common_clock::now());
     let start_date = body.start_date.unwrap_or(today);
     let backdate_days = state
         .feature_resolver
@@ -227,13 +234,6 @@ pub async fn create_subscription(
     let portal = portal_assignment(&state, &auth, body.portal.as_ref()).await?;
     let trial = trial_request(&state, &auth, body.trial.as_ref(), start_date, "/trial").await?;
     let external_id = external_id(&state, &auth, body.external_id.as_deref()).await?;
-    let customer = ids::customer(&state, tenant_id, &body.customer)
-        .await
-        .map_err(not_found_at(
-            "/customer".to_owned(),
-            "customer",
-            &body.customer,
-        ))?;
     let resource_id = match &body.resource {
         Some(name) => {
             Some(stored_resource_id(&state, tenant_id, customer.id, name, "/resource").await?)

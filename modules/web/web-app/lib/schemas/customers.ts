@@ -69,6 +69,9 @@ const customerFormFields = z.object({
   billingAddress: addressSchema.optional(),
   shippingAddress: shippingAddressSchema.optional(),
   preferredLanguage: z.string().optional(),
+  timezone: z.string().optional(),
+  // Editing: the first day billed in a new timezone; unset takes the earliest allowed.
+  timezoneEffectiveOn: z.date().optional(),
   // User-defined custom property values, keyed by definition key. Rendered dynamically.
   customProperties: z.record(z.string(), z.unknown()).optional(),
 })

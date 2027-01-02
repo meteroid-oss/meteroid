@@ -1,5 +1,6 @@
-use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
+use chrono::{DateTime, NaiveDateTime, Utc};
 use common_domain::ids::TenantId;
+use common_domain::timezone::Timezone;
 use common_utils::decimals::ToSubunit;
 use diesel_models::query::home_attention::{
     self as q, BlockedDraftsRow, FailingWebhooksRow, QuotesAwaitingSignatureRow,
@@ -41,7 +42,7 @@ impl HomeAttentionInterface for Store {
         rows: &HomeRows<AttentionRow>,
     ) -> StoreResult<HomeAttention> {
         let at = now.naive_utc();
-        let today = now.date_naive();
+        let today = Timezone::UTC.day_of(now);
         let reads_receivables = rows.any(&[
             AttentionRow::AtStake,
             AttentionRow::FailedPayments,
@@ -66,7 +67,7 @@ impl HomeAttentionInterface for Store {
             read_if(reads_quotes, quotes_awaiting_signature(self, tenant_id, at)),
             read_if(
                 reads_subscriptions,
-                subscriptions_ahead(self, tenant_id, at, today)
+                subscriptions_ahead(self, tenant_id, at)
             ),
         )?;
 
@@ -159,14 +160,12 @@ async fn subscriptions_ahead(
     store: &Store,
     tenant_id: TenantId,
     now: NaiveDateTime,
-    today: NaiveDate,
 ) -> StoreResult<Vec<SubscriptionsAheadRow>> {
     let mut conn = store.get_conn().await?;
     q::subscriptions_ahead(
         &mut conn,
         tenant_id,
         now,
-        today,
         days_param(TRIALS_ENDING_WITHIN_DAYS),
     )
     .await

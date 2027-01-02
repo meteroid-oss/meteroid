@@ -476,7 +476,9 @@ impl DueTimes {
         now: DateTime<Utc>,
     ) -> DbResult<DueTimes> {
         diesel::sql_query(format!(
-            "SELECT
+            "WITH customer_zones AS (SELECT c.timezone, c.timezone_history FROM customer c
+                              WHERE c.tenant_id = $1 AND c.id = $2)
+             SELECT
                -- A paused tenant's wakes are kept: the claim holds them until it is active.
                (SELECT MIN(COALESCE(s.next_wake_at, $3)) FROM subscription s
                 WHERE s.tenant_id = $1 AND s.customer_id = $2
@@ -485,7 +487,7 @@ impl DueTimes {
                   AND NOT (s.next_wake_at IS NULL AND s.status = 'PENDING_ACTIVATION'
                            AND s.activation_condition IN ('ON_CHECKOUT', 'MANUAL')
                            AND s.current_period_end IS NULL
-                           AND s.start_date <= ($3::timestamptz AT TIME ZONE 'UTC')::date)
+                           AND s.start_date <= billing_day((SELECT customer_zone_at(z.timezone, z.timezone_history, $3) FROM customer_zones z), $3))
                   -- A trial awaiting a decision (R-167): only the decision, which marks the
                   -- customer, wakes it.
                   AND NOT (s.next_wake_at IS NULL AND s.status = 'TRIAL_ACTIVE'
@@ -531,11 +533,14 @@ impl DueTimes {
                                   WHERE pt.invoice_id = i.id
                                     AND pt.payment_type IN ('PAYMENT', 'TOP_UP', 'AUTO_TOPUP')
                                     AND pt.status IN ('PENDING', 'READY'))
-                  AND (i.billing_period_start > ($3::timestamptz AT TIME ZONE 'UTC')::date - 7
-                       OR i.billing_period_start
-                          + COALESCE((SELECT ie.grace_period_hours FROM invoicing_entity ie
-                                      WHERE ie.id = i.invoicing_entity_id), 0) * interval '1 hour'
-                          > ($3::timestamptz AT TIME ZONE 'UTC'))) AS draft"
+                  -- The period started at the customer's midnight: inside the grace while that
+                  -- day is after the one holding `now - grace`.
+                  AND (i.billing_period_start > billing_day((SELECT customer_zone_at(z.timezone, z.timezone_history, $3) FROM customer_zones z), $3) - 7
+                       OR i.billing_period_start > billing_day((SELECT customer_zone_at(z.timezone, z.timezone_history, $3 - COALESCE((SELECT ie.grace_period_hours FROM invoicing_entity ie
+                                             WHERE ie.id = i.invoicing_entity_id), 0)
+                                   * interval '1 hour') FROM customer_zones z), $3 - COALESCE((SELECT ie.grace_period_hours FROM invoicing_entity ie
+                                             WHERE ie.id = i.invoicing_entity_id), 0)
+                                   * interval '1 hour'))) AS draft"
         ))
         .bind::<sql_types::Uuid, _>(tenant_id)
         .bind::<sql_types::Uuid, _>(customer_id)

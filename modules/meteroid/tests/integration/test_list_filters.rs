@@ -110,6 +110,7 @@ async fn define(
 
 fn customer(name: &str, currency: &str, props: serde_json::Value) -> CustomerNew {
     CustomerNew {
+        timezone: None,
         name: name.to_string(),
         alias: Some(name.to_lowercase()),
         billing_email: None,

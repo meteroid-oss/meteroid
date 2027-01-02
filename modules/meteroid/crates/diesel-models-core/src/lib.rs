@@ -12,6 +12,7 @@ pub fn debug_sql<Q: diesel::query_builder::QueryFragment<diesel::pg::Pg>>(query:
     query
 }
 
+pub mod calendar;
 pub mod credit_inputs;
 pub mod customer_acquisition;
 pub mod customers;

@@ -138,6 +138,7 @@ fn company_purchase(env: &TestEnv, token: &str, email: &str, attempt_id: &str) -
         coupon_code: None,
         levels: vec![],
         attribution: Default::default(),
+        timezone: None,
     }
 }
 
@@ -254,6 +255,7 @@ async fn test_start_purchase_creates_a_fresh_customer_and_checkout(#[future] tes
     assert_eq!(challenge.algorithm, "SHA-256");
     let mut request = company_purchase(&env, &link.link.token, "buyer@acme.com", &attempt());
     request.pow_solution = proof_of_work::solve(&challenge).unwrap();
+    request.timezone = Some("Europe/Istanbul".to_string());
     let started = purchases.start(request).await.expect("start purchase");
     assert!(
         started
@@ -269,6 +271,11 @@ async fn test_start_purchase_creates_a_fresh_customer_and_checkout(#[future] tes
     assert_eq!(customer.billing_email.as_deref(), Some("buyer@acme.com"));
     assert_eq!(customer.name, "Acme");
     assert_eq!(customer.customer_type, CustomerType::Company);
+    assert_eq!(
+        customer.timezone_history.latest().name(),
+        "Europe/Istanbul",
+        "the buyer's browser timezone"
+    );
     assert_eq!(customer.currency.as_deref(), Some("EUR"));
     assert_eq!(customer.vat_number.as_deref(), Some("FR40303265045"));
     assert_eq!(customer.legal_number.as_deref(), Some("303265045"));

@@ -14,10 +14,12 @@ use crate::store::PgConn;
 use billing_core::settlement::State;
 use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
 use common_domain::ids::{BaseId, CreditNoteId, InvoiceId, TenantId};
+use common_domain::timezone_history::TimezoneHistory;
 use diesel_models::credit_notes::CreditNoteRow;
 use diesel_models::customer_credit::{
     CreditPurchaseRow, CustomerCreditGrantRow, CustomerCreditOperationRow,
 };
+use diesel_models::customers::CustomerRow;
 use diesel_models::enums::CreditNoteStatus;
 use diesel_models::invoices::InvoiceRow;
 use diesel_models::subscription_components::SubscriptionComponentRow;
@@ -155,13 +157,14 @@ fn granted_denomination<'a>(invoice: &'a Invoice, line: &'a LineItem) -> &'a str
 /// A relative term runs from payment; credit bound to the period ends with the period it was
 /// bought for, however late it is paid.
 fn purchased_expiry(
+    timezone_history: &TimezoneHistory,
     expiry: CreditExpiry,
     funded_at: DateTime<Utc>,
     period: (NaiveDate, NaiveDate),
 ) -> Option<DateTime<Utc>> {
     match expiry {
-        CreditExpiry::BillingPeriod => Some(midnight(period.1)),
-        other => other.resolve(funded_at),
+        CreditExpiry::BillingPeriod => Some(timezone_history.start_of(period.1)),
+        other => other.resolve(timezone_history, funded_at),
     }
 }
 
@@ -169,16 +172,16 @@ fn purchased_expiry(
 /// whichever is later. Paid after the period ended, it is dated back to the period's start: it
 /// still pays that period's usage (settled at its expiry), never a later period's.
 fn period_credit_effective_at(
+    timezone_history: &TimezoneHistory,
     funded_at: DateTime<Utc>,
     period: (NaiveDate, NaiveDate),
 ) -> DateTime<Utc> {
-    let (start, end) = (midnight(period.0), midnight(period.1));
+    let (start, end) = (
+        timezone_history.start_of(period.0),
+        timezone_history.start_of(period.1),
+    );
     let from = funded_at.max(start);
     if from < end { from } else { start }
-}
-
-fn midnight(day: NaiveDate) -> DateTime<Utc> {
-    day.and_time(chrono::NaiveTime::MIN).and_utc()
 }
 
 /// The period a pack line's credit is bound to: the line's, ended early by an immediate plan
@@ -246,7 +249,12 @@ pub(crate) async fn grant_ended_at_tx(
         return Ok(None);
     };
     let (_, end) = credit_period_tx(conn, &invoice, line).await?;
-    Ok((end < line.end_date).then(|| midnight(end)))
+    if end >= line.end_date {
+        return Ok(None);
+    }
+    let timezone_history =
+        CustomerRow::timezone_history_of(conn, grant.tenant_id, grant.customer_id).await?;
+    Ok(Some(timezone_history.start_of(end)))
 }
 
 /// A pack line's credit pays only its subscription's usage, of the products it names if any;
@@ -369,6 +377,8 @@ pub(crate) async fn mint_purchased_credit_tx(
     }
     let credited = credited_by_finalized_notes_tx(conn, invoice, None).await?;
     let owners = LineOwners::load_tx(conn, invoice.tenant_id, &invoice.line_items).await?;
+    let timezone_history =
+        CustomerRow::timezone_history_of(conn, invoice.tenant_id, invoice.customer_id).await?;
     // An automatic top-up pays from when it was queued: the usage that brought the balance down
     // is that credit's, even when the payment lands after the period or a retry.
     // Its operation bills this invoice; a top-up has a purchase row only when it carries an expiry.
@@ -411,7 +421,7 @@ pub(crate) async fn mint_purchased_credit_tx(
         } else {
             match line.credit_grant_expiry {
                 Some(CreditExpiry::BillingPeriod) if purchase.is_none() => {
-                    period_credit_effective_at(funded_at, period)
+                    period_credit_effective_at(&timezone_history, funded_at, period)
                 }
                 _ => funded_at,
             }
@@ -429,7 +439,7 @@ pub(crate) async fn mint_purchased_credit_tx(
             } else {
                 match line.credit_grant_expiry {
                     Some(expiry) => Some(
-                        purchased_expiry(expiry, effective_at, period)
+                        purchased_expiry(&timezone_history, expiry, effective_at, period)
                             .filter(|at| *at > effective_at)
                             .ok_or_else(|| {
                                 invalid("the credit expiry term leaves no usable credit at payment")
@@ -463,7 +473,7 @@ pub(crate) async fn mint_purchased_credit_tx(
         };
         // A plan's pack is its period's credit, like included credit, however late it is paid.
         let pays_usage_from = match (&purchase, scope.subscription_id) {
-            (None, Some(_)) => Some(midnight(line.start_date)),
+            (None, Some(_)) => Some(timezone_history.start_of(line.start_date)),
             _ => triggered_at.map(|at| at.min(effective_at)),
         };
         let funding = CreditFunding {
@@ -507,6 +517,7 @@ pub(crate) async fn mint_included_credit_tx(
     conn: &mut PgConn,
     controls: &dyn CreditControlHooks,
     invoice: &Invoice,
+    timezone_history: &TimezoneHistory,
     issued: credit::MovementTime,
 ) -> StoreResult<()> {
     let owners = LineOwners::load_tx(conn, invoice.tenant_id, &invoice.line_items).await?;
@@ -553,7 +564,7 @@ pub(crate) async fn mint_included_credit_tx(
         {
             continue;
         }
-        let effective_at = line.start_date.and_time(chrono::NaiveTime::MIN).and_utc();
+        let effective_at = timezone_history.start_of(line.start_date);
         let period = credit_period_tx(conn, invoice, line).await?;
         // Cut to its first day by a plan change: the pack was removed before it took effect.
         if period.1 < line.end_date && period.1 <= line.start_date {
@@ -562,7 +573,7 @@ pub(crate) async fn mint_included_credit_tx(
         let expires_at = match line.credit_grant_expiry {
             Some(expiry) => Some(
                 expiry
-                    .resolve_for_period(effective_at, period.1)
+                    .resolve_for_period(timezone_history, effective_at, period.1)
                     .filter(|at| *at > effective_at)
                     .ok_or_else(|| {
                         invalid("the included credit expiry term leaves no usable credit")
@@ -644,7 +655,12 @@ mod tests {
             "2026-03-15T00:00:00Z",
         ] {
             assert_eq!(
-                purchased_expiry(CreditExpiry::BillingPeriod, at(paid), january),
+                purchased_expiry(
+                    &common_domain::timezone_history::TimezoneHistory::UTC,
+                    CreditExpiry::BillingPeriod,
+                    at(paid),
+                    january
+                ),
                 Some(at("2026-02-01T00:00:00Z")),
                 "paid {paid}"
             );
@@ -655,15 +671,27 @@ mod tests {
     fn a_period_pack_is_spendable_from_payment_or_from_its_period_when_paid_after_it() {
         let january = (day("2026-01-01"), day("2026-02-01"));
         assert_eq!(
-            period_credit_effective_at(at("2025-12-20T00:00:00Z"), january),
+            period_credit_effective_at(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
+                at("2025-12-20T00:00:00Z"),
+                january
+            ),
             at("2026-01-01T00:00:00Z")
         );
         assert_eq!(
-            period_credit_effective_at(at("2026-01-04T10:00:00Z"), january),
+            period_credit_effective_at(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
+                at("2026-01-04T10:00:00Z"),
+                january
+            ),
             at("2026-01-04T10:00:00Z")
         );
         assert_eq!(
-            period_credit_effective_at(at("2026-02-03T00:00:00Z"), january),
+            period_credit_effective_at(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
+                at("2026-02-03T00:00:00Z"),
+                january
+            ),
             at("2026-01-01T00:00:00Z"),
             "paid after its period: it still pays that period's usage"
         );
@@ -674,6 +702,7 @@ mod tests {
         let paid = Utc.with_ymd_and_hms(2026, 1, 31, 0, 0, 0).unwrap();
         assert_eq!(
             purchased_expiry(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
                 CreditExpiry::Month(1),
                 paid,
                 (day("2026-01-01"), day("2026-02-01"))
@@ -682,6 +711,7 @@ mod tests {
         );
         assert_eq!(
             purchased_expiry(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
                 CreditExpiry::Day(30),
                 paid,
                 (day("2026-01-01"), day("2026-02-01"))

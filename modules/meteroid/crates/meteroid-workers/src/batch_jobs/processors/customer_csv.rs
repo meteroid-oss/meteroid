@@ -9,6 +9,7 @@ use bytes::Bytes;
 use common_domain::actor::Actor;
 use common_domain::einvoicing::ElectronicAddress;
 use common_domain::ids::{BaseId, TenantId, UserId};
+use common_domain::timezone::Timezone;
 use csv::ReaderBuilder;
 use meteroid_app::services::csv_ingest::{CsvString, normalize_csv_encoding};
 use meteroid_app::services::custom_properties_csv::CustomPropertyColumns;
@@ -90,7 +91,17 @@ fn map_to_domain(
     )
     .map_err(|e| format!("electronic_address: {e}"))?;
 
+    let timezone = csv
+        .timezone
+        .map(|name| {
+            name.0
+                .parse::<Timezone>()
+                .map_err(|e| format!("timezone: {e}"))
+        })
+        .transpose()?;
+
     Ok(CustomerNew {
+        timezone,
         name: csv.name.map(|s| s.0).unwrap_or_default(),
         customer_type: parse_customer_type(csv.customer_type.as_deref())?,
         first_name: csv.first_name.map(|s| s.0),

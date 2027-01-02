@@ -11,6 +11,7 @@ use common_domain::actor::Actor;
 use common_domain::ids::{
     AliasOr, BaseId, EntitlementEntityId, FeatureId, ManagedQuantityId, SubscriptionId,
 };
+use common_domain::timezone::UtcDayOf;
 use diesel::{ExpressionMethods, QueryDsl};
 use diesel_models::query::credit_inputs;
 use diesel_models::run::RunQueryDsl;
@@ -108,7 +109,7 @@ async fn subscribe(env: &TestEnv) -> SubscriptionId {
     .bind::<Uuid, _>(id.as_uuid())
     .bind::<Uuid, _>(CUST_UBER_ID.as_uuid())
     .bind::<Uuid, _>(TENANT_ID.as_uuid())
-    .bind::<Date, _>(Utc::now().date_naive())
+    .bind::<Date, _>(Utc::now().utc_day())
     .bind::<Uuid, _>(PLAN_VERSION_1_LEETCODE_ID.as_uuid())
     .execute(&mut env.conn().await)
     .await

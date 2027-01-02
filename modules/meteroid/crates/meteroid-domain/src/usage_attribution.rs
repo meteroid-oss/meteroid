@@ -631,11 +631,12 @@ mod tests {
     use crate::enums::BillingMetricAggregateEnum;
     use chrono::NaiveDate;
     use common_domain::ids::{ProductFamilyId, TenantId};
+    use common_domain::timezone::UtcDay;
 
     fn at(day: u32) -> NaiveDateTime {
         NaiveDate::from_ymd_opt(2026, 9, day)
             .unwrap()
-            .and_hms_opt(0, 0, 0)
+            .utc_and_hms_opt(0, 0, 0)
             .unwrap()
     }
 

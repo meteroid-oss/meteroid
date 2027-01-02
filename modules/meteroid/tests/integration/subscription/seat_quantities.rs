@@ -40,6 +40,7 @@ use rust_decimal_macros::dec;
 use crate::data::ids::*;
 use crate::data::plans::{PlanSeed, SeedComp};
 use crate::harness::{TestEnv, subscription, test_env};
+use common_domain::timezone::UtcDay;
 
 fn day(m: u32, d: u32) -> NaiveDate {
     NaiveDate::from_ymd_opt(2024, m, d).unwrap()
@@ -118,7 +119,7 @@ pub(super) async fn change_seats(
             charge,
             delta,
             SlotUpgradeBillingMode::Optimistic,
-            Some(on.and_time(NaiveTime::MIN)),
+            Some(on.utc_and_time(NaiveTime::MIN)),
         )
         .await
         .expect("change seats");
@@ -135,7 +136,7 @@ async fn seats_of(
             TENANT_ID,
             sub_id,
             quantity,
-            Some(at.and_time(NaiveTime::MIN)),
+            Some(at.utc_and_time(NaiveTime::MIN)),
         )
         .await
         .expect("seats")
@@ -361,7 +362,7 @@ pub(super) async fn try_change_seats(
             charge,
             delta,
             SlotUpgradeBillingMode::Optimistic,
-            Some(on.and_time(NaiveTime::MIN)),
+            Some(on.utc_and_time(NaiveTime::MIN)),
         )
         .await
         .map(|_| ())
@@ -1268,7 +1269,7 @@ async fn an_added_seat_add_on_names_no_other_count_than_the_one_held(#[future] t
     let support = seat_support(&env, None).await;
     let sub_id = on_starter(&env).await;
     change_seats(&env, sub_id, COMP_STARTER_SEATS_ID, 4, day(1, 2)).await;
-    env.set_now(day(1, 16).and_hms_opt(12, 0, 0).unwrap().and_utc());
+    env.set_now(day(1, 16).utc_and_hms_opt(12, 0, 0).unwrap().and_utc());
     let naming = |seats: u32| {
         let mut amendment = add(support, 1);
         amendment.add_on_changes.added[0].customization =
@@ -1317,7 +1318,7 @@ async fn a_creation_phase_adds_a_seat_add_on_on_the_seats_bought(#[future] test_
     use meteroid_domain::subscription_phases::{PhaseAddOn, PhaseTerms};
     use meteroid_domain::trial_offers::PlanPhaseTemplate;
     let env = test_env.await;
-    env.set_now(day(1, 1).and_time(NaiveTime::MIN).and_utc());
+    env.set_now(day(1, 1).utc_and_time(NaiveTime::MIN).and_utc());
     let support = seat_support(&env, None).await;
     let mut request = subscription()
         .plan_version(PLAN_VERSION_STARTER_ID)

@@ -27,7 +27,6 @@ use meteroid_domain::StoreResult;
 use meteroid_domain::customer_emails::{EmailContext, EmailDelivery, EmailKind, EmailSettings};
 use meteroid_domain::entity_activity::{Activity, ActivityType, Actor, AuditInput, EntityType};
 use meteroid_domain::errors::StoreError;
-use meteroid_domain::payment_reminders::SendWindow;
 use meteroid_domain::pgmq::{PgmqMessageNew, PgmqQueue, SendEmailRequest};
 use scoped_futures::ScopedFutureExt;
 use std::str::FromStr;
@@ -227,7 +226,6 @@ pub fn settings_row_new(
             .iter()
             .map(|k| Some(k.to_string()))
             .collect(),
-        timezone: s.timezone.clone(),
         reminder_send_hour: i16::from(s.reminder_send_hour),
     }
 }
@@ -428,17 +426,17 @@ impl StoreInternal {
 }
 
 impl Store {
-    /// Reminder fire times depend on the send window: in-flight invoices are re-stamped.
-    pub async fn on_email_send_window_changed(
+    /// Reminder fire times depend on the send hour: in-flight invoices are re-stamped.
+    pub async fn on_reminder_send_hour_changed(
         &self,
         conn: &mut PgConn,
         tenant_id: TenantId,
         invoicing_entity_id: InvoicingEntityId,
-        window: SendWindow,
+        send_hour: u8,
         now: chrono::NaiveDateTime,
     ) -> StoreResult<()> {
         self.internal
-            .restamp_reminders_for_entity(conn, tenant_id, invoicing_entity_id, window, now)
+            .restamp_reminders_for_entity(conn, tenant_id, invoicing_entity_id, send_hour, now)
             .await
             .map(|_| ())
     }

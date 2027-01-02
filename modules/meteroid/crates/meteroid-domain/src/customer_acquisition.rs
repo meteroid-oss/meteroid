@@ -263,6 +263,7 @@ impl From<CustomerAcquisitionRow> for CustomerAcquisition {
 mod tests {
     use super::*;
     use common_domain::ids::BaseId;
+    use common_domain::timezone::UtcDay;
 
     #[test]
     fn metadata_reads_utm_keys_and_drops_blanks() {
@@ -285,7 +286,7 @@ mod tests {
     fn a_touch_without_a_date_is_dated_now() {
         let now = chrono::NaiveDate::from_ymd_opt(2026, 1, 2)
             .unwrap()
-            .and_hms_opt(0, 0, 0)
+            .utc_and_hms_opt(0, 0, 0)
             .unwrap();
         let input = AcquisitionInput {
             touch: FirstTouch {

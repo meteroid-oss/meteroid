@@ -13,6 +13,7 @@ import {
   effectiveSubscriptionPrices,
   resourceFor,
   soldPrices,
+  withCustomerToday,
   withStart,
 } from './state'
 
@@ -118,7 +119,7 @@ describe('withStart', () => {
   it('keeps the length seen, in days, once it starts at checkout or when activated', () => {
     const later = [ActivationCondition.ON_CHECKOUT, ActivationCondition.MANUAL]
     for (const activationCondition of later) {
-      const next = withStart(untilDec22, { activationCondition })
+      const next = withStart(untilDec22, { activationCondition }, '2026-11-28')
       expect(next).toEqual(
         expect.objectContaining({ activationCondition, trialDuration: 21, trialUntil: undefined })
       )
@@ -127,10 +128,11 @@ describe('withStart', () => {
 
   it('keeps an end date while it starts on a date', () => {
     const startDate = new Date(2026, 11, 5)
-    const next = withStart(untilDec22, {
-      startDate,
-      activationCondition: ActivationCondition.ON_START,
-    })
+    const next = withStart(
+      untilDec22,
+      { startDate, activationCondition: ActivationCondition.ON_START },
+      '2026-11-28'
+    )
     expect(next).toEqual(
       expect.objectContaining({ startDate, trialUntil: untilDec22.trialUntil, startsToday: false })
     )
@@ -138,8 +140,34 @@ describe('withStart', () => {
 
   it('leaves a trial in days as it is', () => {
     const inDays = { ...untilDec22, trialUntil: undefined, trialDuration: 7 }
-    expect(withStart(inDays, { activationCondition: ActivationCondition.ON_CHECKOUT })).toEqual(
-      expect.objectContaining({ trialDuration: 7, trialUntil: undefined })
-    )
+    expect(
+      withStart(inDays, { activationCondition: ActivationCondition.ON_CHECKOUT }, '2026-11-28')
+    ).toEqual(expect.objectContaining({ trialDuration: 7, trialUntil: undefined }))
+  })
+})
+
+describe('a start today', () => {
+  const startsToday = { ...createSubscriptionAtom.init, startDate: new Date(2026, 11, 26) }
+
+  it("is the customer's today, wherever the viewer is", () => {
+    const next = withCustomerToday(startsToday, '2026-12-27')
+    expect(next.startDate).toEqual(new Date(2026, 11, 27))
+    expect(next.startsToday).toBe(true)
+  })
+
+  it('leaves a picked date as picked', () => {
+    const picked = { ...startsToday, startsToday: false }
+    expect(withCustomerToday(picked, '2026-12-27')).toBe(picked)
+  })
+
+  it("starts today when the date picked is the customer's today", () => {
+    const pick = (day: number) =>
+      withStart(
+        startsToday,
+        { startDate: new Date(2026, 11, day), activationCondition: ActivationCondition.ON_START },
+        '2026-12-27'
+      ).startsToday
+    expect(pick(27)).toBe(true)
+    expect(pick(26)).toBe(false)
   })
 })

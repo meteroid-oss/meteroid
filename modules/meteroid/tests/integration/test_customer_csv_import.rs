@@ -528,3 +528,76 @@ async fn test_customer_csv_import_reimport_updates_all_fields() {
 
     setup.token.cancel();
 }
+
+async fn timezone_of(store: &Store, alias: &str) -> String {
+    store
+        .find_customer_by_alias(alias.to_string(), TENANT_ID)
+        .await
+        .unwrap()
+        .timezone_history
+        .latest()
+        .to_string()
+}
+
+#[tokio::test]
+async fn test_customer_csv_import_timezone() {
+    helpers::init::logging();
+    let postgres_connection_string =
+        meteroid_it::container::create_seeded_test_database(SeedLevel::MINIMAL).await;
+    let setup =
+        meteroid_it::container::start_meteroid(postgres_connection_string, SeedLevel::MINIMAL)
+            .await;
+
+    let store = setup.store.clone();
+    let processor = CustomerCsvProcessor::new(Arc::new(store.clone()));
+    let job = job();
+    let import = |csv: &'static str, rows: i32| {
+        let processor = &processor;
+        let job = &job;
+        async move {
+            processor
+                .process_chunk(
+                    job,
+                    &chunk(job.id, rows),
+                    Some(csv.as_bytes().to_vec().into()),
+                )
+                .await
+                .unwrap()
+        }
+    };
+
+    let result = import(
+        "name,alias,currency,timezone\n\
+         Acme,acme,EUR,Europe/Istanbul\n\
+         Globex,globex,EUR,\n\
+         Initech,initech,EUR,Mars/Olympus\n",
+        3,
+    )
+    .await;
+    assert_eq!(result.failures.len(), 1, "{:?}", result.failures);
+    assert!(result.failures[0].reason.contains("timezone"));
+    assert_eq!(timezone_of(&store, "acme").await, "Europe/Istanbul");
+    assert_eq!(timezone_of(&store, "globex").await, "UTC");
+
+    // A re-import naming the zone the customer has, or none, keeps it.
+    for csv in [
+        "name,alias,currency,timezone\nAcme,acme,EUR,Europe/Istanbul\n",
+        "name,alias,currency\nAcme,acme,EUR\n",
+    ] {
+        let result = import(csv, 1).await;
+        assert!(result.failures.is_empty(), "{:?}", result.failures);
+        assert_eq!(timezone_of(&store, "acme").await, "Europe/Istanbul");
+    }
+
+    // Another zone fails the row: a zone changes only through a switch.
+    let result = import(
+        "name,alias,currency,timezone\nAcme,acme,EUR,Asia/Tokyo\n",
+        1,
+    )
+    .await;
+    assert_eq!(result.failures.len(), 1, "{:?}", result.failures);
+    assert!(result.failures[0].reason.contains("Europe/Istanbul"));
+    assert_eq!(timezone_of(&store, "acme").await, "Europe/Istanbul");
+
+    setup.token.cancel();
+}

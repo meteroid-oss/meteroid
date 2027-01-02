@@ -84,6 +84,7 @@ fn changed_fields(row: &EntityActivityRow) -> Vec<String> {
 
 fn customer_patch(id: CustomerId) -> CustomerPatch {
     CustomerPatch {
+        scheduled_timezone_change: None,
         id,
         name: None,
         alias: None,
@@ -121,6 +122,7 @@ async fn insert_customer(
         .insert_customer(
             ACTOR,
             CustomerNew {
+                timezone: None,
                 name: name.to_string(),
                 customer_type: CustomerType::Company,
                 first_name: None,

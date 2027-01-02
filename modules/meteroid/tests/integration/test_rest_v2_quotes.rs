@@ -123,6 +123,33 @@ fn phase_prices(quote: &Value) -> Vec<(u64, String)> {
         .collect()
 }
 
+/// A Tokyo customer's quote expiring at its midnight of Jan 2 is written in UTC, as every REST
+/// timestamp is.
+/// Rules: R-220
+#[tokio::test]
+async fn a_quote_expiry_is_written_in_utc() {
+    let f = open_fixture().await;
+    seed(&f).await;
+    let moved = f
+        .patch(
+            "/api/v2/customers/spotify",
+            json!({"scheduled_timezone_change": {"timezone": "Asia/Tokyo"}}),
+        )
+        .await;
+    assert_eq!(moved.body["timezone"], "Asia/Tokyo", "{:#}", moved.body);
+
+    let mut body = plain();
+    body["expires_at"] = json!("2030-01-01T15:00:00Z");
+    let created = f.post("/api/v2/quotes", body).await;
+    assert_eq!(created.status, StatusCode::CREATED, "{:#}", created.body);
+    assert_eq!(created.body["expires_at"], "2030-01-01T15:00:00.000Z");
+    assert!(
+        created.body.get("expires_on").is_none(),
+        "{:#}",
+        created.body
+    );
+}
+
 /// Rules: ADR-0013 §3 (resources bare, problems), ADR-0022 §2 (the term on the quote)
 #[tokio::test]
 async fn test_rest_v2_quote_written_with_its_schedule_read_and_sent() {

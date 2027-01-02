@@ -1479,11 +1479,12 @@ async fn finalize_credit_note_decision_tx(
     .map_err(Into::<Report<StoreError>>::into)?;
 
     let issued_at = issued_at.map_or_else(common_clock::now, |at| at.min(common_clock::now()));
+    let issue_date = lock.timezone_history().day_of(issued_at);
     let credit_note_number_value = invoicing_entity.next_credit_note_number;
     let credit_note_number = format_document_number(
         credit_note_number_value,
         &invoicing_entity.credit_note_number_pattern,
-        issued_at.date_naive(),
+        issue_date,
     );
 
     CreditNoteRow::finalize_with_number(
@@ -1492,6 +1493,7 @@ async fn finalize_credit_note_decision_tx(
         tenant_id,
         &credit_note_number,
         issued_at.naive_utc(),
+        issue_date,
     )
     .await
     .map_err(Into::<Report<StoreError>>::into)?;

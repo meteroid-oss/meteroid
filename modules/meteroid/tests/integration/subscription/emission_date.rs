@@ -10,6 +10,7 @@ use rstest::rstest;
 
 use crate::data::ids::*;
 use crate::harness::{InvoicesAssertExt, TestEnv, subscription, test_env};
+use common_domain::timezone::UtcDayOf;
 use meteroid_domain::UpdateInvoiceParams;
 
 /// Catch-up billing of a past period finalizes with today's date and J+net_terms due date.
@@ -31,7 +32,7 @@ async fn test_finalization_stamps_emission_date(#[future] test_env: TestEnv) {
     // Fires the scheduled finalization of the cycle-0 invoice (its period is long past).
     env.process_cycles().await;
 
-    let today = chrono::Utc::now().date_naive();
+    let today = chrono::Utc::now().utc_day();
     let invoice = env
         .get_invoices(sub_id)
         .await
@@ -84,7 +85,7 @@ async fn test_backdated_subscription_keeps_period_dates(#[future] test_env: Test
         "backdated invoice keeps its period date"
     );
     assert_eq!(
-        invoice.finalized_at.expect("finalized_at").date(),
+        invoice.finalized_at.expect("finalized_at").utc_day(),
         start_date,
         "finalized_at is backdated too"
     );
@@ -121,7 +122,7 @@ async fn test_an_overridden_due_date_survives_finalization(#[future] test_env: T
         .expect("invoice for the second period");
     assert!(draft.can_edit(), "invoice should still be a draft");
 
-    let overridden_on = chrono::Utc::now().date_naive();
+    let overridden_on = chrono::Utc::now().utc_day();
     let overridden_due = overridden_on + chrono::Duration::days(60);
     env.services()
         .update_draft_invoice(
@@ -187,7 +188,7 @@ async fn test_catch_up_billing_finalizes_all_periods_same_day(#[future] test_env
     let invoices = env.get_invoices(sub_id).await;
     invoices.assert().has_count(4);
 
-    let today = chrono::Utc::now().date_naive();
+    let today = chrono::Utc::now().utc_day();
     let finalized: Vec<_> = (0..invoices.len())
         .filter(|i| !invoices[*i].can_edit())
         .collect();

@@ -2,8 +2,9 @@
 //! filter on `property` is the customer's resource of the type keyed by that property alone, its
 //! key value the filter's value.
 use crate::subscriptions::model::{Subscription, SubscriptionDetails, UsageFilter};
-use chrono::{NaiveDate, NaiveTime};
+use chrono::NaiveDate;
 use common_domain::ids::{AliasOr, CustomerId, ResourceId, TenantId};
+use common_domain::timezone_history::TimezoneHistory;
 use meteroid_app::errors::RestApiError;
 use meteroid_domain::CreateSubscription;
 use meteroid_domain::SubscriptionStatusEnum;
@@ -56,20 +57,22 @@ pub async fn filters_of(
 }
 
 /// v1 dated a filter set at creation from the start date (the release converted only those).
-fn effective_from(start_date: NaiveDate) -> ApiDateTime {
-    start_date.and_time(NaiveTime::MIN).into()
+fn effective_from(timezone_history: &TimezoneHistory, start_date: NaiveDate) -> ApiDateTime {
+    ApiDateTime::utc(timezone_history.start_of(start_date))
 }
 
+/// `calendar` is the subscription's customer's.
 pub fn with_filter(
     subscription: Subscription,
     filters: &HashMap<ResourceId, UsageFilter>,
+    timezone_history: &TimezoneHistory,
 ) -> Subscription {
     let usage_filter = subscription
         .resource_id
         .and_then(|id| filters.get(&id).cloned());
     let usage_filter_effective_from = usage_filter
         .as_ref()
-        .map(|_| effective_from(subscription.start_date));
+        .map(|_| effective_from(timezone_history, subscription.start_date));
     Subscription {
         usage_filter,
         usage_filter_effective_from,
@@ -77,14 +80,16 @@ pub fn with_filter(
     }
 }
 
+/// `calendar` is the subscription's customer's.
 pub fn details_with_filter(
     details: SubscriptionDetails,
     filters: &HashMap<ResourceId, UsageFilter>,
+    timezone_history: &TimezoneHistory,
 ) -> SubscriptionDetails {
     let usage_filter = details.resource_id.and_then(|id| filters.get(&id).cloned());
     let usage_filter_effective_from = usage_filter
         .as_ref()
-        .map(|_| effective_from(details.start_date));
+        .map(|_| effective_from(timezone_history, details.start_date));
     SubscriptionDetails {
         usage_filter,
         usage_filter_effective_from,

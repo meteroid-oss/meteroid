@@ -144,7 +144,7 @@ fn to_api(quantity: DomainQuantity) -> ManagedQuantity {
             QuantityDecrease::Immediately => OnDecrease::Immediately,
         },
         archived: quantity.archived_at.is_some(),
-        created_at: quantity.created_at.into(),
+        created_at: ApiDateTime::utc(quantity.created_at),
     }
 }
 

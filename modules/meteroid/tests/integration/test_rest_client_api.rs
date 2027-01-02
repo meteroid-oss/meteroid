@@ -17,6 +17,7 @@ use common_domain::actor::Actor;
 use common_domain::ids::{
     AliasOr, BaseId, CustomerId, EntitlementEntityId, InvoiceId, SavedViewId,
 };
+use common_domain::timezone::UtcDayOf;
 use meteroid_domain::entitlement_fold::GrantValue;
 use meteroid_domain::entitlements::{EntitlementNew, EntitlementSpec};
 use meteroid_domain::jwt_claims::{PortalJwtClaims, PortalScope, ResourceAccess};
@@ -280,7 +281,7 @@ async fn test_rest_client_api() {
             json!({
                 "plan_id": PLAN_LEETCODE_ID.as_base62(),
                 "customer_id_or_alias": CUST_UBER_ID.as_base62(),
-                "start_date": chrono::Utc::now().date_naive(),
+                "start_date": chrono::Utc::now().utc_day(),
                 "activation_condition": "ON_START",
                 "charge_automatically": false,
             }),

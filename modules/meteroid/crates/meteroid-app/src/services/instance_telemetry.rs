@@ -122,7 +122,8 @@ pub fn build_report(inputs: ReportInputs<'_>) -> InstanceReport {
         instance_id: inputs.identity.instance_id,
         sent_at: inputs.sent_at,
         install: Install {
-            installed_on: inputs.identity.installed_at.date(),
+            installed_on: common_domain::timezone::Timezone::UTC
+                .day_of(inputs.identity.installed_at.and_utc()),
             first_version: inputs.identity.first_version.clone(),
         },
         build: Build {
@@ -192,7 +193,10 @@ impl InstanceTelemetryService {
 
     pub async fn build(&self, identity: &InstanceTelemetry) -> StoreResult<InstanceReport> {
         let now = common_clock::wall();
-        let usage = self.store.instance_usage(now.date_naive()).await?;
+        let usage = self
+            .store
+            .instance_usage(common_domain::timezone::Timezone::UTC.day_of(now))
+            .await?;
         Ok(build_report(ReportInputs {
             identity,
             sent_at: now,

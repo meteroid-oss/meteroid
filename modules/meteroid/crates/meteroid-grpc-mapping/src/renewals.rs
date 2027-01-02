@@ -1,5 +1,4 @@
 //! Renewals (R-160) and their notices, for the core renewals service and the retention overview.
-use chrono::NaiveDate;
 use meteroid_domain::renewals::{
     NoticeAudience, Renewal, RenewalMode, RenewalNotice, RenewalSettings, RenewalSource,
 };
@@ -25,7 +24,7 @@ fn source_to_proto(source: RenewalSource) -> proto::RenewalSource {
     }
 }
 
-pub fn renewal_to_proto(renewal: Renewal, today: NaiveDate) -> proto::Renewal {
+pub fn renewal_to_proto(renewal: Renewal) -> proto::Renewal {
     proto::Renewal {
         subscription_id: renewal.subscription_id.to_string(),
         customer_id: renewal.customer_id.to_string(),
@@ -36,7 +35,7 @@ pub fn renewal_to_proto(renewal: Renewal, today: NaiveDate) -> proto::Renewal {
         date: renewal.date.to_string(),
         mode: mode_to_proto(renewal.mode).into(),
         source: source_to_proto(renewal.source).into(),
-        days_left: u32::try_from((renewal.date - today).num_days()).unwrap_or(0),
+        days_left: u32::try_from((renewal.date - renewal.as_of).num_days()).unwrap_or(0),
         opt_out_deadline: renewal.opt_out_deadline.map(|d| d.to_string()),
         term: renewal.term.map(|term| proto::RenewalTerm {
             auto_renew: term.auto_renew,

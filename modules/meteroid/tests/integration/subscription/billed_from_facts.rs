@@ -10,6 +10,7 @@ use rust_decimal::Decimal;
 use crate::data::ids::*;
 use crate::harness::{subscription, test_env, test_env_with_seed_and_usage};
 use crate::meteroid_it::container::SeedLevel;
+use common_domain::timezone::UtcDay;
 
 fn day(m: u32, d: u32) -> NaiveDate {
     NaiveDate::from_ymd_opt(2024, m, d).unwrap()
@@ -112,7 +113,7 @@ async fn seats_bought_while_a_removal_waits_add_to_its_count(
                     COMP_STARTER_SEATS_ID,
                     seats,
                     SlotUpgradeBillingMode::Optimistic,
-                    Some(on.and_time(NaiveTime::MIN)),
+                    Some(on.utc_and_time(NaiveTime::MIN)),
                 )
                 .await
                 .expect("change seats");
@@ -164,7 +165,7 @@ async fn removals_waiting_for_the_same_end_take_their_seats_once(
                     COMP_STARTER_SEATS_ID,
                     seats,
                     SlotUpgradeBillingMode::Optimistic,
-                    Some(on.and_time(NaiveTime::MIN)),
+                    Some(on.utc_and_time(NaiveTime::MIN)),
                 )
                 .await
         }
@@ -179,7 +180,7 @@ async fn removals_waiting_for_the_same_end_take_their_seats_once(
             TENANT_ID,
             sub_id,
             QUANTITY_SEATS_ID,
-            Some(day(3, 1).and_time(NaiveTime::MIN)),
+            Some(day(3, 1).utc_and_time(NaiveTime::MIN)),
         )
         .await
         .expect("seats on Mar 1");

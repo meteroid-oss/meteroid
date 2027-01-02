@@ -342,6 +342,11 @@ pub trait ApiModule: Send + Sync {
         None
     }
 
+    /// Moves this module's times derived from a customer's days when its zones change.
+    fn timezone_hooks(&self) -> Option<Arc<dyn meteroid_store::hooks::TimezoneHooks>> {
+        None
+    }
+
     /// Serves the home dashboard's MRR and revenue figures in place of Postgres.
     fn revenue_stats(&self, _ctx: &ApiContext) -> Option<Arc<dyn RevenueStats>> {
         None
@@ -609,6 +614,11 @@ impl Modules {
     pub fn store_hooks(&self) -> StoreHooks {
         let core = StoreHooks::default();
         StoreHooks {
+            timezone: self
+                .api
+                .iter()
+                .filter_map(|module| module.timezone_hooks())
+                .collect(),
             signals: self
                 .api
                 .iter()

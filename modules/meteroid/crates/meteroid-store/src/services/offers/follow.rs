@@ -1,10 +1,11 @@
 //! A free trial moved (extended, or ended now): the grants counted from billing's start, or lasting
 //! until it, follow its end (R-177). Those counted from the subscription's start stay as written.
-use chrono::{DateTime, Months, NaiveDate, Utc};
+use chrono::NaiveDate;
 use common_domain::actor::Actor;
 use common_domain::ids::{
     OfferApplicationId, OfferGrantId, ScheduledEventId, SubscriptionId, TenantId,
 };
+use common_domain::timezone_history::TimezoneHistory;
 use diesel_models::PgConn;
 use diesel_models::applied_coupons::AppliedCouponRow;
 use diesel_models::offers::{OfferApplicationItemRow, OfferApplicationRow};
@@ -15,14 +16,8 @@ use itertools::Itertools;
 use super::{catalog, db, invalid};
 use crate::services::Services;
 use meteroid_domain::StoreResult;
-use meteroid_domain::offers::{
-    GrantAnchor, GrantDefinition, GrantDuration, GrantKind, GrantTarget,
-};
+use meteroid_domain::offers::{GrantAnchor, GrantDefinition, GrantKind, GrantTarget};
 use meteroid_domain::scheduled_events::{ScheduledEvent, ScheduledEventData};
-
-fn midnight(day: NaiveDate) -> DateTime<Utc> {
-    day.and_time(chrono::NaiveTime::MIN).and_utc()
-}
 
 /// The applications counting billing's start from the trial's end `until`, not withdrawn.
 async fn bound_to_tx(
@@ -80,6 +75,7 @@ pub(in crate::services) async fn follow_trial_tx(
     actor: &Actor,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
+    timezone_history: &TimezoneHistory,
     current_period_start: NaiveDate,
     billing_day_anchor: u32,
     from: NaiveDate,
@@ -134,15 +130,12 @@ pub(in crate::services) async fn follow_trial_tx(
             (Some(GrantTarget::CreditGrant(id)), GrantDefinition::Credit(_))
                 if grant.window.anchor == GrantAnchor::BillingStart =>
             {
-                let effective_at = midnight(to).max(now);
-                let expires_at = match grant.window.duration {
-                    GrantDuration::Days(days) => chrono::Duration::try_days(i64::from(days))
-                        .and_then(|term| effective_at.checked_add_signed(term)),
-                    GrantDuration::Months(months) => {
-                        effective_at.checked_add_months(Months::new(months))
-                    }
-                    _ => None,
-                };
+                let effective_at = timezone_history.start_of(to).max(now);
+                let expires_at = grant
+                    .window
+                    .duration
+                    .credit_term()
+                    .and_then(|term| term.lapses_at(timezone_history, effective_at));
                 if let Some(row) = crate::repositories::credit::customer_credit::redate_pending_tx(
                     conn,
                     tenant_id,
@@ -164,8 +157,8 @@ pub(in crate::services) async fn follow_trial_tx(
                     actor,
                     tenant_id,
                     lineage,
-                    Some(midnight(after.0)),
-                    after.1.map(midnight),
+                    Some(timezone_history.start_of(after.0)),
+                    after.1.map(|day| timezone_history.start_of(day)),
                 )
                 .await?;
             }
@@ -175,6 +168,7 @@ pub(in crate::services) async fn follow_trial_tx(
                         services,
                         conn,
                         actor,
+                        timezone_history,
                         tenant_id,
                         subscription_id,
                         item_id,
@@ -188,12 +182,16 @@ pub(in crate::services) async fn follow_trial_tx(
         }
         let ends_at = match (grant.kind(), redated_expiry, add_on_until) {
             (GrantKind::Credit, None, _) => continue,
-            (GrantKind::AddOn, _, Some(until)) => Some(until.and_time(chrono::NaiveTime::MIN)),
-            (kind, expiry, _) => {
-                grant
-                    .window
-                    .ends_at(kind, application.start_on, to, expiry.flatten())
+            (GrantKind::AddOn, _, Some(until)) => {
+                Some(timezone_history.start_of(until).naive_utc())
             }
+            (kind, expiry, _) => grant.window.ends_at(
+                timezone_history,
+                kind,
+                application.start_on,
+                to,
+                expiry.flatten(),
+            ),
         };
         if ends_at != item.ends_at {
             db(
@@ -246,6 +244,7 @@ pub(in crate::services::offers) async fn move_add_on_end_tx(
     services: &Services,
     conn: &mut PgConn,
     actor: &Actor,
+    timezone_history: &TimezoneHistory,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
     item_id: uuid::Uuid,
@@ -275,16 +274,26 @@ pub(in crate::services::offers) async fn move_add_on_end_tx(
             "timeline item {item_id} ends with a change that is no boundary"
         )));
     };
-    crate::services::facts::pending::withdraw_pending_tx(conn, &change, why.moved()).await?;
+    crate::services::facts::pending::withdraw_pending_tx(
+        conn,
+        timezone_history,
+        &change,
+        why.moved(),
+    )
+    .await?;
     // Ended now, before it started: nothing of it is given.
     let mut until = until;
     if until <= item.start_date {
         let mut withdrawn = true;
         if let Some(start) = item.start_change_id {
             let start = db(SubscriptionChangeRow::get_by_id(conn, start, &tenant_id).await)?;
-            withdrawn =
-                crate::services::facts::pending::withdraw_pending_tx(conn, &start, why.withdrawn())
-                    .await?;
+            withdrawn = crate::services::facts::pending::withdraw_pending_tx(
+                conn,
+                timezone_history,
+                &start,
+                why.withdrawn(),
+            )
+            .await?;
         }
         if withdrawn {
             db(SubscriptionTimelineItemRow::withdraw(conn, item.id).await)?;
@@ -298,6 +307,7 @@ pub(in crate::services::offers) async fn move_add_on_end_tx(
         services,
         conn,
         actor,
+        timezone_history,
         tenant_id,
         subscription_id,
         item.id,

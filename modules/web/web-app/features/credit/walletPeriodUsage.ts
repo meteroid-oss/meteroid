@@ -1,8 +1,8 @@
-import { timestampDate } from '@bufbuild/protobuf/wkt'
 import Decimal from 'decimal.js'
 
 import { averageUsage } from '@/features/subscriptions/subscriptionOverview'
 import { packCredits } from '@/features/subscriptions/subscriptionPrice'
+import { customerDay } from '@/lib/utils/customerDay'
 import { SubscriptionFeeBillingPeriod } from '@/rpc/api/subscriptions/v1/models_pb'
 import { CreditGrantKind } from '@/rpc/api/wallets/v1/models_pb'
 
@@ -40,24 +40,23 @@ export const walletMonthlyIncluded = (
 export type PeriodCredit = { plan: bigint; added: bigint }
 
 /**
- * The credit that took effect since the period start: the plan's (included, rolled over) and what
- * was added beyond it (bought or given). With `subscriptionId`, that subscription's and the
+ * The credit that took effect from the period's first day (`since`) to the customer's `today`, both
+ * yyyy-MM-dd days of the customer's calendar: the plan's (included, rolled over) and what was
+ * added beyond it (bought or given). With `subscriptionId`, that subscription's and the
  * customer-wide credit only.
  */
 export const periodCreditGranted = (
   grants: Pick<CreditGrant, 'kind' | 'amount' | 'effectiveAt' | 'subscriptionId'>[],
   since: string,
-  now: Date,
+  today: string,
   subscriptionId?: string
 ): PeriodCredit => {
-  const from = Date.parse(since)
   let plan = 0n
   let added = 0n
   for (const grant of grants) {
     if (subscriptionId && grant.subscriptionId && grant.subscriptionId !== subscriptionId) continue
     if (!grant.effectiveAt) continue
-    const at = timestampDate(grant.effectiveAt).getTime()
-    if (at < from || at > now.getTime()) continue
+    if (customerDay(grant.effectiveAt) < since || customerDay(grant.effectiveAt) > today) continue
     if (grant.kind === CreditGrantKind.INCLUDED) plan += grant.amount
     else if (grant.kind === CreditGrantKind.PREPAID || grant.kind === CreditGrantKind.BONUS) {
       added += grant.amount

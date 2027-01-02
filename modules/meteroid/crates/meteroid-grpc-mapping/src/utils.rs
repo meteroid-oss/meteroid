@@ -9,6 +9,47 @@ pub mod uuid_gen {
     }
 }
 
+/// An IANA timezone name sent as `timezone`, refused when unknown.
+pub fn timezone_from_proto(
+    name: Option<String>,
+) -> Result<Option<common_domain::timezone::Timezone>, Status> {
+    name.map(|name| {
+        name.parse()
+            .map_err(|error| Status::invalid_argument(format!("timezone: {error}")))
+    })
+    .transpose()
+}
+
+/// A patch's timezone move: `None` leaves it, `Some(None)` cancels the pending one.
+pub fn timezone_change_from_proto(
+    change: Option<meteroid_grpc::meteroid::api::customers::v1::update_customer::TimezoneChange>,
+) -> Result<Option<Option<meteroid_domain::TimezoneChangeRequest>>, Status> {
+    use meteroid_grpc::meteroid::api::customers::v1::update_customer::TimezoneChange;
+    match change {
+        None => Ok(None),
+        Some(TimezoneChange::CancelTimezoneChange(true)) => Ok(Some(None)),
+        Some(TimezoneChange::CancelTimezoneChange(false)) => Ok(None),
+        Some(TimezoneChange::ScheduleTimezoneChange(change)) => {
+            let timezone = change
+                .timezone
+                .parse()
+                .map_err(|error| Status::invalid_argument(format!("timezone: {error}")))?;
+            let effective_on = change
+                .effective_on
+                .map(|day| {
+                    chrono::NaiveDate::parse_from_str(&day, "%Y-%m-%d").map_err(|_| {
+                        Status::invalid_argument("effective_on: expected a YYYY-MM-DD date")
+                    })
+                })
+                .transpose()?;
+            Ok(Some(Some(meteroid_domain::TimezoneChangeRequest {
+                timezone,
+                effective_on,
+            })))
+        }
+    }
+}
+
 /// Most explicit ids a bulk call takes; the web client sends page selections of 200 at most.
 pub const MAX_BULK_IDS: usize = 1000;
 
@@ -94,5 +135,23 @@ impl PaginationExt for Option<Pagination> {
             per_page: self.as_ref().and_then(|p| p.per_page),
             exact_total: false,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::timezone_change_from_proto;
+    use meteroid_grpc::meteroid::api::customers::v1::update_customer::TimezoneChange;
+
+    #[test]
+    fn only_a_true_cancel_cancels_the_pending_move() {
+        assert_eq!(
+            timezone_change_from_proto(Some(TimezoneChange::CancelTimezoneChange(true))).unwrap(),
+            Some(None)
+        );
+        assert_eq!(
+            timezone_change_from_proto(Some(TimezoneChange::CancelTimezoneChange(false))).unwrap(),
+            None
+        );
     }
 }

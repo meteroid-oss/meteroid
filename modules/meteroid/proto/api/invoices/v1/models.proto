@@ -70,6 +70,9 @@ message Invoice {
   int64 minimum_shortfall = 21;
   // PAID with nothing collected: credit notes cancelled the whole total.
   bool settled_by_credit_notes = 22;
+  // Whole days past its due day on the customer's calendar, as of this response: 0 on or before
+  // the due day.
+  uint32 days_past_due = 23;
 }
 
 //message Account {

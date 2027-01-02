@@ -10,7 +10,7 @@ use crate::{DbResult, PgConn};
 
 const LIST_CANDIDATES: &str = "
 SELECT s.tenant_id, tn.organization_id, s.id AS subscription_id, s.customer_id,
-       c.name AS customer_name, p.name AS plan_name, s.currency, s.mrr_cents, s.billing_day_anchor,
+       c.name AS customer_name, c.timezone, c.timezone_history, p.name AS plan_name, s.currency, s.mrr_cents, s.billing_day_anchor,
        s.period::text AS period, s.current_period_end, s.end_date, cancel.at AS cancel_date,
        t.term_end, t.auto_renew AS term_auto_renew, t.renewal_months AS term_renewal_months,
        t.uplift_percent AS term_uplift_percent, t.notice_days AS term_notice_days,
@@ -25,7 +25,8 @@ JOIN plan p ON p.id = pv.plan_id
 LEFT JOIN subscription_term t ON t.subscription_id = s.id
 LEFT JOIN subscription_trial tr ON tr.subscription_id = s.id
 LEFT JOIN LATERAL (
-    SELECT MIN(e.at)::date AS at FROM subscription_ending e
+    SELECT billing_day(customer_zone_at(c.timezone, c.timezone_history, MIN(e.at) AT TIME ZONE 'UTC'), MIN(e.at) AT TIME ZONE 'UTC') AS at
+    FROM subscription_ending e
     WHERE e.subscription_id = s.id AND e.kind = 'CANCEL'
 ) cancel ON true
 WHERE s.status IN ('ACTIVE', 'TRIAL_ACTIVE')

@@ -1,11 +1,12 @@
 //! Phases: dated stretches of a subscription with their own terms. Each boundary is written as a
 //! change of kind Phase whose facts are the rows billing reads; billing never reads a phase
 //! (ADR 0015, R-146).
-use chrono::{NaiveDate, NaiveTime};
+use chrono::NaiveDate;
 use common_domain::actor::Actor;
 use common_domain::ids::{
     BaseId, SubscriptionId, SubscriptionPhaseId, SubscriptionPriceComponentId, TenantId,
 };
+use common_domain::timezone_history::TimezoneHistory;
 use diesel_models::PgConn;
 use diesel_models::enums::SubscriptionChangeKindEnum;
 use diesel_models::subscription_changes::SubscriptionChangeRow;
@@ -69,7 +70,7 @@ impl Services {
                 async move {
                     let lock = SubscriptionRow::lock_subscription_for_update(conn, subscription_id)
                         .await?;
-                    let today = common_clock::now().date_naive();
+                    let today = lock.timezone_history().day_of(common_clock::now());
                     if list_phases_tx(conn, tenant_id, subscription_id)
                         .await?
                         .iter()
@@ -78,7 +79,16 @@ impl Services {
                         return Err(invalid("The subscription has changes scheduled already."));
                     }
                     diesel_models::query::credit_inputs::bump_customer(conn, &lock).await?;
-                    set_phases_tx(self, conn, &actor, tenant_id, subscription_id, &phases).await?;
+                    set_phases_tx(
+                        self,
+                        conn,
+                        &actor,
+                        lock.timezone_history(),
+                        tenant_id,
+                        subscription_id,
+                        &phases,
+                    )
+                    .await?;
                     self.derive_state_tx(
                         conn,
                         &actor,
@@ -98,15 +108,17 @@ impl Services {
 /// Sets the phases starting after today inside the caller's transaction, under its lock: those
 /// unchanged are kept, the first changed one and every later one withdrawn newest first and
 /// written again (R-146). The subscription's state is derived by the caller.
+#[allow(clippy::too_many_arguments)]
 pub(in crate::services) async fn set_phases_tx(
     services: &Services,
     conn: &mut PgConn,
     actor: &Actor,
+    timezone_history: &TimezoneHistory,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
     phases: &[SubscriptionPhaseInput],
 ) -> StoreResult<()> {
-    let today = common_clock::now().date_naive();
+    let today = timezone_history.day_of(common_clock::now());
 
     phases.iter().try_for_each(validate_terms)?;
     let term = crate::services::subscriptions::terms::detach_renewal_tx(
@@ -136,14 +148,21 @@ pub(in crate::services) async fn set_phases_tx(
         .min();
     let Some(from) = from else {
         if let Some(term) = term {
-            crate::services::subscriptions::terms::attach_renewal_tx(services, conn, actor, term)
-                .await?;
+            crate::services::subscriptions::terms::attach_renewal_tx(
+                services,
+                conn,
+                actor,
+                timezone_history,
+                term,
+            )
+            .await?;
         }
         return Ok(());
     };
     // The dated items after the first changed phase are written again with the new phases, in
     // date order (R-162).
-    let mut lifted = timeline_rewrite::lift_tx(conn, tenant_id, subscription_id, from).await?;
+    let mut lifted =
+        timeline_rewrite::lift_tx(conn, timezone_history, tenant_id, subscription_id, from).await?;
     lifted.take_phases();
     lifted.set_term(term);
     // A rollout's phase written again as it was stays the rollout's; edited, it is no longer.
@@ -156,7 +175,14 @@ pub(in crate::services) async fn set_phases_tx(
         })
         .collect();
     for phase in future[kept..].iter().rev() {
-        withdraw_phase_tx(conn, tenant_id, phase, "Replaced by new phases").await?;
+        withdraw_phase_tx(
+            conn,
+            timezone_history,
+            tenant_id,
+            phase,
+            "Replaced by new phases",
+        )
+        .await?;
     }
     let first_seq = started.len() + kept;
     let authored: Vec<(u32, SubscriptionPhaseInput)> = phases
@@ -186,8 +212,13 @@ pub(in crate::services) async fn set_phases_tx(
             db(SubscriptionPhaseRow::stamp_rollout(conn, &same, Some(rollout)).await)?;
         }
     }
-    crate::services::volume_agreements::recheck_memberships_tx(conn, tenant_id, subscription_id)
-        .await
+    crate::services::volume_agreements::recheck_memberships_tx(
+        conn,
+        timezone_history,
+        tenant_id,
+        subscription_id,
+    )
+    .await
 }
 
 pub(crate) async fn list_phases_tx(
@@ -228,6 +259,7 @@ pub(crate) fn on_fee_period(
 /// The subscription's phases still to start withdrawn newest first, as its termination does.
 pub(crate) async fn withdraw_future_phases_tx(
     conn: &mut PgConn,
+    timezone_history: &TimezoneHistory,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
     after: NaiveDate,
@@ -238,7 +270,13 @@ pub(crate) async fn withdraw_future_phases_tx(
         // One already applied (an ending backdated before it) is history: its owner goes alone.
         let change = db(SubscriptionChangeRow::get_by_id(conn, phase.change_id, &tenant_id).await)?;
         if change.withdrawn_at.is_none() {
-            crate::services::facts::pending::withdraw_pending_tx(conn, &change, reason).await?;
+            crate::services::facts::pending::withdraw_pending_tx(
+                conn,
+                timezone_history,
+                &change,
+                reason,
+            )
+            .await?;
         }
         db(SubscriptionPhaseRow::withdraw(conn, phase.id).await)?;
     }
@@ -272,6 +310,7 @@ pub(crate) async fn pending_one_offs_tx(
 /// [`pending_one_offs_tx`] withdrawn, newest first. Returns how many.
 pub(crate) async fn withdraw_one_offs_tx(
     conn: &mut PgConn,
+    timezone_history: &TimezoneHistory,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
     kinds: &[SubscriptionChangeKindEnum],
@@ -281,7 +320,14 @@ pub(crate) async fn withdraw_one_offs_tx(
     changes.sort_by_key(|change| std::cmp::Reverse((change.effective_at, change.created_at)));
     let mut withdrawn = 0;
     for change in &changes {
-        if crate::services::facts::pending::withdraw_pending_tx(conn, change, reason).await? {
+        if crate::services::facts::pending::withdraw_pending_tx(
+            conn,
+            timezone_history,
+            change,
+            reason,
+        )
+        .await?
+        {
             withdrawn += 1;
         }
     }
@@ -290,13 +336,20 @@ pub(crate) async fn withdraw_one_offs_tx(
 
 pub(crate) async fn withdraw_phase_tx(
     conn: &mut PgConn,
+    timezone_history: &TimezoneHistory,
     tenant_id: TenantId,
     phase: &SubscriptionPhase,
     reason: &str,
 ) -> StoreResult<()> {
     let change = db(SubscriptionChangeRow::get_by_id(conn, phase.change_id, &tenant_id).await)?;
     if change.withdrawn_at.is_none()
-        && !crate::services::facts::pending::withdraw_pending_tx(conn, &change, reason).await?
+        && !crate::services::facts::pending::withdraw_pending_tx(
+            conn,
+            timezone_history,
+            &change,
+            reason,
+        )
+        .await?
     {
         return Err(invalid(format!(
             "the phase starting {} has started and cannot be withdrawn",
@@ -392,26 +445,44 @@ fn validate_dates(
 /// whose switches set the cadence (R-150). The plan version in force on its start.
 pub(crate) async fn check_on_renewal(
     conn: &mut PgConn,
+    timezone_history: &TimezoneHistory,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
     start: NaiveDate,
     prorated: bool,
 ) -> StoreResult<(common_domain::ids::PlanVersionId, bool)> {
-    check_on_renewal_as(conn, tenant_id, subscription_id, start, prorated, false).await
+    check_on_renewal_as(
+        conn,
+        timezone_history,
+        tenant_id,
+        subscription_id,
+        start,
+        prorated,
+        false,
+    )
+    .await
 }
 
 /// [`check_on_renewal`]; `through_ending`: on the renewals the subscription has without its
 /// ending still to come, which cuts a timeline written again only when it happens (R-162).
 async fn check_on_renewal_as(
     conn: &mut PgConn,
+    timezone_history: &TimezoneHistory,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
     start: NaiveDate,
     prorated: bool,
     through_ending: bool,
 ) -> StoreResult<(common_domain::ids::PlanVersionId, bool)> {
-    let loaded = facts_through_ending(conn, tenant_id, subscription_id, through_ending).await?;
-    let at = start.and_time(NaiveTime::MIN).and_utc();
+    let loaded = facts_through_ending(
+        conn,
+        timezone_history,
+        tenant_id,
+        subscription_id,
+        through_ending,
+    )
+    .await?;
+    let at = loaded.facts.timezone_history.start_of(start);
     let renewal = billing_core::evaluate::renewal_on_or_after(&loaded.facts, start, at);
     let on_renewal = renewal == Some(start);
     if !on_renewal && (!prorated || renewal.is_none()) {
@@ -431,11 +502,12 @@ async fn check_on_renewal_as(
 /// The subscription's facts, without its ending still to come when `through_ending`.
 pub(in crate::services) async fn facts_through_ending(
     conn: &mut PgConn,
+    timezone_history: &TimezoneHistory,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
     through_ending: bool,
 ) -> StoreResult<crate::services::evaluate::load::LoadedFacts> {
-    let today = common_clock::now().date_naive();
+    let today = timezone_history.day_of(common_clock::now());
     let mut loaded =
         crate::services::evaluate::load::load_facts(conn, tenant_id, subscription_id, today, None)
             .await?;
@@ -454,6 +526,7 @@ pub(in crate::services) async fn facts_through_ending(
 /// (R-152), or a timeline change on or after it, which would never apply (R-146).
 pub(crate) async fn refuse_end_date_over_timeline_tx(
     conn: &mut PgConn,
+    timezone_history: &TimezoneHistory,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
     end_date: Option<NaiveDate>,
@@ -475,20 +548,24 @@ pub(crate) async fn refuse_end_date_over_timeline_tx(
     let Some(end) = end_date else {
         return Ok(());
     };
-    if let Some(change) = db(SubscriptionChangeRow::list_pending(
+    let pending = db(SubscriptionChangeRow::list_pending(
         conn,
         &tenant_id,
         subscription_id,
         &[SubscriptionChangeKindEnum::Phase],
     )
-    .await)?
-    .iter()
-    .find(|change| change.effective_at.date() >= end)
+    .await)?;
+    if pending.is_empty() {
+        return Ok(());
+    }
+    if let Some(on) = pending
+        .iter()
+        .map(|change| timezone_history.day_of(change.effective_at.and_utc()))
+        .find(|on| *on >= end)
     {
         return Err(invalid(format!(
-            "A phase, dated item or discount changes the subscription on {}: an end date on {end} \
-             would leave it unapplied, edit the timeline first",
-            change.effective_at.date()
+            "A phase, dated item or discount changes the subscription on {on}: an end date on {end} \
+             would leave it unapplied, edit the timeline first"
         )));
     }
     Ok(())
@@ -500,6 +577,7 @@ async fn option_in_force_tx(
     conn: &mut PgConn,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
+    timezone_history: &TimezoneHistory,
     on: NaiveDate,
 ) -> StoreResult<Option<common_domain::ids::PlanOptionId>> {
     let switch = db(SubscriptionChangeRow::list_in_force_unapplied(
@@ -510,7 +588,7 @@ async fn option_in_force_tx(
             SubscriptionChangeKindEnum::Phase,
             SubscriptionChangeKindEnum::PlanChange,
         ],
-        on.and_time(NaiveTime::MIN),
+        timezone_history.start_of(on).naive_utc(),
     )
     .await)?
     .into_iter()
@@ -1042,6 +1120,7 @@ async fn phase_add_ons_tx(
     conn: &mut PgConn,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
+    timezone_history: &TimezoneHistory,
     input: &SubscriptionPhaseInput,
     previous: Option<&SubscriptionPhase>,
     sold: &SoldAs,
@@ -1178,6 +1257,7 @@ async fn phase_add_ons_tx(
         let (catalog, prices, units) =
             crate::services::subscriptions::amendment::load_addon_catalog(
                 conn,
+                timezone_history,
                 tenant_id,
                 &ids,
                 customizations.iter(),
@@ -1228,7 +1308,7 @@ async fn phase_add_ons_tx(
                         tenant_id,
                         subscription_id,
                         quantity,
-                        start.and_time(NaiveTime::MIN),
+                        timezone_history.start_of(start).naive_utc(),
                     )
                     .await)?
                     .and_then(|slots| u32::try_from(slots).ok())
@@ -1444,12 +1524,20 @@ pub(in crate::services) async fn write_phase_tx(
     services: &Services,
     conn: &mut PgConn,
     actor: &Actor,
+    timezone_history: &TimezoneHistory,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
     seq: u32,
     input: &SubscriptionPhaseInput,
 ) -> StoreResult<SubscriptionPhaseId> {
-    refuse_before_one_offs_tx(conn, tenant_id, subscription_id, input.start_date).await?;
+    refuse_before_one_offs_tx(
+        conn,
+        tenant_id,
+        subscription_id,
+        timezone_history,
+        input.start_date,
+    )
+    .await?;
     write_phase_as_tx(
         services,
         conn,
@@ -1487,9 +1575,10 @@ pub(crate) async fn refuse_before_one_offs_tx(
     conn: &mut PgConn,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
+    timezone_history: &TimezoneHistory,
     on: NaiveDate,
 ) -> StoreResult<()> {
-    if let Some(change) = pending_one_offs_tx(
+    if let Some(scheduled) = pending_one_offs_tx(
         conn,
         tenant_id,
         subscription_id,
@@ -1497,12 +1586,12 @@ pub(crate) async fn refuse_before_one_offs_tx(
     )
     .await?
     .iter()
-    .find(|change| change.effective_at.date() > on)
+    .map(|change| timezone_history.day_of(change.effective_at.and_utc()))
+    .find(|scheduled| *scheduled > on)
     {
         return Err(invalid(format!(
-            "A plan change or amendment is scheduled on {}, after {on}: cancel it before editing \
-             the timeline before it",
-            change.effective_at.date()
+            "A plan change or amendment is scheduled on {scheduled}, after {on}: cancel it before \
+             editing the timeline before it"
         )));
     }
     Ok(())
@@ -1578,8 +1667,12 @@ pub(in crate::services) async fn write_phase_as_tx(
     let mut named = input.clone();
     name_seats_tx(conn, tenant_id, &mut named.terms.min_seats).await?;
     let mut prorated_by_replay = false;
+    let held = SubscriptionRow::get_subscription_by_id(conn, &tenant_id, subscription_id).await?;
+    let timezone_history = held.timezone_history()?;
+    let provisional_row = held.subscription;
     let checked = check_on_renewal_as(
         conn,
+        &timezone_history,
         tenant_id,
         subscription_id,
         named.start_date,
@@ -1599,6 +1692,7 @@ pub(in crate::services) async fn write_phase_as_tx(
             prorated_by_replay = true;
             check_on_renewal_as(
                 conn,
+                &timezone_history,
                 tenant_id,
                 subscription_id,
                 named.start_date,
@@ -1615,10 +1709,6 @@ pub(in crate::services) async fn write_phase_as_tx(
     // in the currency it bills in from the phase's day, and stays provisional until the switch
     // applies, which fixes it (`provisional::settle_on_step_tx`). Money of the phase's own fixes
     // it as the phase is written. Before its rows are read: moving it re-prices them.
-    let provisional_row =
-        SubscriptionRow::get_subscription_by_id(conn, &tenant_id, subscription_id)
-            .await?
-            .subscription;
     if provisional_row.currency_provisional {
         let leaving = match &input.terms.plan {
             Some(plan) => {
@@ -1666,7 +1756,7 @@ pub(in crate::services) async fn write_phase_as_tx(
         conn,
         tenant_id,
         subscription_id,
-        common_clock::now().date_naive(),
+        timezone_history.day_of(common_clock::now()),
         None,
     )
     .await?
@@ -1691,6 +1781,7 @@ pub(in crate::services) async fn write_phase_as_tx(
         conn,
         tenant_id,
         subscription_id,
+        &timezone_history,
     )
     .await?;
     let discount_rows = crate::services::subscriptions::timeline_items::discount_rows_tx(
@@ -1748,7 +1839,8 @@ pub(in crate::services) async fn write_phase_as_tx(
                 .map(|row| fees.component(row).cloned())
                 .collect::<StoreResult<Vec<_>>>()?;
             let plan_option_id =
-                option_in_force_tx(conn, tenant_id, subscription_id, start).await?;
+                option_in_force_tx(conn, tenant_id, subscription_id, &timezone_history, start)
+                    .await?;
             let offered: std::collections::HashSet<common_domain::ids::PriceComponentId> = db(
                 diesel_models::price_components::PriceComponentRow::list_by_plan_version_id(
                     conn,
@@ -1854,6 +1946,7 @@ pub(in crate::services) async fn write_phase_as_tx(
                 conn,
                 tenant_id,
                 subscription_id,
+                &timezone_history,
                 input,
                 previous.as_ref(),
                 &sold,
@@ -1965,6 +2058,7 @@ pub(in crate::services) async fn write_phase_as_tx(
                 conn,
                 tenant_id,
                 subscription_id,
+                &timezone_history,
                 input,
                 previous.as_ref(),
                 &sold,
@@ -2120,7 +2214,7 @@ pub(in crate::services) async fn write_phase_as_tx(
     let change = ScheduledEventNew {
         subscription_id,
         tenant_id,
-        scheduled_time: start.and_time(NaiveTime::MIN),
+        scheduled_time: timezone_history.start_of(start).naive_utc(),
         event_data,
         source: crate::services::facts::pending::PHASE_SOURCE.to_string(),
         created_by: actor.clone(),

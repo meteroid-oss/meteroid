@@ -1,8 +1,9 @@
-import { isToday } from 'date-fns'
 import { atom } from 'jotai'
 import { atomWithReset } from 'jotai/utils'
 
 import { formDataToPrice } from '@/features/pricing'
+import { mapDatev2 } from '@/lib/mapping'
+import { dayToPickerDate } from '@/lib/utils/date'
 import { trialInDays } from '@/pages/tenants/subscription/create/trial'
 import { MinimumCommitment } from '@/rpc/api/plans/v1/models_pb'
 import { BillingPeriod } from '@/rpc/api/shared/v1/shared_pb'
@@ -184,7 +185,7 @@ export interface CreateSubscriptionState {
 
   // Timing & billing
   startDate: Date
-  /** Starts on the server's today: the browser's date can be another day in UTC. */
+  /** Starts on the customer's today, which the server decides: sent without a start date. */
   startsToday: boolean
   endDate?: Date
   // The day of the month periods start on (1-31); unset: the billing start's anniversary.
@@ -316,21 +317,32 @@ export const resourceFor = (
 
 /**
  * When it starts, as picked. Off its start date it starts once paid or activated: a trial of its
- * own keeps the days it had up to its end date, counted from that day.
+ * own keeps the days it had up to its end date, counted from that day. `today` is the customer's,
+ * unknown until the customer has loaded.
  */
 export const withStart = (
   prev: CreateSubscriptionState,
-  patch: { startDate?: Date; activationCondition: ActivationCondition }
+  patch: { startDate?: Date; activationCondition: ActivationCondition },
+  today: string | undefined
 ): CreateSubscriptionState => {
   const next = {
     ...prev,
     ...patch,
-    startsToday: patch.startDate ? isToday(patch.startDate) : prev.startsToday,
+    startsToday: patch.startDate ? mapDatev2(patch.startDate) === today : prev.startsToday,
   }
   return patch.activationCondition === ActivationCondition.ON_START
     ? next
     : trialInDays(next, prev.startDate)
 }
+
+/** While it starts today, its start date shown is the customer's today. */
+export const withCustomerToday = (
+  prev: CreateSubscriptionState,
+  today: string
+): CreateSubscriptionState =>
+  prev.startsToday && mapDatev2(prev.startDate) !== today
+    ? { ...prev, startDate: dayToPickerDate(today) }
+    : prev
 
 /** What each phase bills a month, as the phases module reads them; none without it. */
 export const phaseFiguresAtom = atom<PhaseFigure[] | undefined>(undefined)

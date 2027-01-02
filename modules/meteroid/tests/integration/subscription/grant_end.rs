@@ -41,9 +41,10 @@ use rust_decimal_macros::dec;
 use crate::data::ids::*;
 use crate::harness::{SubscriptionBuilder, TestEnv, subscription, test_env};
 use crate::helpers::phases::{at, day};
+use common_domain::timezone::UtcDay;
 
 fn midnight(day: NaiveDate) -> DateTime<Utc> {
-    day.and_hms_opt(0, 0, 0).expect("midnight").and_utc()
+    day.utc_and_hms_opt(0, 0, 0).expect("midnight").and_utc()
 }
 
 /// Ended at the clock set to `at`, which kept running since.

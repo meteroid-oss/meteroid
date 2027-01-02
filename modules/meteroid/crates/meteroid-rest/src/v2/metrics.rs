@@ -403,8 +403,8 @@ pub struct AttributionPreview {
 impl From<DomainPreview> for AttributionPreview {
     fn from(preview: DomainPreview) -> Self {
         AttributionPreview {
-            from: preview.from.and_utc().into(),
-            until: preview.until.and_utc().into(),
+            from: ApiDateTime::utc(preview.from.and_utc()),
+            until: ApiDateTime::utc(preview.until.and_utc()),
             sampled_customers: preview.sampled_customers,
             sampled: preview.sampled,
             additive: preview.additive,
@@ -510,7 +510,7 @@ fn to_api(m: BillableMetric, refs: &Refs, types: &HashMap<ResourceTypeId, String
         measures,
         amounts_in,
         archived: m.archived_at.is_some(),
-        created_at: m.created_at.into(),
+        created_at: ApiDateTime::utc(m.created_at),
     }
 }
 

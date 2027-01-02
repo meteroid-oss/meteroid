@@ -11,6 +11,7 @@ use generator::Op;
 use reference::{Action, Catalog, Model, PlanSpec, Refused, plan_name};
 
 use super::harness::{self, Diff, Knobs, ModelHarness};
+use common_domain::timezone::UtcDayOf;
 
 fn when(at: reference::At) -> String {
     at.format("%Y-%m-%d %H:%M").to_string()
@@ -160,7 +161,7 @@ impl harness::Reference for Model {
             Action::Advance { at } => {
                 let sub = self.sub();
                 let what = match sub.scheduled {
-                    Some(reference::Scheduled::Cancel(on)) if on <= at.date_naive() => {
+                    Some(reference::Scheduled::Cancel(on)) if on <= at.utc_day() => {
                         "the period ends, final invoice"
                     }
                     _ => "renew",

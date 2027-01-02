@@ -190,6 +190,12 @@ pub struct SubscriptionForDisplayRow {
     #[diesel(select_expression = customer::name)]
     #[diesel(select_expression_type = customer::name)]
     pub customer_name: String,
+    #[diesel(select_expression = customer::timezone)]
+    #[diesel(select_expression_type = customer::timezone)]
+    customer_timezone: common_domain::timezone::Timezone,
+    #[diesel(select_expression = customer::timezone_history)]
+    #[diesel(select_expression_type = customer::timezone_history)]
+    customer_timezone_history: Option<serde_json::Value>,
     #[diesel(select_expression = customer::invoicing_entity_id)]
     #[diesel(select_expression_type = customer::invoicing_entity_id)]
     pub invoicing_entity_id: InvoicingEntityId,
@@ -269,5 +275,17 @@ impl SubscriptionRowPatch {
             && self.usage_filter_property.is_none()
             && self.usage_filter_value.is_none()
             && self.usage_filter_since.is_none()
+    }
+}
+
+impl SubscriptionForDisplayRow {
+    /// Its customer's zones, on whose days it bills (ADR-0029).
+    pub fn timezone_history(
+        &self,
+    ) -> crate::DbResult<common_domain::timezone_history::TimezoneHistory> {
+        diesel_models_core::customers::stored_history(
+            self.customer_timezone,
+            self.customer_timezone_history.clone(),
+        )
     }
 }

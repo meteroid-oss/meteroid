@@ -6,8 +6,9 @@ use crate::credit::{
 use crate::enums::SubscriptionFeeBillingPeriod;
 use crate::subscription_components::SubscriptionComponent;
 use crate::subscription_coupons::AppliedCouponDetailed;
-use chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use common_domain::ids::{BillableMetricId, FeatureId, SubscriptionId, WalletId};
+use common_domain::timezone_history::TimezoneHistory;
 use rust_decimal::Decimal;
 use std::collections::{BTreeMap, HashMap};
 
@@ -209,24 +210,31 @@ pub struct PortalDiscount {
 /// When a recurring invoice dated `invoice_date` is finalized, and charged when charged
 /// automatically: after the entity's grace period, as billing schedules it.
 pub fn recurring_finalization_at(
+    timezone_history: &TimezoneHistory,
     invoice_date: NaiveDate,
     grace_period_hours: i32,
     consolidate: bool,
-) -> NaiveDateTime {
+) -> DateTime<Utc> {
     let hours = crate::invoicing_entities::recurring_grace_hours(grace_period_hours, consolidate);
-    invoice_date.and_time(NaiveTime::MIN) + chrono::Duration::hours(i64::from(hours))
+    timezone_history.start_of(invoice_date) + chrono::Duration::hours(i64::from(hours))
 }
 
 /// The day a recurring invoice billed on `invoice_date` is issued (and charged when charged
 /// automatically), and the day it is due: finalization re-dates it to its issue day and rebases
 /// the due date on it (`PaymentTerms::issued_on`).
 pub fn recurring_issue_and_due(
+    timezone_history: &TimezoneHistory,
     invoice_date: NaiveDate,
     net_terms: u32,
     grace_period_hours: i32,
     consolidate: bool,
 ) -> (NaiveDate, NaiveDate) {
-    let issued_on = recurring_finalization_at(invoice_date, grace_period_hours, consolidate).date();
+    let issued_on = timezone_history.day_of(recurring_finalization_at(
+        timezone_history,
+        invoice_date,
+        grace_period_hours,
+        consolidate,
+    ));
     (
         issued_on,
         crate::payment_terms::PaymentTerms::following(issued_on, net_terms).due_on(),
@@ -245,15 +253,33 @@ mod recurring_issue_tests {
         let nov = |d| NaiveDate::from_ymd_opt(2026, 11, d).unwrap();
         let dec = |d| NaiveDate::from_ymd_opt(2026, 12, d).unwrap();
         assert_eq!(
-            recurring_issue_and_due(nov(1), 30, 24, false),
+            recurring_issue_and_due(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
+                nov(1),
+                30,
+                24,
+                false
+            ),
             (nov(2), dec(2))
         );
         assert_eq!(
-            recurring_issue_and_due(nov(1), 30, 12, false),
+            recurring_issue_and_due(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
+                nov(1),
+                30,
+                12,
+                false
+            ),
             (nov(1), dec(1))
         );
         assert_eq!(
-            recurring_issue_and_due(nov(1), 0, 0, true),
+            recurring_issue_and_due(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
+                nov(1),
+                0,
+                0,
+                true
+            ),
             (nov(1), nov(1))
         );
     }

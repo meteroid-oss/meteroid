@@ -410,14 +410,14 @@ fn endpoint(endpoint: DomainEndpoint) -> WebhookEndpoint {
             .collect(),
         needs_setup,
         rate_limit_per_sec: endpoint.rate_limit_per_sec,
-        paused_until: endpoint.paused_until.map(Into::into),
-        last_success_at: endpoint.last_success_at.map(Into::into),
-        last_failure_at: endpoint.last_failure_at.map(Into::into),
+        paused_until: endpoint.paused_until.map(ApiDateTime::utc),
+        last_success_at: endpoint.last_success_at.map(ApiDateTime::utc),
+        last_failure_at: endpoint.last_failure_at.map(ApiDateTime::utc),
         api_version: endpoint.api_version,
-        created_at: endpoint.created_at.into(),
-        updated_at: endpoint.updated_at.map(Into::into),
+        created_at: ApiDateTime::utc(endpoint.created_at),
+        updated_at: endpoint.updated_at.map(ApiDateTime::utc),
         archived: endpoint.archived_at.is_some(),
-        archived_at: endpoint.archived_at.map(Into::into),
+        archived_at: endpoint.archived_at.map(ApiDateTime::utc),
     }
 }
 
@@ -429,12 +429,12 @@ fn delivery(delivery: DomainDelivery, event_type: String) -> WebhookDelivery {
         event_type,
         status: delivery.status.into(),
         attempts: delivery.attempt_count,
-        next_attempt_at: delivery.next_attempt_at.map(Into::into),
+        next_attempt_at: delivery.next_attempt_at.map(ApiDateTime::utc),
         last_response_status: delivery.last_response_status.map(i32::from),
         last_error: delivery.last_error,
         manual: delivery.manual,
-        created_at: delivery.created_at.into(),
-        completed_at: delivery.completed_at.map(Into::into),
+        created_at: ApiDateTime::utc(delivery.created_at),
+        completed_at: delivery.completed_at.map(ApiDateTime::utc),
     }
 }
 

@@ -6,6 +6,7 @@ use crate::services::credit::value_application;
 use crate::services::lifecycle::derived::plan_is_free_tx;
 use chrono::{DateTime, Utc};
 use common_domain::ids::{ConnectorId, CustomerId, PlanVersionId, SubscriptionId, TenantId};
+use common_domain::timezone_history::TimezoneHistory;
 use diesel_models::PgConn;
 use diesel_models::connectors::ConnectorRow;
 use diesel_models::enums::SubscriptionChangeKindEnum;
@@ -253,6 +254,7 @@ pub(crate) async fn carry_balances_tx(
         && candidate < minimum
         && customer_has_later_invoice(
             conn,
+            lock.timezone_history(),
             invoice.tenant_id,
             invoice.customer_id,
             &invoice.currency,
@@ -287,6 +289,7 @@ pub(crate) async fn carry_balances_tx(
 pub(crate) async fn takes_stranded_debts_tx(
     conn: &mut PgConn,
     invoice: &Invoice,
+    timezone_history: &TimezoneHistory,
 ) -> StoreResult<bool> {
     let target = CarryTarget {
         invoicing_entity_id: invoice.invoicing_entity_id,
@@ -301,6 +304,7 @@ pub(crate) async fn takes_stranded_debts_tx(
     }
     let later = customer_has_later_invoice(
         conn,
+        timezone_history,
         invoice.tenant_id,
         invoice.customer_id,
         &invoice.currency,
@@ -326,7 +330,15 @@ pub(crate) async fn reopen_stranded_debts_tx(
         InvoiceCarryForwardRow::customer_has_draft_in(conn, tenant_id, customer_id, currency)
             .await
             .map_err(Into::<Report<StoreError>>::into)?
-            || customer_has_later_invoice(conn, tenant_id, customer_id, currency, ended_on).await?;
+            || customer_has_later_invoice(
+                conn,
+                lock.timezone_history(),
+                tenant_id,
+                customer_id,
+                currency,
+                ended_on,
+            )
+            .await?;
     if taken {
         return Ok(Vec::new());
     }
@@ -379,9 +391,13 @@ impl crate::services::ServicesEdge {
                     async move {
                         let lock = lock_customer_tx(conn, tenant_id, customer_id).await?;
                         let now = common_clock::now();
-                        let invoices =
-                            reopen_stranded_debts_tx(conn, &lock, currency, now.date_naive())
-                                .await?;
+                        let invoices = reopen_stranded_debts_tx(
+                            conn,
+                            &lock,
+                            currency,
+                            lock.timezone_history().day_of(now),
+                        )
+                        .await?;
                         for invoice_id in &invoices {
                             self.store
                                 .internal
@@ -435,6 +451,7 @@ impl crate::services::ServicesEdge {
 /// is priced, or when a fee in force past `after` charges (a paid add-on, an override, a phase).
 async fn customer_has_later_invoice(
     conn: &mut PgConn,
+    timezone_history: &TimezoneHistory,
     tenant_id: TenantId,
     customer_id: CustomerId,
     currency: &str,
@@ -469,7 +486,7 @@ async fn customer_has_later_invoice(
                     .pointer("/ApplyPlanChange/new_plan_version_id")
                     .and_then(serde_json::Value::as_str)
                     .and_then(|id| id.parse::<PlanVersionId>().ok())?;
-                Some((change.effective_at.date(), to))
+                Some((timezone_history.day_of(change.effective_at.and_utc()), to))
             })
             .collect();
         let in_force = switches

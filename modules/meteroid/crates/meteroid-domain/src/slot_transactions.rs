@@ -1,5 +1,6 @@
-use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
+use chrono::{NaiveDate, NaiveDateTime};
 use common_domain::ids::{BaseId, ManagedQuantityId, SlotTransactionId, SubscriptionId};
+use common_domain::timezone_history::TimezoneHistory;
 use diesel_models::slot_transactions::SlotTransactionRow;
 use o2o::o2o;
 
@@ -45,7 +46,12 @@ pub struct SlotTransactionNewInternal {
 
 impl SlotTransactionNewInternal {
     /// Build a seed slot transaction from a Slot fee, or None for non-Slot fees.
-    pub fn from_fee(fee: &SubscriptionFee, effective_date: NaiveDate) -> Option<Self> {
+    pub fn from_fee(
+        fee: &SubscriptionFee,
+        timezone_history: &TimezoneHistory,
+        effective_date: NaiveDate,
+    ) -> Option<Self> {
+        let effective_at = timezone_history.start_of(effective_date).naive_utc();
         match fee {
             SubscriptionFee::Slot {
                 initial_slots,
@@ -58,8 +64,8 @@ impl SlotTransactionNewInternal {
                 quantity_id: *quantity_id,
                 delta: 0,
                 prev_active_slots: *initial_slots as i32,
-                effective_at: effective_date.and_time(NaiveTime::MIN),
-                transaction_at: effective_date.and_time(NaiveTime::MIN),
+                effective_at,
+                transaction_at: effective_at,
             }),
             _ => None,
         }

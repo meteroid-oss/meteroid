@@ -7,6 +7,7 @@ use crate::model::{
 };
 use crate::typst_value::typst_dict_struct;
 use chrono::prelude::*;
+use common_domain::timezone_history::TimezoneHistory;
 use meteroid_money::{FormattableCurrency, iso};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
@@ -484,7 +485,7 @@ fn typst_annex(annex: &crate::model::Annex, lang: &str, currency: &iso::Currency
             .table
             .groups
             .iter()
-            .map(|g| typst_annex_group(g, lang, currency))
+            .map(|g| typst_annex_group(g, &annex.timezone_history, lang, currency))
             .collect(),
     }
 }
@@ -499,6 +500,7 @@ typst_dict_struct! {
 
 fn typst_annex_group(
     group: &crate::model::AnnexGroup,
+    timezone_history: &TimezoneHistory,
     lang: &str,
     currency: &iso::Currency,
 ) -> TypstAnnexGroup {
@@ -507,7 +509,7 @@ fn typst_annex_group(
         rows: group
             .rows
             .iter()
-            .map(|r| typst_annex_row(r, lang, currency))
+            .map(|r| typst_annex_row(r, timezone_history, lang, currency))
             .collect(),
     }
 }
@@ -522,6 +524,7 @@ typst_dict_struct! {
 
 fn typst_annex_row(
     row: &crate::model::AnnexRow,
+    timezone_history: &TimezoneHistory,
     lang: &str,
     currency: &iso::Currency,
 ) -> TypstAnnexRow {
@@ -529,7 +532,7 @@ fn typst_annex_row(
         cells: row
             .cells
             .iter()
-            .map(|c| format_annex_cell(c, lang, currency))
+            .map(|c| format_annex_cell(c, timezone_history, lang, currency))
             .collect(),
         emphasis: row.emphasis,
     }
@@ -539,6 +542,7 @@ fn typst_annex_row(
 /// match the rest of the document (currency symbol/separators, localized month names).
 fn format_annex_cell(
     cell: &crate::model::AnnexCell,
+    timezone_history: &TimezoneHistory,
     lang: &str,
     currency: &iso::Currency,
 ) -> String {
@@ -551,18 +555,23 @@ fn format_annex_cell(
             let scale = Decimal::from(10u64.pow(currency.exponent()));
             format::amount(lang, minor / scale, currency)
         }
-        AnnexCell::Date { ts, fmt } => format_annex_date(ts, fmt, lang),
+        AnnexCell::Date { ts, fmt } => format_annex_date(timezone_history, ts, fmt, lang),
         AnnexCell::DateRange { min, max, fmt } => {
-            let lo = format_annex_date(min, fmt, lang);
-            let hi = format_annex_date(max, fmt, lang);
+            let lo = format_annex_date(timezone_history, min, fmt, lang);
+            let hi = format_annex_date(timezone_history, max, fmt, lang);
             if lo == hi { lo } else { format!("{lo} - {hi}") }
         }
     }
 }
 
-fn format_annex_date(ts: &NaiveDateTime, fmt: &str, lang: &str) -> String {
-    // Annex date presets are date-only; format the date part (NaiveDate supports localization).
-    crate::format::pattern_date(lang, &ts.date(), fmt)
+fn format_annex_date(
+    timezone_history: &TimezoneHistory,
+    ts: &NaiveDateTime,
+    fmt: &str,
+    lang: &str,
+) -> String {
+    // Annex date presets are date-only; format the day (NaiveDate supports localization).
+    crate::format::pattern_date(lang, &timezone_history.day_of(ts.and_utc()), fmt)
 }
 
 typst_dict_struct! {

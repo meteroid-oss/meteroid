@@ -1,3 +1,4 @@
+use common_domain::timezone::Timezone;
 use meteroid_domain::{LineItem, LineItemKind};
 use rust_decimal::Decimal;
 use uuid::Uuid;
@@ -5,7 +6,7 @@ use uuid::Uuid;
 use crate::data::ids::METRIC_DATABASE_SIZE;
 
 pub fn line(name: &str, cents: i64, metric: bool) -> LineItem {
-    let today = common_clock::now().date_naive();
+    let today = Timezone::UTC.day_of(common_clock::now());
     LineItem {
         local_id: Uuid::new_v4().to_string(),
         name: name.to_owned(),

@@ -82,7 +82,13 @@ const RevisionDocument = ({ revision }: { revision: QuoteRevision }) => {
         <Field label="Currency" value={summary.currency} />
         <Field label="Start" value={summary.startDate && formatDateOnly(summary.startDate)} />
         <Field label="End" value={summary.endDate && formatDateOnly(summary.endDate)} />
-        <Field label="Expires" value={summary.expiresAt && formatDateOnly(summary.expiresAt)} />
+        <Field
+          label="Expires"
+          value={
+            (summary.expiresOn ?? summary.expiresAt) &&
+            formatDateOnly(summary.expiresOn ?? summary.expiresAt!)
+          }
+        />
         <Field
           label="Trial"
           value={quoteTrialLabel({

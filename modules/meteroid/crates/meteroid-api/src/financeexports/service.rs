@@ -194,7 +194,7 @@ impl FinanceExportsService for FinanceExportsServiceComponents {
         self.authorize(&request).await?;
         let req = request.get_ref();
         let as_of = parse_day(&req.as_of, "as_of")?;
-        if as_of > common_clock::now().date_naive() {
+        if as_of > common_domain::timezone::Timezone::UTC.day_of(common_clock::now()) {
             return Err(Status::invalid_argument("the as-of date is in the future"));
         }
         let params = ArAgingExportParams {
@@ -258,6 +258,7 @@ impl FinanceExportsService for FinanceExportsServiceComponents {
 mod tests {
     use super::*;
     use common_domain::ids::{BaseId, TenantId};
+    use common_domain::timezone::UtcDay;
 
     fn job(
         status: BatchJobStatusEnum,
@@ -266,7 +267,7 @@ mod tests {
     ) -> BatchJob {
         let now = NaiveDate::from_ymd_opt(2026, 6, 1)
             .unwrap()
-            .and_hms_opt(12, 0, 0)
+            .utc_and_hms_opt(12, 0, 0)
             .unwrap();
         BatchJob {
             id: BatchJobId::new(),
@@ -295,7 +296,7 @@ mod tests {
     fn an_export_is_ready_once_its_file_is_assembled() {
         let done = NaiveDate::from_ymd_opt(2026, 6, 1)
             .unwrap()
-            .and_hms_opt(12, 0, 0)
+            .utc_and_hms_opt(12, 0, 0)
             .unwrap();
         let soon = done + chrono::Duration::minutes(1);
         let late = done + chrono::Duration::minutes(11);

@@ -22,6 +22,7 @@ use crate::data::ids::{
     PLAN_VERSION_1_LEETCODE_ID, PRODUCT_FAMILY_ID, TENANT_ID,
 };
 use crate::harness::{TestEnv, subscription, test_env};
+use common_domain::timezone::UtcDay;
 
 /// Services whose pool has one connection: a path holding a connection while it waits for
 /// another starves on it, the pool deadlock a loaded backend falls into.
@@ -157,7 +158,7 @@ async fn test_concurrent_creations_outnumbering_the_pool_all_complete(#[future] 
 /// on the day it starts.
 async fn self_serve_session(env: &TestEnv) -> CheckoutSession {
     let start = NaiveDate::from_ymd_opt(2024, 1, 15).unwrap();
-    env.set_now(start.and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(start.utc_and_hms_opt(9, 0, 0).unwrap().and_utc());
     let coupon_id = env.create_percentage_coupon("POOLOFONE", 10).await;
     let add_on_id = env
         .store()

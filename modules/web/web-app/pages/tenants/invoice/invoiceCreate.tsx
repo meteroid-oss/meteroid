@@ -63,6 +63,8 @@ import { useZodForm } from '@/hooks/useZodForm'
 import { useQuery } from '@/lib/connectrpc'
 import { mapDatev2 } from '@/lib/mapping'
 import { schemas } from '@/lib/schemas'
+import { customerToday } from '@/lib/utils/customerDay'
+import { dayToPickerDate } from '@/lib/utils/date'
 import { formatCurrencyNoRounding, formatMajor, percentToRate } from '@/lib/utils/numbers'
 import { getCustomerById } from '@/rpc/api/customers/v1/customers-CustomersService_connectquery'
 import { CustomPropertyEntityType } from '@/rpc/api/customproperties/v1/models_pb'
@@ -111,7 +113,16 @@ const EditorSection = ({
  * price, its amount and its ⋮ (edit, duplicate, remove); a line is added in a dialog. Then its
  * discount, as a row of its own once added.
  */
-const InvoiceLines = ({ methods, currency }: { methods: CreateInvoiceForm; currency: string }) => {
+const InvoiceLines = ({
+  methods,
+  currency,
+  timeZone,
+}: {
+  methods: CreateInvoiceForm
+  currency: string
+  /** The customer's, whose today a new line starts on. */
+  timeZone?: string
+}) => {
   const { fields, append, remove, update, insert } = useFieldArray({
     control: methods.control,
     name: 'lines',
@@ -271,6 +282,7 @@ const InvoiceLines = ({ methods, currency }: { methods: CreateInvoiceForm; curre
         }}
         currency={currency}
         taxInclusive={taxInclusive}
+        timeZone={timeZone}
         initial={dialog?.index !== undefined ? fields[dialog.index] : undefined}
       />
     </>
@@ -291,8 +303,8 @@ export const InvoiceCreate = () => {
 
   const customerIdFromQuery = searchParams.get('customerId')
 
+  // The invoice date defaults to the customer's today, set once the customer has loaded.
   const defaultValues = {
-    invoiceDate: new Date(),
     lines: [],
     discount: 0,
     taxInclusive: false,
@@ -434,6 +446,14 @@ export const InvoiceCreate = () => {
 
   const customerCurrency = customerQuery.data?.customer?.currency
 
+  const loadedCustomer = customerQuery.data?.customer
+  const customerTodayDay = loadedCustomer ? customerToday(loadedCustomer.timezone) : undefined
+  useEffect(() => {
+    if (customerTodayDay && !methods.getFieldState('invoiceDate').isDirty) {
+      methods.setValue('invoiceDate', dayToPickerDate(customerTodayDay))
+    }
+  }, [customerTodayDay])
+
   return (
     <Form {...methods}>
       <form onSubmit={methods.handleSubmit(onSubmit)} className="contents">
@@ -494,7 +514,11 @@ export const InvoiceCreate = () => {
                 </EditorSection>
 
                 <EditorSection title="Line items">
-                  <InvoiceLines methods={methods} currency={currency} />
+                  <InvoiceLines
+                    methods={methods}
+                    currency={currency}
+                    timeZone={loadedCustomer?.timezone}
+                  />
                 </EditorSection>
 
                 <EditorSection title="Invoice details">

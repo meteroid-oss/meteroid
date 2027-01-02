@@ -3,8 +3,9 @@
 //! credits each period.
 use std::sync::Arc;
 
-use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use common_domain::ids::PlanVersionId;
+use common_domain::timezone::Timezone;
 use meteroid_domain::enums::{BillingPeriodEnum, FeeTypeEnum};
 use meteroid_domain::price_components::{
     CreditExpiry, CreditRollover, PriceEntry, PriceInput, ProductRef,
@@ -30,7 +31,7 @@ pub fn date(y: i32, m: u32, d: u32) -> NaiveDate {
 }
 
 pub fn midnight(day: NaiveDate) -> DateTime<Utc> {
-    day.and_time(NaiveTime::MIN).and_utc()
+    Timezone::UTC.start_of(day)
 }
 
 pub async fn add_component(

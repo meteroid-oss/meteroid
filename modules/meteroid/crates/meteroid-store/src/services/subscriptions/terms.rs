@@ -2,9 +2,10 @@
 //! COMPLETE ending. Renewing, it has none: without uplift the term just rolls on; with one, a
 //! renewal phase at the term's end restates each fee at its price plus the uplift, and applying it
 //! rolls the term and appends the next. Billing reads the ending and the phases, never this.
-use chrono::{Datelike, Months, NaiveDate, NaiveTime};
+use chrono::{Datelike, Months, NaiveDate};
 use common_domain::actor::Actor;
 use common_domain::ids::{SubscriptionId, TenantId};
+use common_domain::timezone_history::TimezoneHistory;
 use diesel_models::PgConn;
 use diesel_models::subscription_changes::SubscriptionChangeRow;
 use diesel_models::subscription_components::SubscriptionComponentRow;
@@ -109,14 +110,14 @@ impl Services {
         subscription_id: SubscriptionId,
     ) -> StoreResult<Option<SubscriptionTerm>> {
         let mut conn = self.store.get_conn().await?;
-        let today = common_clock::now().date_naive();
         let Some(row) =
             db(SubscriptionTermRow::find(&mut conn, &tenant_id, subscription_id).await)?
         else {
             return Ok(None);
         };
-        let anchor = anchor_of(&mut conn, tenant_id, subscription_id).await?;
-        Ok(Some(to_domain(&row, today, anchor)))
+        let grid = grid_of(&mut conn, tenant_id, subscription_id).await?;
+        let today = grid.timezone_history.day_of(common_clock::now());
+        Ok(Some(to_domain(&row, today, grid.anchor)))
     }
 }
 
@@ -151,9 +152,6 @@ pub(in crate::services) async fn set_term_waiving_tx(
     input: &SubscriptionTermInput,
     waiver: Option<&NoticeWaiver>,
 ) -> StoreResult<SubscriptionTermRow> {
-    let today = common_clock::now().date_naive();
-    validate(input, today)?;
-    // The end it sets moves only what R-140 lets an end date move: nothing billed changes.
     let details = crate::repositories::SubscriptionInterface::get_subscription_details_with_conn(
         services.store.as_ref(),
         conn,
@@ -161,6 +159,10 @@ pub(in crate::services) async fn set_term_waiving_tx(
         subscription_id,
     )
     .await?;
+    let timezone_history = details.subscription.timezone_history.clone();
+    let today = timezone_history.day_of(common_clock::now());
+    validate(input, today)?;
+    // The end it sets moves only what R-140 lets an end date move: nothing billed changes.
     let complete_on = (!input.auto_renew).then_some(input.term_end);
     if details.subscription.end_date != complete_on {
         crate::services::subscriptions::end_date::check_end_date(
@@ -198,10 +200,11 @@ pub(in crate::services) async fn set_term_waiving_tx(
     if let Some(existing) = &existing
         && let Some(phase) = existing.renewal_phase_id
     {
-        withdraw_renewal_tx(conn, tenant_id, subscription_id, phase).await?;
+        withdraw_renewal_tx(conn, &timezone_history, tenant_id, subscription_id, phase).await?;
     }
     crate::services::subscriptions::phases::check_on_renewal(
         conn,
+        &timezone_history,
         tenant_id,
         subscription_id,
         input.term_end,
@@ -246,7 +249,7 @@ pub(in crate::services) async fn set_term_waiving_tx(
         renewal_terms,
         renewal_rollout_id,
     };
-    let row = attach_renewal_tx(services, conn, actor, row).await?;
+    let row = attach_renewal_tx(services, conn, actor, &timezone_history, row).await?;
     audit_term_tx(
         services,
         conn,
@@ -345,6 +348,7 @@ fn validate(input: &SubscriptionTermInput, today: NaiveDate) -> StoreResult<()> 
 
 async fn withdraw_renewal_tx(
     conn: &mut PgConn,
+    timezone_history: &TimezoneHistory,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
     phase_id: common_domain::ids::SubscriptionPhaseId,
@@ -356,6 +360,7 @@ async fn withdraw_renewal_tx(
     {
         crate::services::subscriptions::phases::withdraw_phase_tx(
             conn,
+            timezone_history,
             tenant_id,
             &phase,
             "Term replaced",
@@ -375,8 +380,12 @@ pub(crate) async fn detach_renewal_tx(
     let Some(row) = db(SubscriptionTermRow::find(conn, &tenant_id, subscription_id).await)? else {
         return Ok(None);
     };
-    let anchor = anchor_of(conn, tenant_id, subscription_id).await?;
-    let end = current_end(&row, common_clock::now().date_naive(), anchor);
+    let grid = grid_of(conn, tenant_id, subscription_id).await?;
+    let end = current_end(
+        &row,
+        grid.timezone_history.day_of(common_clock::now()),
+        grid.anchor,
+    );
     if let Some(late) = phases.iter().find(|phase| phase.start_date >= end) {
         return Err(invalid(format!(
             "the term ends on {end}: a phase starting {} comes with a longer term",
@@ -384,7 +393,14 @@ pub(crate) async fn detach_renewal_tx(
         )));
     }
     if let Some(phase) = row.renewal_phase_id {
-        withdraw_renewal_tx(conn, tenant_id, subscription_id, phase).await?;
+        withdraw_renewal_tx(
+            conn,
+            &grid.timezone_history,
+            tenant_id,
+            subscription_id,
+            phase,
+        )
+        .await?;
     }
     Ok(Some(row))
 }
@@ -395,6 +411,7 @@ pub(in crate::services) async fn attach_renewal_tx(
     services: &Services,
     conn: &mut PgConn,
     actor: &Actor,
+    timezone_history: &TimezoneHistory,
     mut row: SubscriptionTermRow,
 ) -> StoreResult<SubscriptionTermRow> {
     let (tenant_id, subscription_id) = (row.tenant_id, row.subscription_id);
@@ -435,6 +452,7 @@ pub(in crate::services) async fn attach_renewal_tx(
             services,
             conn,
             actor,
+            timezone_history,
             tenant_id,
             subscription_id,
             seq,
@@ -554,23 +572,30 @@ pub(in crate::services) async fn set_renewal_terms_tx(
     if !row.auto_renew {
         return Err(invalid("a term not renewing has no renewal to set"));
     }
-    let today = common_clock::now().date_naive();
-    let anchor = anchor_of(conn, tenant_id, subscription_id).await?;
-    row.term_end = current_end(&row, today, anchor);
+    let grid = grid_of(conn, tenant_id, subscription_id).await?;
+    let today = grid.timezone_history.day_of(common_clock::now());
+    row.term_end = current_end(&row, today, grid.anchor);
     if row.term_end <= today {
         return Err(invalid(
             "the term renews today: its renewal is already written",
         ));
     }
     if let Some(phase) = row.renewal_phase_id {
-        withdraw_renewal_tx(conn, tenant_id, subscription_id, phase).await?;
+        withdraw_renewal_tx(
+            conn,
+            &grid.timezone_history,
+            tenant_id,
+            subscription_id,
+            phase,
+        )
+        .await?;
     }
     row.renewal_terms = terms
         .map(serde_json::to_value)
         .transpose()
         .map_err(|error| Report::new(StoreError::SerdeError("renewal terms".into(), error)))?;
     row.renewal_rollout_id = rollout_id.filter(|_| terms.is_some());
-    let row = attach_renewal_tx(services, conn, actor, row).await?;
+    let row = attach_renewal_tx(services, conn, actor, &grid.timezone_history, row).await?;
     Ok(row.term_end)
 }
 
@@ -591,17 +616,24 @@ pub(in crate::services) async fn renewed_tx(
     let Some(mut row) = db(SubscriptionTermRow::renewed_by(conn, phase.id).await)? else {
         return Ok(());
     };
-    let anchor = anchor_of(conn, change.tenant_id, change.subscription_id).await?;
+    let grid = grid_of(conn, change.tenant_id, change.subscription_id).await?;
     row.renewal_terms = None;
     row.renewal_rollout_id = None;
     let next = months_on_anchor(
         row.term_end,
         u32::try_from(row.renewal_months).unwrap_or(1),
-        anchor,
+        grid.anchor,
     )
     .ok_or_else(|| invalid("the term's next end is out of range"))?;
-    row.term_end = renewal_from_tx(conn, change.tenant_id, change.subscription_id, next).await?;
-    attach_renewal_tx(services, conn, &Actor::System, row).await?;
+    row.term_end = renewal_from_tx(
+        conn,
+        &grid.timezone_history,
+        change.tenant_id,
+        change.subscription_id,
+        next,
+    )
+    .await?;
+    attach_renewal_tx(services, conn, &Actor::System, &grid.timezone_history, row).await?;
     Ok(())
 }
 
@@ -609,18 +641,20 @@ pub(in crate::services) async fn renewed_tx(
 /// and the next end stays on it rather than failing every day (R-152).
 async fn renewal_from_tx(
     conn: &mut PgConn,
+    timezone_history: &TimezoneHistory,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
     day: NaiveDate,
 ) -> StoreResult<NaiveDate> {
     let loaded = crate::services::subscriptions::phases::facts_through_ending(
         conn,
+        timezone_history,
         tenant_id,
         subscription_id,
         false,
     )
     .await?;
-    let at = day.and_time(NaiveTime::MIN).and_utc();
+    let at = loaded.facts.timezone_history.start_of(day);
     Ok(billing_core::evaluate::renewal_on_or_after(&loaded.facts, day, at).unwrap_or(day))
 }
 
@@ -638,7 +672,13 @@ pub(in crate::services) async fn write_quote_term_tx(
         .billing_start_date
         .unwrap_or(subscription.start_date);
     let anchor = u32::try_from(subscription.billing_day_anchor).unwrap_or(1);
-    let today = common_clock::now().date_naive();
+    let timezone_history = db(diesel_models::customers::CustomerRow::timezone_history_of(
+        conn,
+        subscription.tenant_id,
+        subscription.customer_id,
+    )
+    .await)?;
+    let today = timezone_history.day_of(common_clock::now());
     let mut term_end = months_on_anchor(start, term.term_months, anchor)
         .ok_or_else(|| invalid("the contract term ends past the calendar"))?;
     while term.auto_renew && term.renewal_months > 0 && term_end <= today {
@@ -675,6 +715,7 @@ pub(in crate::services) async fn write_creation_term_tx(
     services: &Services,
     conn: &mut PgConn,
     actor: &Actor,
+    timezone_history: &TimezoneHistory,
     subscription: &meteroid_domain::CreatedSubscription,
     term: &meteroid_domain::subscription_phases::QuoteTerm,
     defaulted: bool,
@@ -683,7 +724,7 @@ pub(in crate::services) async fn write_creation_term_tx(
         .billing_start_date
         .unwrap_or(subscription.start_date);
     let anchor = u32::try_from(subscription.billing_day_anchor).unwrap_or(1);
-    let today = common_clock::now().date_naive();
+    let today = timezone_history.day_of(common_clock::now());
     let mut term_end = months_on_anchor(start, term.term_months, anchor)
         .ok_or_else(|| invalid("the contract term ends past the calendar"))?;
     // `QuoteTerm::check` refuses a renewal of 0 months, which would never move the end.
@@ -722,9 +763,27 @@ pub(crate) async fn anchor_of(
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
 ) -> StoreResult<u32> {
+    Ok(grid_of(conn, tenant_id, subscription_id).await?.anchor)
+}
+
+/// Where the subscription's periods fall: the day of the month they start on, and the calendar
+/// its customer's days are counted in.
+pub(crate) struct Grid {
+    pub anchor: u32,
+    pub timezone_history: TimezoneHistory,
+}
+
+pub(crate) async fn grid_of(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    subscription_id: SubscriptionId,
+) -> StoreResult<Grid> {
     let subscription =
         db(SubscriptionRow::get_subscription_by_id(conn, &tenant_id, subscription_id).await)?;
-    Ok(u32::try_from(subscription.subscription.billing_day_anchor).unwrap_or(1))
+    Ok(Grid {
+        anchor: u32::try_from(subscription.subscription.billing_day_anchor).unwrap_or(1),
+        timezone_history: subscription.timezone_history()?,
+    })
 }
 
 /// Whether the subscription takes scheduled changes: it runs (R-162).
@@ -733,12 +792,13 @@ async fn takes_changes(
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
 ) -> StoreResult<bool> {
-    use diesel_models::enums::SubscriptionStatusEnum as Status;
     let row = db(SubscriptionRow::get_subscription_by_id(conn, &tenant_id, subscription_id).await)?;
-    Ok(matches!(
-        row.subscription.status,
-        Status::Active | Status::TrialActive
-    ))
+    Ok(runs(&row.subscription))
+}
+
+fn runs(subscription: &SubscriptionRow) -> bool {
+    use diesel_models::enums::SubscriptionStatusEnum as Status;
+    matches!(subscription.status, Status::Active | Status::TrialActive)
 }
 
 /// The renewal phase of a term with an uplift set before its subscription started (a converted
@@ -756,10 +816,12 @@ pub(in crate::services) async fn attach_pending_renewal_tx(
     if !row.auto_renew || uplifted(&row).is_none() || row.renewal_phase_id.is_some() {
         return Ok(());
     }
-    if !takes_changes(conn, tenant_id, subscription_id).await? {
+    let held =
+        db(SubscriptionRow::get_subscription_by_id(conn, &tenant_id, subscription_id).await)?;
+    if !runs(&held.subscription) {
         return Ok(());
     }
-    attach_renewal_tx(services, conn, actor, row)
+    attach_renewal_tx(services, conn, actor, &held.timezone_history()?, row)
         .await
         .map(drop)
 }

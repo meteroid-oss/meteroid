@@ -20,6 +20,7 @@ use crate::harness::TestEnv;
 use crate::test_cadence_change::{
     day, documents, fee_plan, period, plan, set_usage, start, usage_env,
 };
+use common_domain::timezone::UtcDay;
 
 fn asking(version: PlanVersionId, billing_cycle: BillingCycle) -> PlanTarget {
     PlanTarget {
@@ -278,7 +279,7 @@ async fn a_restart_preview_is_what_the_change_bills() {
     let (env, _) = usage_env().await;
     let annual = fee_plan(&env, "Annual", DieselBillingPeriodEnum::Annual, dec!(290)).await;
     let sub_id = start(&env, PLAN_VERSION_STARTER_ID, day(2024, 1, 1)).await;
-    env.set_now(day(2024, 1, 15).and_hms_opt(1, 0, 0).unwrap().and_utc());
+    env.set_now(day(2024, 1, 15).utc_and_hms_opt(1, 0, 0).unwrap().and_utc());
     let preview = env
         .services()
         .preview_plan_change(
@@ -304,7 +305,7 @@ async fn previewed_now(
     sub_id: SubscriptionId,
     to: PlanTarget,
 ) -> PlanChangePreviewExtended {
-    env.set_now(day(2024, 1, 15).and_hms_opt(1, 0, 0).unwrap().and_utc());
+    env.set_now(day(2024, 1, 15).utc_and_hms_opt(1, 0, 0).unwrap().and_utc());
     env.services()
         .preview_plan_change(
             sub_id,
@@ -397,7 +398,7 @@ async fn a_preview_under_a_contract_term_defaults_to_the_billing_day() {
     default_alignment(&env, BillingCycleAlignment::StartOfMonth).await;
     let annual = fee_plan(&env, "Annual", DieselBillingPeriodEnum::Annual, dec!(290)).await;
     let sub_id = start(&env, PLAN_VERSION_STARTER_ID, day(2024, 1, 10)).await;
-    env.set_now(day(2024, 1, 15).and_hms_opt(1, 0, 0).unwrap().and_utc());
+    env.set_now(day(2024, 1, 15).utc_and_hms_opt(1, 0, 0).unwrap().and_utc());
     env.services()
         .set_subscription_term(
             Actor::System,
@@ -577,7 +578,7 @@ async fn a_checkout_whose_cycle_can_no_longer_restart_is_kept_as_credit() {
     default_alignment(&env, BillingCycleAlignment::PlanChangeDate).await;
     let checkout = pending_checkout_to_annual(&env).await;
     let sub_id = checkout.sub_id;
-    env.set_now(day(2024, 1, 15).and_hms_opt(1, 0, 0).unwrap().and_utc());
+    env.set_now(day(2024, 1, 15).utc_and_hms_opt(1, 0, 0).unwrap().and_utc());
     env.services()
         .set_subscription_term(
             Actor::System,

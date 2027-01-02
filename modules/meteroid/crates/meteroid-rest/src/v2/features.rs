@@ -758,8 +758,8 @@ impl FeatureCodes {
             } else {
                 serde_json::Value::Object(serde_json::Map::new())
             },
-            created_at: feature.created_at.into(),
-            updated_at: feature.updated_at.into(),
+            created_at: ApiDateTime::utc(feature.created_at),
+            updated_at: ApiDateTime::utc(feature.updated_at),
             group: feature.group,
         }
     }

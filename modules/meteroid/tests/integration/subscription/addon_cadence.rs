@@ -24,6 +24,7 @@ use rust_decimal_macros::dec;
 use crate::data::ids::*;
 use crate::data::plans::{PlanSeed, SeedComp};
 use crate::harness::{TestEnv, subscription, test_env};
+use common_domain::timezone::UtcDay;
 
 fn day(y: i32, m: u32, d: u32) -> NaiveDate {
     NaiveDate::from_ymd_opt(y, m, d).unwrap()
@@ -233,7 +234,7 @@ async fn the_preview_prorates_a_monthly_add_on_over_its_month(
     #[case] today: NaiveDate,
 ) {
     let env = test_env.await;
-    env.set_now(today.and_hms_opt(10, 0, 0).unwrap().and_utc());
+    env.set_now(today.utc_and_hms_opt(10, 0, 0).unwrap().and_utc());
     let (month_start, month_end) = month_of(today);
     let plan = annual_plan(&env).await;
     let add_on = monthly_add_on(&env).await;
@@ -295,7 +296,7 @@ async fn a_monthly_add_on_added_on_the_first_is_billed_once_for_its_month(
 ) {
     let env = test_env.await;
     let today = day(2027, 3, 1);
-    env.set_now(today.and_hms_opt(10, 0, 0).unwrap().and_utc());
+    env.set_now(today.utc_and_hms_opt(10, 0, 0).unwrap().and_utc());
     let (month_start, month_end) = month_of(today);
     let plan = annual_plan(&env).await;
     let add_on = monthly_add_on(&env).await;
@@ -387,7 +388,7 @@ async fn a_monthly_add_on_bought_through_checkout_switches_the_subscription_to_m
     #[case] today: NaiveDate,
 ) {
     let env = test_env.await;
-    env.set_now(today.and_hms_opt(10, 0, 0).unwrap().and_utc());
+    env.set_now(today.utc_and_hms_opt(10, 0, 0).unwrap().and_utc());
     env.seed_payments().await;
     let (month_start, month_end) = month_of(today);
     let plan = annual_plan(&env).await;

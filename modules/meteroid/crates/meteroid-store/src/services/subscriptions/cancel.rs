@@ -1,4 +1,4 @@
-use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
+use chrono::{NaiveDate, NaiveDateTime};
 use diesel_models::query::credit_inputs;
 use error_stack::Report;
 use futures::FutureExt;
@@ -271,6 +271,7 @@ impl Services {
                         self,
                         conn,
                         actor,
+                        lock.timezone_history(),
                         tenant_id,
                         subscription_id,
                         crate::services::facts::pending::CHANGES,
@@ -279,6 +280,8 @@ impl Services {
                     .await?;
 
                     let now = requested_at.naive_utc();
+                    let timezone_history = subscription.subscription.timezone_history.clone();
+                    let today = timezone_history.day_of(requested_at);
 
                     // A never-activated subscription (awaiting checkout / pending activation) was
                     // never counted in the active population: abort it immediately with no CANCELLED
@@ -321,8 +324,13 @@ impl Services {
                         )
                         .await
                         .map_err(Into::<Report<StoreError>>::into)?;
-                        crate::services::offers::apply::withdraw_tx(conn, tenant_id, subscription_id)
-                            .await?;
+                        crate::services::offers::apply::withdraw_tx(
+                            conn,
+                            &timezone_history,
+                            tenant_id,
+                            subscription_id,
+                        )
+                        .await?;
 
                         let activity = {
                             let mut a = Activity::new(
@@ -356,7 +364,7 @@ impl Services {
                         .await
                         .map_err(Into::<Report<StoreError>>::into)?;
 
-                        if let Some(ended_at) = credit_ended_at(&res.subscription) {
+                        if let Some(ended_at) = credit_ended_at(&res.subscription, &res.timezone_history()?) {
                             end_subscription_credit_tx(
                                 conn,
                                 &*self.store.hooks.credit,
@@ -385,13 +393,13 @@ impl Services {
                                     .await?
                                     .or_else(|| {
                                         subscription
-                                            .calculate_cancellable_end_of_period_date(now.date())
+                                            .calculate_cancellable_end_of_period_date(today)
                                     })
                                     .ok_or(Report::from(StoreError::CancellationError))?,
                                 None,
                             ),
                             CancellationEffectiveAt::Date(date) => (date, None),
-                            CancellationEffectiveAt::Immediate => (now.date(), Some(now)),
+                            CancellationEffectiveAt::Immediate => (today, Some(now)),
                         };
 
                     // A fixed-term subscription can't be cancelled effective after its natural end:
@@ -405,9 +413,10 @@ impl Services {
                     // day. A fixed-term sub cancelled after its end_date clamps billing_end_date into
                     // the past, so `now` no longer belongs to the settled period; fall back to the
                     // date's midnight, keeping `terminated_at` consistent with the period boundary.
-                    let usage_cutoff = usage_cutoff.filter(|c| c.date() == billing_end_date);
-                    let ends_at =
-                        usage_cutoff.unwrap_or_else(|| billing_end_date.and_time(NaiveTime::MIN));
+                    let usage_cutoff =
+                        usage_cutoff.filter(|c| timezone_history.day_of(c.and_utc()) == billing_end_date);
+                    let ends_at = usage_cutoff
+                        .unwrap_or_else(|| timezone_history.start_of(billing_end_date).naive_utc());
 
                     // What the term says of ending on this date, the last cancellation's taken back
                     // first; dunning and a migration's rollback end it whatever the term says.
@@ -418,7 +427,7 @@ impl Services {
                             conn,
                             &subscription,
                             billing_end_date,
-                            now.date(),
+                            today,
                             actor.is_customer(),
                             over.as_ref(),
                         ))
@@ -688,9 +697,11 @@ impl Services {
             .get_subscription_details_with_conn(conn, tenant_id, subscription_id)
             .await?;
         refuse_ended(&details)?;
+        let timezone_history = details.subscription.timezone_history.clone();
+        let today = timezone_history.day_of(requested_at);
         if details.subscription.activated_at.is_none() {
             return Ok(CancellationPreview {
-                effective_date: now.date(),
+                effective_date: today,
                 aborts: true,
                 final_invoice: None,
                 credit_note: None,
@@ -703,32 +714,27 @@ impl Services {
             CancellationEffectiveAt::EndOfBillingPeriod => (
                 period_end_in_force(conn, &details, requested_at)
                     .await?
-                    .or_else(|| details.calculate_cancellable_end_of_period_date(now.date()))
+                    .or_else(|| details.calculate_cancellable_end_of_period_date(today))
                     .ok_or(Report::from(StoreError::CancellationError))?,
                 None,
             ),
             CancellationEffectiveAt::Date(date) => (date, None),
-            CancellationEffectiveAt::Immediate => (now.date(), Some(now)),
+            CancellationEffectiveAt::Immediate => (today, Some(now)),
         };
         if let Some(end_date) = details.subscription.end_date {
             on = on.min(end_date);
         }
         let at = usage_cutoff
-            .filter(|cutoff| cutoff.date() == on)
-            .unwrap_or_else(|| on.and_time(NaiveTime::MIN))
-            .and_utc();
+            .map(|cutoff| cutoff.and_utc())
+            .filter(|cutoff| timezone_history.day_of(*cutoff) == on)
+            .unwrap_or_else(|| timezone_history.start_of(on));
         // As cancelling writes it: the last cancellation's taken back, then this one's.
         Box::pin(lock_in::release_ending_tx(conn, subscription_id)).await?;
         let early = Box::pin(lock_in::early_ending_tx(
-            conn,
-            &details,
-            on,
-            now.date(),
-            false,
-            over,
+            conn, &details, on, today, false, over,
         ))
         .await?;
-        let mut overlay = Overlay::of_cancellation(tenant_id, subscription_id, now.date(), at)
+        let mut overlay = Overlay::of_cancellation(tenant_id, subscription_id, today, at)
             .keeping_advance(early.as_ref().is_some_and(|early| early.keeps_advance));
         if let Some(early) = &early {
             Box::pin(lock_in::write_early_ending_tx(conn, &details, on, early)).await?;
@@ -824,11 +830,10 @@ impl Services {
         if details.subscription.status.is_terminal() {
             return Ok(None);
         }
+        let today = details.subscription.timezone_history.day_of(requested_at);
         let Some(mut on) = period_end_in_force(&mut conn, &details, requested_at)
             .await?
-            .or_else(|| {
-                details.calculate_cancellable_end_of_period_date(requested_at.date_naive())
-            })
+            .or_else(|| details.calculate_cancellable_end_of_period_date(today))
         else {
             return Ok(None);
         };
@@ -836,11 +841,7 @@ impl Services {
             on = on.min(end_date);
         }
         Ok(crate::services::subscriptions::lock_in::assess_priced_tx(
-            &mut conn,
-            &details,
-            on,
-            requested_at.date_naive(),
-            false,
+            &mut conn, &details, on, today, false,
         )
         .await?
         .map(|assessed| assessed.free_on))
@@ -855,28 +856,28 @@ impl Services {
         effective_at: CancellationEffectiveAt,
     ) -> StoreResult<Option<meteroid_domain::subscription_phases::EarlyTerminationPreview>> {
         let requested_at = common_clock::now();
-        let now = requested_at.naive_utc();
         let mut conn = self.store.get_conn().await?;
         let details: SubscriptionDetails = self
             .store
             .get_subscription_details_with_conn(&mut conn, tenant_id, subscription_id)
             .await?;
         refuse_ended(&details)?;
+        let today = details.subscription.timezone_history.day_of(requested_at);
         let mut on = match effective_at {
             CancellationEffectiveAt::EndOfBillingPeriod => {
                 period_end_in_force(&mut conn, &details, requested_at)
                     .await?
-                    .or_else(|| details.calculate_cancellable_end_of_period_date(now.date()))
+                    .or_else(|| details.calculate_cancellable_end_of_period_date(today))
                     .ok_or(Report::from(StoreError::CancellationError))?
             }
             CancellationEffectiveAt::Date(date) => date,
-            CancellationEffectiveAt::Immediate => now.date(),
+            CancellationEffectiveAt::Immediate => today,
         };
         if let Some(end_date) = details.subscription.end_date {
             on = on.min(end_date);
         }
         let assessed =
-            crate::services::subscriptions::lock_in::assess_tx(&mut conn, &details, on, now.date())
+            crate::services::subscriptions::lock_in::assess_tx(&mut conn, &details, on, today)
                 .await?;
         Ok(assessed.map(
             |assessed| meteroid_domain::subscription_phases::EarlyTerminationPreview {
@@ -962,14 +963,15 @@ pub(in crate::services) async fn period_end_in_force(
     at: chrono::DateTime<chrono::Utc>,
 ) -> StoreResult<Option<NaiveDate>> {
     let stored = details.subscription.current_period_end;
-    if stored.is_none_or(|end| end > at.date_naive()) {
+    let day = details.subscription.timezone_history.day_of(at);
+    if stored.is_none_or(|end| end > day) {
         return Ok(stored);
     }
     let loaded = crate::services::evaluate::load::load_facts(
         conn,
         details.subscription.tenant_id,
         details.subscription.id,
-        at.date_naive(),
+        day,
         None,
     )
     .await?;
@@ -984,6 +986,6 @@ pub(in crate::services) async fn period_end_in_force(
         .state
         .current_period
         .and_then(|(_, end)| end)
-        .filter(|end| *end > at.date_naive())
+        .filter(|end| *end > day)
         .or(stored))
 }

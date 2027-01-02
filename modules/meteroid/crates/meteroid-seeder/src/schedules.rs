@@ -102,14 +102,27 @@ pub async fn write_subscription_term(
     let actor = &actor;
     let input = &input;
     ScheduleKernel::of(services)
-        .under_lock(actor, tenant_id, subscription_id, |kernel, conn| {
-            async move {
-                kernel
-                    .set_term_tx(conn, actor, tenant_id, subscription_id, input, None)
-                    .await
-            }
-            .scope_boxed()
-        })
+        .under_lock(
+            actor,
+            tenant_id,
+            subscription_id,
+            |kernel, conn, timezone_history| {
+                async move {
+                    kernel
+                        .set_term_tx(
+                            conn,
+                            actor,
+                            &timezone_history,
+                            tenant_id,
+                            subscription_id,
+                            input,
+                            None,
+                        )
+                        .await
+                }
+                .scope_boxed()
+            },
+        )
         .await
 }
 
@@ -123,14 +136,26 @@ pub async fn write_subscription_phases(
     let actor = &actor;
     let phases = &phases;
     ScheduleKernel::of(services)
-        .under_lock(actor, tenant_id, subscription_id, |kernel, conn| {
-            async move {
-                kernel
-                    .set_phases_tx(conn, actor, tenant_id, subscription_id, phases)
-                    .await?;
-                kernel::list_phases_tx(conn, tenant_id, subscription_id).await
-            }
-            .scope_boxed()
-        })
+        .under_lock(
+            actor,
+            tenant_id,
+            subscription_id,
+            |kernel, conn, timezone_history| {
+                async move {
+                    kernel
+                        .set_phases_tx(
+                            conn,
+                            actor,
+                            &timezone_history,
+                            tenant_id,
+                            subscription_id,
+                            phases,
+                        )
+                        .await?;
+                    kernel::list_phases_tx(conn, tenant_id, subscription_id).await
+                }
+                .scope_boxed()
+            },
+        )
         .await
 }

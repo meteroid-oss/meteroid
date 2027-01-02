@@ -163,6 +163,8 @@ message StartPurchaseRequest {
   map<string, string> attribution = 17;
   // As GetPurchaseOfferRequest.choice.
   optional CheckoutChoice choice = 18;
+  // The buyer's browser timezone (IANA); unset or one not known: the invoicing entity's.
+  optional string timezone = 19;
 }
 
 message StartPurchaseResponse {

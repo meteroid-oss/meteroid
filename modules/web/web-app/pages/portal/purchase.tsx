@@ -87,6 +87,15 @@ const buyerTypeLabels = {
 
 const blankToUndefined = (value?: string) => value?.trim() || undefined
 
+// The buyer's timezone becomes theirs for billing; the server reads an unknown one as the entity's.
+const browserTimezone = (): string | undefined => {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined
+  } catch {
+    return undefined
+  }
+}
+
 const SELLER_UNAVAILABLE =
   "This plan can't be purchased right now because of an issue on the seller's side. Please contact the seller."
 
@@ -482,6 +491,7 @@ const PurchaseForm = ({
         powSolution,
         attemptId,
         attribution,
+        timezone: browserTimezone(),
         licenseRequest,
         choice,
         couponCode: offer.allowCouponCodes ? blankToUndefined(values.couponCode) : undefined,

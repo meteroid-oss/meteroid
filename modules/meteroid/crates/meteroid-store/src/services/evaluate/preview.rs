@@ -2,13 +2,14 @@
 //! write laid over them, evaluated at the change's instant and billed through the same pipeline
 //! as the change itself (evaluate, reconcile, assemble, settle). Nothing is written.
 
+use common_domain::timezone_history::TimezoneHistory;
 use std::collections::{BTreeMap, HashMap};
 
 use crate::services::invoices::AdjustmentCoupons;
 use billing_core::charge::ChargeKey;
 use billing_core::evaluate::{Charge, DocumentSlot, evaluate};
 use billing_core::pricer::UsageReads;
-use chrono::{Datelike, NaiveDate, NaiveTime};
+use chrono::{Datelike, NaiveDate};
 use common_domain::actor::ActorType;
 use common_domain::ids::{
     BaseId, BillableMetricId, InvoiceId, PlanVersionId, PriceComponentId, ScheduledEventId,
@@ -19,7 +20,7 @@ use error_stack::Report;
 use rust_decimal::Decimal;
 
 use super::bill::{
-    Order, OrderKey, as_written, evaluated_at, lineages_of, midnight, nominals, render, row_of,
+    Order, OrderKey, as_written, evaluated_at, lineages_of, nominals, render, row_of,
 };
 use super::change::{Change, change_documents, credit_context_of};
 use super::load::{LoadedFacts, Overlay, facts_of_details, load_facts_on_rows, load_facts_with};
@@ -80,6 +81,7 @@ impl ChangeDocuments {
 pub(in crate::services) fn change_event(
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
+    timezone_history: &TimezoneHistory,
     on: NaiveDate,
     event_data: ScheduledEventData,
 ) -> ScheduledEvent {
@@ -89,7 +91,7 @@ pub(in crate::services) fn change_event(
         subscription_id,
         tenant_id,
         event_type: event_data.to_event_type_enum(),
-        scheduled_time: on.and_time(NaiveTime::MIN),
+        scheduled_time: timezone_history.start_of(on).naive_utc(),
         event_data,
         created_at: now,
         updated_at: now,
@@ -179,9 +181,14 @@ pub(in crate::services) async fn on_period_after(
 ) -> StoreResult<()> {
     let sub = &mut after.subscription;
     let loaded = load_facts_with(conn, sub.tenant_id, sub.id, on, None, Some(overlay)).await?;
-    let state = evaluate(&loaded.facts, midnight(on), None, &StorePricer)
-        .map_err(pricing_error)?
-        .state;
+    let state = evaluate(
+        &loaded.facts,
+        loaded.facts.timezone_history.start_of(on),
+        None,
+        &StorePricer,
+    )
+    .map_err(pricing_error)?
+    .state;
     let Some((start, Some(end))) = state.current_period else {
         return Ok(());
     };
@@ -414,6 +421,7 @@ impl Services {
         let event = change_event(
             sub.tenant_id,
             sub.id,
+            &sub.timezone_history,
             change_date,
             ScheduledEventData::ApplyPlanChange {
                 source_plan_version_id: Some(sub.plan_version_id),
@@ -666,7 +674,7 @@ impl Services {
             current + paying,
         )?;
         let precision = Currencies::resolve_currency_precision(&sub.currency).unwrap_or(2);
-        let today = common_clock::now().date_naive();
+        let today = sub.timezone_history.day_of(common_clock::now());
         let new_slots = current + delta;
         let period_total = |count: i32| {
             Decimal::new(
@@ -682,8 +690,13 @@ impl Services {
         // The fee's period holding today, from its charge there.
         let loaded =
             load_facts_with(&mut conn, tenant_id, subscription_id, today, None, None).await?;
-        let evaluation =
-            evaluate(&loaded.facts, midnight(today), None, &StorePricer).map_err(pricing_error)?;
+        let evaluation = evaluate(
+            &loaded.facts,
+            loaded.facts.timezone_history.start_of(today),
+            None,
+            &StorePricer,
+        )
+        .map_err(pricing_error)?;
         let (period_start, period_end) = evaluation
             .charges
             .iter()
@@ -808,8 +821,13 @@ impl Services {
             let opening = DocumentSlot::Recurring {
                 period_start: start,
             };
-            let evaluation = evaluate(&loaded.facts, midnight(start), None, &StorePricer)
-                .map_err(pricing_error)?;
+            let evaluation = evaluate(
+                &loaded.facts,
+                loaded.facts.timezone_history.start_of(start),
+                None,
+                &StorePricer,
+            )
+            .map_err(pricing_error)?;
             let charges: Vec<&Charge> = evaluation
                 .charges
                 .iter()

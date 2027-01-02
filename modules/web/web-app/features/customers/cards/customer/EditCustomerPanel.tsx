@@ -1,3 +1,4 @@
+import { create } from '@bufbuild/protobuf'
 import { createConnectQueryKey, useMutation } from '@connectrpc/connect-query'
 import {
   Button,
@@ -10,6 +11,7 @@ import {
   SidePanelSection,
 } from '@md/ui'
 import { useQueryClient } from '@tanstack/react-query'
+import { format, parseISO } from 'date-fns'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 
@@ -38,7 +40,12 @@ import {
   listCustomers,
   updateCustomer,
 } from '@/rpc/api/customers/v1/customers-CustomersService_connectquery'
-import { Customer, CustomerType } from '@/rpc/api/customers/v1/models_pb'
+import {
+  Customer,
+  CustomerType,
+  ScheduledTimezoneChangeSchema,
+  UpdateCustomer,
+} from '@/rpc/api/customers/v1/models_pb'
 
 type Props = {
   customer: Customer
@@ -98,6 +105,10 @@ export const EditCustomerPanel = ({ customer, visible, onCancel }: Props) => {
     billingAddress: customer.billingAddress,
     shippingAddress: customer.shippingAddress,
     preferredLanguage: invoiceLanguageFromLocales(customer.preferredLocales),
+    timezone: customer.scheduledTimezoneChange?.timezone ?? customer.timezone,
+    timezoneEffectiveOn: customer.scheduledTimezoneChange?.effectiveOn
+      ? parseISO(customer.scheduledTimezoneChange.effectiveOn)
+      : undefined,
     customProperties: parseCustomProperties(customer.customProperties),
   })
 
@@ -130,6 +141,7 @@ export const EditCustomerPanel = ({ customer, visible, onCancel }: Props) => {
         vatNumber: data.vatNumber,
         legalNumber: data.legalNumber ?? '',
         buyerReference: data.buyerReference ?? '',
+        timezoneChange: timezoneChange(customer, data),
         electronicAddress: {
           scheme: data.electronicAddressScheme ?? '',
           value: data.electronicAddress ?? '',
@@ -176,6 +188,11 @@ export const EditCustomerPanel = ({ customer, visible, onCancel }: Props) => {
             <CustomerFormFields
               control={methods.control}
               initialShowShippingAddress={hasShippingAddress}
+              timezoneSwitch={{
+                customerId: customer.id,
+                current: customer.timezone,
+                scheduled: customer.scheduledTimezoneChange,
+              }}
             />
           </SidePanelBody>
           <SidePanelFooter>
@@ -194,4 +211,27 @@ export const EditCustomerPanel = ({ customer, visible, onCancel }: Props) => {
       </Form>
     </SidePanel>
   )
+}
+
+/** The move to send: a new or changed one, the cancellation of the pending one, or nothing. */
+const timezoneChange = (
+  customer: Customer,
+  data: EditCustomerSchema
+): UpdateCustomer['timezoneChange'] => {
+  const scheduled = customer.scheduledTimezoneChange
+  const target = data.timezone ?? customer.timezone
+  const effectiveOn = data.timezoneEffectiveOn
+    ? format(data.timezoneEffectiveOn, 'yyyy-MM-dd')
+    : undefined
+  if (target === customer.timezone) {
+    return scheduled ? { case: 'cancelTimezoneChange', value: true } : { case: undefined }
+  }
+  const unchanged =
+    scheduled?.timezone === target &&
+    (effectiveOn === undefined || effectiveOn === scheduled.effectiveOn)
+  if (unchanged) return { case: undefined }
+  return {
+    case: 'scheduleTimezoneChange',
+    value: create(ScheduledTimezoneChangeSchema, { timezone: target, effectiveOn }),
+  }
 }

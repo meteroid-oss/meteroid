@@ -225,7 +225,6 @@ export const InvoicesTable = ({
   const basePath = useBasePath()
   const prefetch = usePrefetch()
   const isExpress = useIsExpressOrganization()
-  const [now] = useState(() => new Date())
   const permissions = usePermissions()
   const exportsOpen = useGate(entitlementCodes.FINANCE_EXPORTS, { default: true }) === 'open'
   const canExport = exportsOpen && permissions.has('billing:invoices:read')
@@ -304,7 +303,7 @@ export const InvoicesTable = ({
           row.original.consolidatedIntoInvoiceId ? (
             <span className="text-muted-foreground">N/A</span>
           ) : (
-            <InvoicePaymentBadge invoice={row.original} now={now} />
+            <InvoicePaymentBadge invoice={row.original} />
           ),
       },
       ...(tableKey
@@ -341,7 +340,7 @@ export const InvoicesTable = ({
           ]
         : []),
     ],
-    [isExpress, tableKey, now]
+    [isExpress, tableKey]
   )
 
   // Custom-property columns are opt-in via the view menu, which only exists when the table

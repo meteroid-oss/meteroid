@@ -45,6 +45,7 @@ async fn tenant_with_customers(env: &TestEnv) -> TenantId {
         .insert_customer(
             Actor::User { id: USER_ID },
             CustomerNew {
+                timezone: None,
                 name: "C00000".to_string(),
                 alias: None,
                 billing_email: None,

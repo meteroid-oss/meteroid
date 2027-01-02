@@ -46,6 +46,7 @@ async fn test_customers_basic() {
             signup_product_family_id: None,
             signup_levels: vec![],
             data: Some(api::customers::v1::CustomerNew {
+                timezone: None,
                 name: customer_name.to_string(),
                 customer_type: api::customers::v1::CustomerType::Company as i32,
                 first_name: None,
@@ -84,6 +85,7 @@ async fn test_customers_basic() {
             signup_product_family_id: None,
             signup_levels: vec![],
             data: Some(api::customers::v1::CustomerNew {
+                timezone: None,
                 name: "created_manual".to_string(),
                 customer_type: api::customers::v1::CustomerType::Company as i32,
                 first_name: None,
@@ -251,6 +253,7 @@ async fn test_customers_basic() {
         .clone()
         .update_customer(api::customers::v1::UpdateCustomerRequest {
             customer: Some(api::customers::v1::UpdateCustomer {
+                timezone_change: None,
                 id: created.id.clone(),
                 name: Some("new name".to_string()),
                 customer_type: None,

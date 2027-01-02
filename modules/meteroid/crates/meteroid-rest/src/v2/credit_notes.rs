@@ -536,10 +536,10 @@ fn summary(note: &DomainCreditNote, refs: &Refs) -> CreditNote {
         files: documents::files(note.pdf_document_id, note.xml_document_id),
         einvoicing_status: note.einvoicing_status.map(Into::into),
         custom_properties: note.custom_properties.clone(),
-        created_at: note.created_at.into(),
-        updated_at: note.updated_at.map(Into::into),
-        finalized_at: note.finalized_at.map(Into::into),
-        voided_at: note.voided_at.map(Into::into),
+        created_at: ApiDateTime::utc(note.created_at),
+        updated_at: note.updated_at.map(ApiDateTime::utc),
+        finalized_at: note.finalized_at.map(ApiDateTime::utc),
+        voided_at: note.voided_at.map(ApiDateTime::utc),
     }
 }
 

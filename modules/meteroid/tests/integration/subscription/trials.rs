@@ -10,6 +10,7 @@ use rstest::rstest;
 
 use crate::data::ids::*;
 use crate::harness::{InvoicesAssertExt, SubscriptionAssertExt, TestEnv, subscription, test_env};
+use common_domain::timezone::UtcDay;
 use diesel_models::enums::SubscriptionStatusEnum;
 use meteroid_domain::subscription_trial::EffectivePlanSource;
 
@@ -1273,7 +1274,7 @@ async fn a_free_trial_ending_before_the_anchor_day_bills_each_period_once(
     #[future] test_env: TestEnv,
 ) {
     let env = test_env.await;
-    env.set_now(day(2024, 1, 20).and_hms_opt(1, 0, 0).unwrap().and_utc());
+    env.set_now(day(2024, 1, 20).utc_and_hms_opt(1, 0, 0).unwrap().and_utc());
     let sub_id = subscription()
         .plan_version(PLAN_VERSION_PAID_FREE_TRIAL_ID)
         .start_date(day(2024, 1, 20))
@@ -1309,7 +1310,7 @@ async fn a_free_trial_ending_before_the_anchor_day_bills_each_period_once(
 #[tokio::test]
 async fn a_quarterly_free_trial_renews_on_the_grid_from_its_end(#[future] test_env: TestEnv) {
     let env = test_env.await;
-    env.set_now(day(2024, 1, 10).and_hms_opt(1, 0, 0).unwrap().and_utc());
+    env.set_now(day(2024, 1, 10).utc_and_hms_opt(1, 0, 0).unwrap().and_utc());
     let sub_id = subscription()
         .plan_version(PLAN_VERSION_LEETCODE_QUARTERLY_ID)
         .start_date(day(2024, 1, 10))

@@ -1,5 +1,7 @@
-use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
+use chrono::{NaiveDate, NaiveDateTime};
 use common_domain::ids::{BaseId, BillableMetricId, CustomerId, TenantId};
+use common_domain::timezone::Timezone;
+use common_domain::timezone_history::TimezoneHistory;
 use error_stack::bail;
 use meteroid_domain::StoreResult;
 use meteroid_domain::errors::StoreError;
@@ -266,6 +268,8 @@ pub struct MetricUsageQuery<'a> {
     /// Keeps the largest `n` series of the breakdown; see `MetricUsagePoint::other`.
     pub top_n: Option<u32>,
     pub period: UsagePeriod,
+    /// The one customer's calendar, whose days the windows follow; `None`: UTC days.
+    pub calendar: Option<&'a TimezoneHistory>,
 }
 
 #[derive(Debug, Clone)]
@@ -349,17 +353,19 @@ pub trait UsageClient: Send + Sync {
         })
     }
 
+    /// The metric's usage over `period` in day windows of `calendar`, the customer's.
     async fn fetch_windowed_usage(
         &self,
         tenant_id: &TenantId,
         customer_id: &CustomerId,
         metric: &BillableMetric,
         period: UsagePeriod,
+        timezone_history: &TimezoneHistory,
     ) -> StoreResult<WindowedUsageData>;
 
-    /// The metric's usage over `period` in hourly or daily windows (UTC), split by the metric's own
-    /// dimensions and `group_by`; only windows with usage are returned. Default impl is
-    /// unsupported; the metering-backed client overrides it.
+    /// The metric's usage over `period` in hourly or daily windows of `calendar`, split by the
+    /// metric's own dimensions and `group_by`; only windows with usage are returned. Default impl
+    /// is unsupported; the metering-backed client overrides it.
     async fn fetch_usage_series(
         &self,
         _tenant_id: &TenantId,
@@ -368,6 +374,7 @@ pub trait UsageClient: Send + Sync {
         _group_by: Option<&str>,
         _grain: TenantUsageGrain,
         _period: UsagePeriod,
+        _timezone_history: &TimezoneHistory,
     ) -> StoreResult<Vec<UsageSeriesPoint>> {
         Err(error_stack::Report::new(StoreError::InvalidArgument(
             "fetch_usage_series is not supported by this usage client".to_string(),
@@ -642,7 +649,9 @@ impl MockUsageDataParams {
         data.get(params).or_else(|| {
             data.get(&Self {
                 metric_id: params.metric_id,
-                period_start: params.period_start.date().and_time(NaiveTime::MIN),
+                period_start: Timezone::UTC
+                    .start_of(Timezone::UTC.day_of(params.period_start.and_utc()))
+                    .naive_utc(),
                 period_end: params.period_end,
             })
         })
@@ -715,6 +724,7 @@ impl UsageClient for MockUsageClient {
         _customer_id: &CustomerId,
         _metric: &BillableMetric,
         period: UsagePeriod,
+        _timezone_history: &TimezoneHistory,
     ) -> StoreResult<WindowedUsageData> {
         Ok(WindowedUsageData {
             data: vec![],
@@ -963,8 +973,12 @@ impl UsageClient for MutableMockUsageClient {
         _customer_id: &CustomerId,
         metric: &BillableMetric,
         period: UsagePeriod,
+        timezone_history: &TimezoneHistory,
     ) -> StoreResult<WindowedUsageData> {
-        let (start, end) = (period.start.date(), period.end.date());
+        let (start, end) = (
+            timezone_history.day_of(period.start.and_utc()),
+            timezone_history.day_of(period.end.and_utc()),
+        );
         let data = self
             .windowed
             .lock()

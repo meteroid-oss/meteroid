@@ -88,6 +88,7 @@ pub fn should_auto_disable(health: &EndpointHealth, now: NaiveDateTime, window_h
 mod tests {
     use super::*;
     use chrono::NaiveDate;
+    use common_domain::timezone::UtcDay;
 
     fn at(hours_ago: i64, now: NaiveDateTime) -> NaiveDateTime {
         now - Duration::hours(hours_ago)
@@ -96,7 +97,7 @@ mod tests {
     fn fixed_now() -> NaiveDateTime {
         NaiveDate::from_ymd_opt(2026, 9, 20)
             .unwrap()
-            .and_hms_opt(12, 0, 0)
+            .utc_and_hms_opt(12, 0, 0)
             .unwrap()
     }
 

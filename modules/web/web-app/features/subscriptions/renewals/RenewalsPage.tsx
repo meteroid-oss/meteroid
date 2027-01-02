@@ -1,5 +1,4 @@
 import { Badge, cn } from '@md/ui'
-import { differenceInCalendarDays, parseISO } from 'date-fns'
 import { useMemo, useState } from 'react'
 
 import { Stat, StatStrip } from '@/components/StatStrip'
@@ -9,6 +8,7 @@ import { formatShortDay } from '@/features/subscriptions/utils/dates'
 import { useBasePath } from '@/hooks/useBasePath'
 import { useQueryState } from '@/hooks/useQueryState'
 import { useQuery } from '@/lib/connectrpc'
+import { addDaysToDay, daysBetween } from '@/lib/utils/customerDay'
 import { formatMoney } from '@/lib/utils/format'
 import { RenewalMode, TermLock } from '@/rpc/api/renewals/v1/models_pb'
 import { listContractRenewals } from '@/rpc/api/renewals/v1/renewals-RenewalsService_connectquery'
@@ -31,7 +31,9 @@ const lockLabel: Record<TermLock, string> = {
   [TermLock.WITH_FEE]: 'Fee',
 }
 
-const daysUntil = (date: string) => differenceInCalendarDays(parseISO(date), new Date())
+// Days left count from the customer's today, which is the renewal date less its days left.
+const daysUntil = (renewal: Renewal, date: string) =>
+  daysBetween(addDaysToDay(renewal.date, -renewal.daysLeft), date)
 
 const modeCell = (renewal: Renewal) => {
   switch (renewal.mode) {
@@ -60,7 +62,7 @@ export const RenewalsPage = () => {
     [query.data]
   )
   const optOutSoon = renewals.filter(
-    r => r.optOutDeadline && daysUntil(r.optOutDeadline) <= OPT_OUT_SOON_DAYS
+    r => r.optOutDeadline && daysUntil(r, r.optOutDeadline) <= OPT_OUT_SOON_DAYS
   ).length
 
   const columns = useMemo<ColumnDef<Renewal>[]>(
@@ -73,7 +75,7 @@ export const RenewalsPage = () => {
         cell: ({ row }) => {
           const deadline = row.original.optOutDeadline
           if (!deadline) return null
-          const days = daysUntil(deadline)
+          const days = daysUntil(row.original, deadline)
           return (
             <span className="flex items-center gap-2">
               {formatShortDay(deadline)}

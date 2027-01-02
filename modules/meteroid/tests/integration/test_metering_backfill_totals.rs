@@ -6,6 +6,7 @@ use backon::Retryable;
 use chrono::{Datelike, Duration, Months, NaiveDate, NaiveDateTime, NaiveTime, Utc};
 use common_domain::actor::Actor;
 use common_domain::ids::CustomerId;
+use common_domain::timezone::{UtcDay, UtcDayOf};
 use metering_grpc::meteroid::metering::v1::{Event, IngestRequest, event};
 use meteroid::clients::usage::MeteringUsageClient;
 use meteroid_domain::billable_metrics::{Dimension, SegmentationMatrix};
@@ -150,7 +151,7 @@ fn sum_of(rollups: &[&Rollup], period: &UsagePeriod) -> Decimal {
 }
 
 fn month_start(date: NaiveDate) -> NaiveDateTime {
-    date.with_day(1).unwrap().and_time(NaiveTime::MIN)
+    date.with_day(1).unwrap().utc_and_time(NaiveTime::MIN)
 }
 
 #[tokio::test]
@@ -212,7 +213,7 @@ async fn test_segmented_totals_over_backfilled_months() {
     );
 
     let now = Utc::now().naive_utc();
-    let today = now.date().and_time(NaiveTime::MIN);
+    let today = now.utc_day().utc_and_time(NaiveTime::MIN);
     let rollups = history(today);
     let events: Vec<Event> = rollups
         .iter()
@@ -281,7 +282,7 @@ async fn test_segmented_totals_over_backfilled_months() {
         "the peak across segments"
     );
 
-    let mut month = month_start(first.date());
+    let mut month = month_start(first.utc_day());
     let mut months = 0;
     while month < now {
         let period = UsagePeriod {

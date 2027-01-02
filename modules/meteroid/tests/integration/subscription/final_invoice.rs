@@ -23,6 +23,7 @@ use crate::data::plans::{PlanSeed, SeedComp};
 use crate::harness::{TestEnv, subscription, test_env_with_seed_and_usage};
 use crate::helpers::credit_recompute::clear_of_midnight;
 use crate::meteroid_it::container::SeedLevel;
+use common_domain::timezone::{UtcDay, UtcDayOf};
 
 const CALLS: i64 = 100;
 
@@ -47,8 +48,8 @@ async fn env() -> TestEnv {
                 dimensions: HashMap::new(),
             }],
             period: UsagePeriod {
-                start: day.and_time(NaiveTime::MIN),
-                end: day.and_time(NaiveTime::MIN),
+                start: day.utc_and_time(NaiveTime::MIN),
+                end: day.utc_and_time(NaiveTime::MIN),
             },
         },
     );
@@ -79,7 +80,7 @@ async fn ended_on_its_first_day(
 ) -> SubscriptionId {
     let mut builder = subscription()
         .plan_version(plan_version)
-        .start_date(Utc::now().date_naive())
+        .start_date(Utc::now().utc_day())
         .on_start()
         .no_trial();
     if let Some(coupon) = coupon {
@@ -143,7 +144,7 @@ async fn churn_movements(env: &TestEnv, id: SubscriptionId) -> i64 {
 async fn a_cancellation_on_the_first_day_bills_its_usage_once_and_churns_once() {
     let env = env().await;
     let id = ended_on_its_first_day(&env, PLAN_VERSION_USAGE_ALPHA_ID, None).await;
-    let today = Utc::now().date_naive();
+    let today = Utc::now().utc_day();
 
     let invoices = env.get_invoices(id).await;
     let final_invoice = the_final(&invoices);
@@ -283,7 +284,7 @@ async fn regenerating_a_voided_final_invoice_bills_its_window_once() {
 async fn a_final_invoice_is_issued_apart_from_the_consolidated_renewals() {
     let env = env().await;
     env.set_consolidate_and_grace(true, -1).await;
-    let today = Utc::now().date_naive();
+    let today = Utc::now().utc_day();
     // A month back with today's day of the month (Mar 30 has no Feb 30).
     let (months, start) = (1..=12)
         .filter_map(|months| {

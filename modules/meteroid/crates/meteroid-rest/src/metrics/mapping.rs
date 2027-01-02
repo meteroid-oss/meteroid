@@ -1,5 +1,6 @@
 use meteroid_domain as domain;
 use meteroid_domain::billable_metrics::MetricFilters;
+use meteroid_rest_common::datetime::ApiDateTime;
 
 use super::model::*;
 
@@ -49,8 +50,8 @@ pub fn metric_to_rest(metric: domain::BillableMetric) -> Metric {
         attributed_to,
         measures,
         amounts_in,
-        created_at: metric.created_at.into(),
-        archived_at: metric.archived_at.map(Into::into),
+        created_at: ApiDateTime::utc(metric.created_at),
+        archived_at: metric.archived_at.map(ApiDateTime::utc),
     }
 }
 
@@ -69,8 +70,8 @@ pub fn metric_meta_to_rest(meta: domain::BillableMetricMeta) -> MetricSummary {
         unit_plural: meta.unit_plural,
         measures,
         amounts_in,
-        created_at: meta.created_at.into(),
-        archived_at: meta.archived_at.map(Into::into),
+        created_at: ApiDateTime::utc(meta.created_at),
+        archived_at: meta.archived_at.map(ApiDateTime::utc),
     }
 }
 

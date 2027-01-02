@@ -18,6 +18,7 @@ use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use meteroid_domain::enums::InvoiceStatusEnum;
 use meteroid_domain::invoice_collection::{AttemptOutcome, InvoiceCollection};
 use meteroid_domain::{Invoice as DomainInvoice, PaymentTransaction};
+use meteroid_rest_common::datetime::ApiDateTime;
 use meteroid_store::repositories::document_pages::InvoicePageFilter;
 use meteroid_store::repositories::payment_transactions::PaymentTransactionInterface;
 use meteroid_store::repositories::{CreditNoteInterface, DocumentPagesInterface, InvoiceInterface};
@@ -87,8 +88,8 @@ pub fn summary(invoice: &DomainInvoice, corrected_by: Option<InvoiceId>, refs: &
         amount_due: invoice.amount_due,
         amount_paid: invoice.collected(),
         payment_status: invoice.payment_status.into(),
-        paid_at: invoice.paid_at.map(Into::into),
-        next_payment_attempt_at: invoice.next_payment_attempt_at.map(Into::into),
+        paid_at: invoice.paid_at.map(ApiDateTime::utc),
+        next_payment_attempt_at: invoice.next_payment_attempt_at.map(ApiDateTime::utc),
         payment_attempt_count: None,
         dunning_status: None,
         auto_collection: invoice.auto_collection,
@@ -108,11 +109,11 @@ pub fn summary(invoice: &DomainInvoice, corrected_by: Option<InvoiceId>, refs: &
         reference: invoice.reference.clone(),
         purchase_order: invoice.purchase_order.clone(),
         custom_properties: invoice.custom_properties.clone(),
-        created_at: invoice.created_at.into(),
-        updated_at: updated_at(invoice).into(),
-        finalized_at: invoice.finalized_at.map(Into::into),
-        voided_at: invoice.voided_at.map(Into::into),
-        marked_uncollectible_at: invoice.marked_as_uncollectible_at.map(Into::into),
+        created_at: ApiDateTime::utc(invoice.created_at),
+        updated_at: ApiDateTime::utc(updated_at(invoice)),
+        finalized_at: invoice.finalized_at.map(ApiDateTime::utc),
+        voided_at: invoice.voided_at.map(ApiDateTime::utc),
+        marked_uncollectible_at: invoice.marked_as_uncollectible_at.map(ApiDateTime::utc),
     }
 }
 
@@ -134,7 +135,7 @@ pub(crate) fn payment(tx: PaymentTransaction, refs: &Refs) -> InvoicePayment {
         status: tx.status.into(),
         amount: tx.amount,
         currency: tx.currency,
-        processed_at: tx.processed_at.map(Into::into),
+        processed_at: tx.processed_at.map(ApiDateTime::utc),
         reference: tx.provider_transaction_id,
         amount_refunded: tx.amount_refunded,
         amount_reversed: tx.amount_reversed,

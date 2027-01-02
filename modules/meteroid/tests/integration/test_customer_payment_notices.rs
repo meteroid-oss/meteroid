@@ -36,6 +36,7 @@ use crate::data::ids::*;
 use crate::data::payment::{create_customer_payment_method, set_mock_charge_behavior};
 use crate::harness::{TestEnv, subscription, test_env};
 use crate::helpers::portal::set_account_actions;
+use common_domain::timezone::{UtcDay, UtcDayOf};
 
 const OWNER: &str = "owner@uber.example";
 
@@ -58,6 +59,7 @@ async fn enable_english_emails(env: &TestEnv) {
 
 fn customer_patch(customer: CustomerId) -> CustomerPatch {
     CustomerPatch {
+        scheduled_timezone_change: None,
         id: customer,
         name: None,
         alias: None,
@@ -1133,7 +1135,7 @@ fn session_start() -> NaiveDate {
 
 /// The day the self-serve sessions start, when they are opened.
 fn on_session_start(env: &TestEnv) {
-    env.set_now(session_start().and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(session_start().utc_and_hms_opt(9, 0, 0).unwrap().and_utc());
 }
 
 async fn self_serve_session(
@@ -1221,7 +1223,7 @@ async fn promo_codes_at_checkout_are_checked_and_shown(#[future] test_env: TestE
     subscription()
         .customer(CUST_UBER_ID)
         .plan_version(PLAN_VERSION_STARTER_ID)
-        .start_date(Utc::now().date_naive())
+        .start_date(Utc::now().utc_day())
         .on_start()
         .no_trial()
         .create(env.services())

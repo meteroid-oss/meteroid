@@ -3,6 +3,7 @@
 use chrono::{Datelike, Days, NaiveDate, NaiveDateTime};
 use common_domain::actor::Actor;
 use common_domain::ids::{SubscriptionId, TenantId};
+use common_domain::timezone_history::TimezoneHistory;
 use diesel_models::enums::BillingPeriodEnum as DbBillingPeriod;
 use diesel_models::enums::SubscriptionActivationConditionEnum;
 use diesel_models::subscription_events::SubscriptionEventRow;
@@ -71,22 +72,31 @@ fn all_closed<T: Eq + std::hash::Hash + std::fmt::Debug>(
     ))))
 }
 
-/// The facts of subscriptions just inserted: their first plan window, trial (as resolved, R-153), a
-/// start that needs no checkout, a fixed term.
+/// A subscription just inserted, with its trial as resolved (R-153) and its customer's calendar.
+pub(crate) struct Inserted<'a> {
+    pub row: &'a SubscriptionRowNew,
+    pub trial: Option<&'a meteroid_domain::trials::ResolvedTrial>,
+    pub timezone_history: TimezoneHistory,
+}
+
+/// The facts of subscriptions just inserted: their first plan window, trial, a start that needs
+/// no checkout, a fixed term.
 pub(crate) async fn record_inserted_tx(
     conn: &mut PgConn,
     actor: &Actor,
-    inserted: &[(
-        &SubscriptionRowNew,
-        Option<&meteroid_domain::trials::ResolvedTrial>,
-    )],
+    inserted: &[Inserted<'_>],
 ) -> StoreResult<()> {
     let now = common_clock::now().naive_utc();
     let mut windows = Vec::new();
     let mut trials = Vec::new();
     let mut starts = Vec::new();
     let mut endings = Vec::new();
-    for (row, trial) in inserted {
+    for Inserted {
+        row,
+        trial,
+        timezone_history,
+    } in inserted
+    {
         let billing_start = row.billing_start_date.unwrap_or(row.start_date);
         let until = match trial {
             Some(trial) => Some(
@@ -136,7 +146,7 @@ pub(crate) async fn record_inserted_tx(
         // that date is ahead and its activation comes with the cycle.
         let settled = row.activated_at.or_else(|| {
             (row.activation_condition == SubscriptionActivationConditionEnum::OnStart)
-                .then(|| row.start_date.and_time(chrono::NaiveTime::MIN))
+                .then(|| timezone_history.start_of(row.start_date).naive_utc())
         });
         if let Some(at) = settled {
             let by = if row.quote_id.is_some() {
@@ -157,7 +167,7 @@ pub(crate) async fn record_inserted_tx(
                 subscription_id: row.id,
                 tenant_id: row.tenant_id,
                 kind: ENDING_COMPLETE.to_owned(),
-                at: end_date.and_time(chrono::NaiveTime::MIN),
+                at: timezone_history.start_of(end_date).naive_utc(),
                 reason: None,
                 actor_type: actor.actor_type().into(),
                 actor_uuid: actor.as_uuid(),
@@ -309,17 +319,16 @@ async fn write_end_date_tx(
     end_date: Option<NaiveDate>,
     actor: &Actor,
 ) -> StoreResult<()> {
-    let before =
-        db(SubscriptionRow::get_subscription_by_id(conn, &tenant_id, subscription_id).await)?
-            .subscription
-            .end_date;
+    let stored =
+        db(SubscriptionRow::get_subscription_by_id(conn, &tenant_id, subscription_id).await)?;
+    let (before, timezone_history) = (stored.subscription.end_date, stored.timezone_history()?);
     let cancelled = cancellation_at(conn, subscription_id)
         .await?
         .map(|(_, at)| at);
     let claim_end = |date: Option<NaiveDate>| {
         cancelled
             .into_iter()
-            .chain(date.map(usage_attribution::midnight))
+            .chain(date.map(|date| timezone_history.start_of(date).naive_utc()))
             .min()
     };
     let (was, will) = (claim_end(before), claim_end(end_date));
@@ -338,7 +347,7 @@ async fn write_end_date_tx(
         subscription_id,
         tenant_id,
         kind: ENDING_COMPLETE.to_owned(),
-        at: date.and_time(chrono::NaiveTime::MIN),
+        at: timezone_history.start_of(date).naive_utc(),
         reason: None,
         actor_type: actor.actor_type().into(),
         actor_uuid: actor.as_uuid(),
@@ -480,6 +489,7 @@ pub(crate) async fn settle_start_tx(
 /// awaited a decision.
 pub(crate) async fn record_trial_outcome_tx(
     conn: &mut PgConn,
+    timezone_history: &TimezoneHistory,
     subscription_id: SubscriptionId,
     outcome: Option<(meteroid_domain::trials::TrialOutcome, NaiveDateTime)>,
 ) -> StoreResult<()> {
@@ -501,7 +511,7 @@ pub(crate) async fn record_trial_outcome_tx(
             mrr_delta: None,
             event_type: diesel_models::enums::SubscriptionEventType::Activated,
             created_at: common_clock::now().naive_utc(),
-            applies_to: at.date(),
+            applies_to: timezone_history.day_of(at.and_utc()),
             subscription_id,
             bi_mrr_movement_log_id: None,
             details: Some(serde_json::json!({ "trial_outcome": outcome.as_str() })),

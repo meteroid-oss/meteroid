@@ -12,7 +12,7 @@ use billing_core::issued::{IssuedKind, IssuedLine};
 use billing_core::pricing;
 use billing_core::proration::DayFraction;
 use billing_core::reconcile::{Adjustment, Expected, TakeBack, Term, reconcile};
-use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use common_domain::ids::{BaseId, SubscriptionId};
 use diesel_models::invoices::InvoiceRow;
 use error_stack::Report;
@@ -40,10 +40,6 @@ use meteroid_domain::usage_snapshots::{LineUsageRead, UsageGroup, line_bills_gro
 use meteroid_domain::{
     Invoice, LineCreditUnit, LineItem, LineItemKind, SubscriptionDetails, SubscriptionFee,
 };
-
-pub(crate) fn midnight(date: NaiveDate) -> DateTime<Utc> {
-    date.and_time(NaiveTime::MIN).and_utc()
-}
 
 /// Whether a period invoice of `invoice_type` is billed from its subscription's facts.
 pub(in crate::services) fn bills_from_facts(invoice_type: &InvoiceType) -> bool {
@@ -119,7 +115,8 @@ fn unbilled_by_now(
         key: key.clone(),
         amount: owed_from(DateTime::<Utc>::MIN_UTC),
     };
-    let since = watermark.map(|(w, noted)| (w, owed_from(midnight(w)) + noted));
+    let since =
+        watermark.map(|(w, noted)| (w, owed_from(facts.timezone_history.start_of(w)) + noted));
     Ok(match decide(&expected, issued, since, true) {
         Decision::Unbilled(owed) if owed > 0 => Some(owed),
         _ => None,
@@ -129,7 +126,7 @@ fn unbilled_by_now(
 /// The instant an invoice of `invoice_date` is evaluated at, however late it is computed: its date,
 /// or the ending it settles that day. Every charge it carries is due by then.
 pub(super) fn evaluated_at(facts: &Facts<StoreFee>, invoice_date: NaiveDate) -> DateTime<Utc> {
-    let now = midnight(invoice_date);
+    let now = facts.timezone_history.start_of(invoice_date);
     match facts.effective_ending() {
         Some(ending) if ending.on() == invoice_date => now.max(ending.at),
         _ => now,
@@ -330,7 +327,7 @@ impl Services {
                 && invoice.invoice_type == InvoiceType::Recurring
         }) && loaded.facts.ending.is_some_and(|ending| {
             ending.kind == EndingKind::Cancel
-                && midnight(invoice_date) >= ending.at
+                && loaded.facts.timezone_history.start_of(invoice_date) >= ending.at
                 && loaded
                     .facts
                     .ending_recorded
@@ -553,11 +550,13 @@ impl Services {
                     .charges
                     .iter()
                     .filter(|charge| {
-                        charge.key == key && !charge.is_commitment() && charge.due_at >= midnight(w)
+                        charge.key == key
+                            && !charge.is_commitment()
+                            && charge.due_at >= loaded.facts.timezone_history.start_of(w)
                     })
                     .map(|charge| charge.amount)
                     .sum::<i64>()
-                    + noted_from(&billed.noted, &issued, w)
+                    + noted_from(&billed.noted, &issued, &loaded.facts.timezone_history, w)
             });
             let difference = match decide(
                 &expected,
@@ -599,7 +598,17 @@ impl Services {
                         unwritten,
                         &key,
                         &issued,
-                        watermark.map(|w| (w, noted_from(&billed.noted, &issued, w))),
+                        watermark.map(|w| {
+                            (
+                                w,
+                                noted_from(
+                                    &billed.noted,
+                                    &issued,
+                                    &loaded.facts.timezone_history,
+                                    w,
+                                ),
+                            )
+                        }),
                     )?
                     else {
                         continue;
@@ -699,6 +708,7 @@ impl Services {
             .unwrap_or(0);
         let (read_at, span) = crate::services::invoice_lines::invoice_lines::billed_at(
             conn,
+            &sub.timezone_history,
             sub.tenant_id,
             sub.id,
             BilledSpan::of(&invoice_type),
@@ -832,8 +842,13 @@ impl Services {
             )))
         })?;
         let loaded = load_facts(conn, sub.tenant_id, sub.id, on, None).await?;
-        let planned =
-            evaluate(&loaded.facts, midnight(on), None, &StorePricer).map_err(pricing_error)?;
+        let planned = evaluate(
+            &loaded.facts,
+            loaded.facts.timezone_history.start_of(on),
+            None,
+            &StorePricer,
+        )
+        .map_err(pricing_error)?;
         let nominals = nominals(details, &loaded.facts, &planned, currency.precision);
         let reopened = crate::services::invoice_lines::minimum::load_reopened_true_ups(
             conn,
@@ -1508,10 +1523,7 @@ pub(super) fn render(
         SubscriptionFee::Credit { pays_for, .. } => pays_for.clone(),
         _ => Vec::new(),
     };
-    let usage_ends_at = charge
-        .usage
-        .map(|usage| usage.until)
-        .filter(|until| *until != midnight(window.1));
+    let usage_ends_at = charge.usage.map(|usage| usage.until);
 
     let line = LineItem {
         charge_kind: Some(match charge.key.kind {

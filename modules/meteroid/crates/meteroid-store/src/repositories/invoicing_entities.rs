@@ -725,6 +725,7 @@ impl StoreInternal {
             next_credit_note_number: 1,
             grace_period_hours: invoicing_entity.grace_period_hours.unwrap_or(24),
             consolidate_recurring_invoices: false,
+            timezone: invoicing_entity.timezone.unwrap_or_default(),
             net_terms: invoicing_entity.net_terms.unwrap_or(30),
             invoice_footer_info: invoicing_entity.invoice_footer_info.clone(),
             invoice_footer_legal,
@@ -789,7 +790,6 @@ impl StoreInternal {
                 .iter()
                 .map(|k| Some(k.to_string()))
                 .collect(),
-            timezone: None,
             reminder_send_hour: DEFAULT_REMINDER_SEND_HOUR as i16,
         }
         .insert_if_absent(conn)

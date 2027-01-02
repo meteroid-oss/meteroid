@@ -1,7 +1,8 @@
 //! Pure rules shared by the entitlement check path and the folds that feed it, so both sides
 //! resolve the same window, the same group key and the same crossed thresholds.
 use crate::services::usage_grouping::{self, foldable, metric_dimensions};
-use chrono::{DateTime, Datelike, Days, Duration, Months, NaiveDate, NaiveDateTime, NaiveTime};
+use chrono::{DateTime, Datelike, Days, Duration, Months, NaiveDate, NaiveDateTime};
+use common_domain::timezone_history::TimezoneHistory;
 use meteroid_domain::BillableMetric;
 use meteroid_domain::entitlement_levels::saturating_scale;
 use meteroid_domain::entitlements::{PeriodUnit, ResetPeriod};
@@ -74,6 +75,7 @@ impl BillingCyclePeriod {
 ///   started — useful for "calendar month" semantics shared across customers. The anchor
 ///   is arbitrary but deterministic: e.g. `Year { interval: 3 }` produces buckets
 ///   `[…, 2022-2024, 2025-2027, …]`, not buckets starting on the customer's signup year.
+///   Days start at midnight in the customer's `calendar`.
 /// - `SlidingWindow { unit, interval }` — continuous rolling window `[now − interval, now]`.
 ///   Usage drops out the moment it ages past the window edge — no boundary moment, no reset.
 /// - `FixedWindow { unit, interval }` — discrete, non-overlapping bucket of length
@@ -82,6 +84,7 @@ impl BillingCyclePeriod {
 ///   zero at every bucket boundary. With no known activation, falls back to `[now, ∞)`
 ///   (same as `Never`) so the caller gets an empty window rather than an arbitrary anchor.
 pub fn compute_usage_period(
+    timezone_history: &TimezoneHistory,
     reset_period: &ResetPeriod,
     billing_cycle: Option<BillingCyclePeriod>,
     activation_date: Option<NaiveDateTime>,
@@ -94,15 +97,19 @@ pub fn compute_usage_period(
         },
         ResetPeriod::BillingCycle => match billing_cycle {
             Some(bc) => UsagePeriodBounds {
-                start: bc.period_start.and_time(NaiveTime::MIN),
-                end: bc.period_end.map(|d| d.and_time(NaiveTime::MIN)),
+                start: timezone_history.start_of(bc.period_start).naive_utc(),
+                end: bc
+                    .period_end
+                    .map(|d| timezone_history.start_of(d).naive_utc()),
             },
             None => UsagePeriodBounds {
                 start: now,
                 end: None,
             },
         },
-        ResetPeriod::Calendar { unit, interval } => calendar_period(now, unit, *interval),
+        ResetPeriod::Calendar { unit, interval } => {
+            calendar_period(timezone_history, now, unit, *interval)
+        }
         ResetPeriod::FixedWindow { unit, interval } => match activation_date {
             Some(act) => fixed_window(act, now, unit, *interval),
             None => UsagePeriodBounds {
@@ -155,8 +162,7 @@ fn fixed_window(
             };
             let mut start = activation;
             loop {
-                let next =
-                    NaiveDateTime::new(start.date() + Months::new(step_months), start.time());
+                let next = start + Months::new(step_months);
                 if next > now {
                     return UsagePeriodBounds {
                         start,
@@ -169,7 +175,17 @@ fn fixed_window(
     }
 }
 
-fn calendar_period(now: NaiveDateTime, unit: &PeriodUnit, interval: u32) -> UsagePeriodBounds {
+fn calendar_period(
+    timezone_history: &TimezoneHistory,
+    now: NaiveDateTime,
+    unit: &PeriodUnit,
+    interval: u32,
+) -> UsagePeriodBounds {
+    let today = timezone_history.day_of(now.and_utc());
+    let bounds = |start: NaiveDate, end: NaiveDate| UsagePeriodBounds {
+        start: timezone_history.start_of(start).naive_utc(),
+        end: Some(timezone_history.start_of(end).naive_utc()),
+    };
     match unit {
         PeriodUnit::Hour => {
             let epoch = DateTime::UNIX_EPOCH.naive_utc();
@@ -183,32 +199,23 @@ fn calendar_period(now: NaiveDateTime, unit: &PeriodUnit, interval: u32) -> Usag
             }
         }
         PeriodUnit::Day => {
-            let today = now.date();
-            let epoch = DateTime::UNIX_EPOCH.date_naive();
+            let epoch = NaiveDate::from_ymd_opt(1970, 1, 1).unwrap();
             let days = (today - epoch).num_days();
             let period_idx = days / interval as i64;
             let start_date = epoch + Days::new((period_idx * interval as i64) as u64);
             let end_date = start_date + Days::new(interval as u64);
-            UsagePeriodBounds {
-                start: start_date.and_time(NaiveTime::MIN),
-                end: Some(end_date.and_time(NaiveTime::MIN)),
-            }
+            bounds(start_date, end_date)
         }
         PeriodUnit::Week => {
-            let today = now.date();
             let iso_epoch = NaiveDate::from_ymd_opt(1969, 12, 29).unwrap();
             let days_since_iso_epoch = (today - iso_epoch).num_days();
             let weeks_since_iso_epoch = days_since_iso_epoch / 7;
             let period_idx = weeks_since_iso_epoch / interval as i64;
             let start_date = iso_epoch + Days::new((period_idx * 7 * interval as i64) as u64);
             let end_date = start_date + Days::new(7 * interval as u64);
-            UsagePeriodBounds {
-                start: start_date.and_time(NaiveTime::MIN),
-                end: Some(end_date.and_time(NaiveTime::MIN)),
-            }
+            bounds(start_date, end_date)
         }
         PeriodUnit::Month => {
-            let today = now.date();
             let interval = interval as i64;
             let months_since_zero = today.year() as i64 * 12 + (today.month() as i64 - 1);
             let period_idx = months_since_zero.div_euclid(interval);
@@ -217,13 +224,9 @@ fn calendar_period(now: NaiveDateTime, unit: &PeriodUnit, interval: u32) -> Usag
             let start_month = (start_months.rem_euclid(12) + 1) as u32;
             let start_date = NaiveDate::from_ymd_opt(start_year, start_month, 1).unwrap_or(today);
             let end_date = start_date + Months::new(interval as u32);
-            UsagePeriodBounds {
-                start: start_date.and_time(NaiveTime::MIN),
-                end: Some(end_date.and_time(NaiveTime::MIN)),
-            }
+            bounds(start_date, end_date)
         }
         PeriodUnit::Year => {
-            let today = now.date();
             let year = today.year() as i64;
             let interval = interval as i64;
             let period_idx = year.div_euclid(interval);
@@ -232,10 +235,7 @@ fn calendar_period(now: NaiveDateTime, unit: &PeriodUnit, interval: u32) -> Usag
             let end_date =
                 NaiveDate::from_ymd_opt(start_year.saturating_add(interval as i32), 1, 1)
                     .unwrap_or(today);
-            UsagePeriodBounds {
-                start: start_date.and_time(NaiveTime::MIN),
-                end: Some(end_date.and_time(NaiveTime::MIN)),
-            }
+            bounds(start_date, end_date)
         }
     }
 }
@@ -243,12 +243,10 @@ fn calendar_period(now: NaiveDateTime, unit: &PeriodUnit, interval: u32) -> Usag
 fn subtract_duration(now: NaiveDateTime, unit: &PeriodUnit, interval: u32) -> NaiveDateTime {
     match unit {
         PeriodUnit::Hour => now - Duration::hours(interval as i64),
-        PeriodUnit::Day => NaiveDateTime::new(now.date() - Days::new(interval as u64), now.time()),
-        PeriodUnit::Week => {
-            NaiveDateTime::new(now.date() - Days::new(7 * interval as u64), now.time())
-        }
-        PeriodUnit::Month => NaiveDateTime::new(now.date() - Months::new(interval), now.time()),
-        PeriodUnit::Year => NaiveDateTime::new(now.date() - Months::new(interval * 12), now.time()),
+        PeriodUnit::Day => now - Days::new(interval as u64),
+        PeriodUnit::Week => now - Days::new(7 * interval as u64),
+        PeriodUnit::Month => now - Months::new(interval),
+        PeriodUnit::Year => now - Months::new(interval * 12),
     }
 }
 
@@ -374,6 +372,7 @@ pub fn group_key(group_by: Option<&str>, value: Option<&str>) -> Result<String, 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use common_domain::timezone::UtcDay;
     use meteroid_domain::entitlement_levels::hard_ceiling;
     use meteroid_domain::usage_limits::UsageMonitorValidationError as Invalid;
     use rust_decimal_macros::dec;
@@ -381,7 +380,7 @@ mod tests {
     fn at(y: i32, m: u32, d: u32, h: u32, min: u32, s: u32) -> NaiveDateTime {
         NaiveDate::from_ymd_opt(y, m, d)
             .unwrap()
-            .and_hms_opt(h, min, s)
+            .utc_and_hms_opt(h, min, s)
             .unwrap()
     }
 
@@ -390,7 +389,13 @@ mod tests {
     }
 
     fn period(reset: &ResetPeriod, now: NaiveDateTime) -> (NaiveDateTime, Option<NaiveDateTime>) {
-        let bounds = compute_usage_period(reset, None, None, now);
+        let bounds = compute_usage_period(
+            &common_domain::timezone_history::TimezoneHistory::UTC,
+            reset,
+            None,
+            None,
+            now,
+        );
         (bounds.start, bounds.end)
     }
 
@@ -620,6 +625,7 @@ mod tests {
     fn fixed_windows_count_in_exact_hours_from_activation() {
         let activation = at(2024, 2, 28, 12, 0, 0);
         let bounds = compute_usage_period(
+            &common_domain::timezone_history::TimezoneHistory::UTC,
             &ResetPeriod::FixedWindow {
                 unit: PeriodUnit::Day,
                 interval: 1,
@@ -639,6 +645,7 @@ mod tests {
             period_end: NaiveDate::from_ymd_opt(2024, 2, 29),
         };
         let bounds = compute_usage_period(
+            &common_domain::timezone_history::TimezoneHistory::UTC,
             &ResetPeriod::BillingCycle,
             Some(cycle),
             None,
@@ -650,6 +657,7 @@ mod tests {
         );
         let activation = day(2023, 5, 5);
         let lifetime = compute_usage_period(
+            &common_domain::timezone_history::TimezoneHistory::UTC,
             &ResetPeriod::Never,
             None,
             Some(activation),
@@ -681,6 +689,7 @@ mod tests {
             }
         );
         let bounds = compute_usage_period(
+            &common_domain::timezone_history::TimezoneHistory::UTC,
             &ResetPeriod::BillingCycle,
             Some(current),
             None,
@@ -726,11 +735,13 @@ mod tests {
     mod compute_usage_period {
         use super::*;
         use chrono::NaiveTime;
+        use common_domain::timezone::UtcDay;
 
         #[test]
         fn usage_period_sliding_window_day() {
             let now = dt(2025, 6, 15);
             let b = compute_usage_period(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
                 &ResetPeriod::SlidingWindow {
                     unit: PeriodUnit::Day,
                     interval: 10,
@@ -750,7 +761,7 @@ mod tests {
         }
 
         fn dt(y: i32, m: u32, day: u32) -> NaiveDateTime {
-            d(y, m, day).and_time(NaiveTime::MIN)
+            d(y, m, day).utc_and_time(NaiveTime::MIN)
         }
 
         fn dt_hms(y: i32, m: u32, day: u32, h: u32, min: u32, s: u32) -> NaiveDateTime {
@@ -761,7 +772,13 @@ mod tests {
         fn usage_period_never_uses_activation_date() {
             let now = dt(2025, 6, 15);
             let activation = dt(2024, 1, 1);
-            let b = compute_usage_period(&ResetPeriod::Never, None, Some(activation), now);
+            let b = compute_usage_period(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
+                &ResetPeriod::Never,
+                None,
+                Some(activation),
+                now,
+            );
             assert_eq!(b.start, dt(2024, 1, 1));
             assert_eq!(b.end, None);
         }
@@ -769,7 +786,13 @@ mod tests {
         #[test]
         fn usage_period_never_falls_back_to_now_when_no_activation() {
             let now = dt(2025, 6, 15);
-            let b = compute_usage_period(&ResetPeriod::Never, None, None, now);
+            let b = compute_usage_period(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
+                &ResetPeriod::Never,
+                None,
+                None,
+                now,
+            );
             assert_eq!(b.start, now);
             assert_eq!(b.end, None);
         }
@@ -781,7 +804,13 @@ mod tests {
                 period_start: d(2025, 6, 1),
                 period_end: Some(d(2025, 7, 1)),
             };
-            let b = compute_usage_period(&ResetPeriod::BillingCycle, Some(bc), None, now);
+            let b = compute_usage_period(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
+                &ResetPeriod::BillingCycle,
+                Some(bc),
+                None,
+                now,
+            );
             assert_eq!(b.start, dt(2025, 6, 1));
             assert_eq!(b.end, Some(dt(2025, 7, 1)));
         }
@@ -789,7 +818,13 @@ mod tests {
         #[test]
         fn usage_period_billing_cycle_no_subscription_unbounded() {
             let now = dt(2025, 6, 15);
-            let b = compute_usage_period(&ResetPeriod::BillingCycle, None, None, now);
+            let b = compute_usage_period(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
+                &ResetPeriod::BillingCycle,
+                None,
+                None,
+                now,
+            );
             assert_eq!(b.start, now);
             assert_eq!(b.end, None);
         }
@@ -799,6 +834,7 @@ mod tests {
             // SlidingWindow always returns [now − interval, now].
             let now = dt(2025, 6, 15);
             let b = compute_usage_period(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
                 &ResetPeriod::SlidingWindow {
                     unit: PeriodUnit::Month,
                     interval: 1,
@@ -815,6 +851,7 @@ mod tests {
         fn usage_period_sliding_window_week() {
             let now = dt(2025, 6, 15);
             let b = compute_usage_period(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
                 &ResetPeriod::SlidingWindow {
                     unit: PeriodUnit::Week,
                     interval: 2,
@@ -831,6 +868,7 @@ mod tests {
         fn usage_period_sliding_window_hour() {
             let now = dt_hms(2025, 6, 15, 14, 30, 0);
             let b = compute_usage_period(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
                 &ResetPeriod::SlidingWindow {
                     unit: PeriodUnit::Hour,
                     interval: 3,
@@ -849,6 +887,7 @@ mod tests {
             // window that BillingCycle/Never use when their anchor is missing.
             let now = dt(2025, 6, 15);
             let b = compute_usage_period(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
                 &ResetPeriod::FixedWindow {
                     unit: PeriodUnit::Day,
                     interval: 7,
@@ -867,6 +906,7 @@ mod tests {
             let activation = dt(2025, 6, 10);
             let now = dt(2025, 6, 13);
             let b = compute_usage_period(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
                 &ResetPeriod::FixedWindow {
                     unit: PeriodUnit::Day,
                     interval: 7,
@@ -886,6 +926,7 @@ mod tests {
             let activation = dt(2025, 6, 10);
             let now = dt(2025, 7, 2);
             let b = compute_usage_period(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
                 &ResetPeriod::FixedWindow {
                     unit: PeriodUnit::Day,
                     interval: 7,
@@ -905,6 +946,7 @@ mod tests {
             let activation = dt(2025, 6, 10);
             let now = dt_hms(2025, 6, 10, 14, 30, 0);
             let b = compute_usage_period(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
                 &ResetPeriod::FixedWindow {
                     unit: PeriodUnit::Hour,
                     interval: 6,
@@ -922,6 +964,7 @@ mod tests {
             let activation = dt_hms(2025, 5, 27, 14, 10, 0);
             let now = dt_hms(2025, 5, 27, 14, 20, 0);
             let b = compute_usage_period(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
                 &ResetPeriod::FixedWindow {
                     unit: PeriodUnit::Hour,
                     interval: 2,
@@ -940,6 +983,7 @@ mod tests {
             let activation = dt(2025, 1, 15);
             let now = dt(2025, 6, 20);
             let b = compute_usage_period(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
                 &ResetPeriod::FixedWindow {
                     unit: PeriodUnit::Month,
                     interval: 1,
@@ -958,6 +1002,7 @@ mod tests {
             let activation = dt(2020, 3, 10);
             let now = dt(2025, 6, 15);
             let b = compute_usage_period(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
                 &ResetPeriod::FixedWindow {
                     unit: PeriodUnit::Year,
                     interval: 1,
@@ -972,42 +1017,72 @@ mod tests {
 
         #[test]
         fn calendar_period_month_interval_1_mid_month() {
-            let b = calendar_period(dt(2025, 6, 15), &PeriodUnit::Month, 1);
+            let b = calendar_period(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
+                dt(2025, 6, 15),
+                &PeriodUnit::Month,
+                1,
+            );
             assert_eq!(b.start, dt(2025, 6, 1));
             assert_eq!(b.end, Some(dt(2025, 7, 1)));
         }
 
         #[test]
         fn calendar_period_month_interval_1_end_of_month() {
-            let b = calendar_period(dt(2025, 1, 31), &PeriodUnit::Month, 1);
+            let b = calendar_period(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
+                dt(2025, 1, 31),
+                &PeriodUnit::Month,
+                1,
+            );
             assert_eq!(b.start, dt(2025, 1, 1));
             assert_eq!(b.end, Some(dt(2025, 2, 1)));
         }
 
         #[test]
         fn calendar_period_month_interval_3_q2() {
-            let b = calendar_period(dt(2025, 6, 15), &PeriodUnit::Month, 3);
+            let b = calendar_period(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
+                dt(2025, 6, 15),
+                &PeriodUnit::Month,
+                3,
+            );
             assert_eq!(b.start, dt(2025, 4, 1));
             assert_eq!(b.end, Some(dt(2025, 7, 1)));
         }
 
         #[test]
         fn calendar_period_week_interval_1_wednesday() {
-            let b = calendar_period(dt(2025, 6, 11), &PeriodUnit::Week, 1);
+            let b = calendar_period(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
+                dt(2025, 6, 11),
+                &PeriodUnit::Week,
+                1,
+            );
             assert_eq!(b.start, dt(2025, 6, 9));
             assert_eq!(b.end, Some(dt(2025, 6, 16)));
         }
 
         #[test]
         fn calendar_period_week_interval_2() {
-            let b = calendar_period(dt(2025, 6, 11), &PeriodUnit::Week, 2);
+            let b = calendar_period(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
+                dt(2025, 6, 11),
+                &PeriodUnit::Week,
+                2,
+            );
             assert_eq!(b.start, dt(2025, 6, 2));
             assert_eq!(b.end, Some(dt(2025, 6, 16)));
         }
 
         #[test]
         fn calendar_period_year_interval_1() {
-            let b = calendar_period(dt(2025, 8, 20), &PeriodUnit::Year, 1);
+            let b = calendar_period(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
+                dt(2025, 8, 20),
+                &PeriodUnit::Year,
+                1,
+            );
             assert_eq!(b.start, dt(2025, 1, 1));
             assert_eq!(b.end, Some(dt(2026, 1, 1)));
         }
@@ -1015,7 +1090,12 @@ mod tests {
         #[test]
         fn calendar_period_day_interval_1() {
             let now = dt(2025, 6, 15);
-            let b = calendar_period(now, &PeriodUnit::Day, 1);
+            let b = calendar_period(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
+                now,
+                &PeriodUnit::Day,
+                1,
+            );
             assert_eq!(b.start, dt(2025, 6, 15));
             assert_eq!(b.end, Some(dt(2025, 6, 16)));
         }
@@ -1023,7 +1103,12 @@ mod tests {
         #[test]
         fn calendar_period_day_interval_7() {
             let now = dt(2025, 6, 15);
-            let b = calendar_period(now, &PeriodUnit::Day, 7);
+            let b = calendar_period(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
+                now,
+                &PeriodUnit::Day,
+                7,
+            );
             assert!(b.start <= now);
             assert!(b.end.unwrap() > now);
             assert_eq!((b.end.unwrap() - b.start).num_days(), 7);
@@ -1032,7 +1117,12 @@ mod tests {
         #[test]
         fn calendar_period_hour_interval_1() {
             let now = dt_hms(2025, 6, 15, 14, 30, 0);
-            let b = calendar_period(now, &PeriodUnit::Hour, 1);
+            let b = calendar_period(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
+                now,
+                &PeriodUnit::Hour,
+                1,
+            );
             assert_eq!(b.start, dt_hms(2025, 6, 15, 14, 0, 0));
             assert_eq!(b.end, Some(dt_hms(2025, 6, 15, 15, 0, 0)));
         }
@@ -1040,7 +1130,12 @@ mod tests {
         #[test]
         fn calendar_period_hour_interval_4_across_midnight() {
             let now = dt_hms(2025, 6, 15, 1, 15, 0);
-            let b = calendar_period(now, &PeriodUnit::Hour, 4);
+            let b = calendar_period(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
+                now,
+                &PeriodUnit::Hour,
+                4,
+            );
             assert_eq!(b.start, dt_hms(2025, 6, 15, 0, 0, 0));
             assert_eq!(b.end, Some(dt_hms(2025, 6, 15, 4, 0, 0)));
         }

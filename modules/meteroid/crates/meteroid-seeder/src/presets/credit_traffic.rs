@@ -253,11 +253,12 @@ pub fn event_cost(event: &GeneratedEvent) -> Decimal {
 mod tests {
     use super::*;
     use chrono::NaiveDate;
+    use common_domain::timezone::UtcDay;
 
     fn day(d: u32) -> NaiveDateTime {
         NaiveDate::from_ymd_opt(2026, 3, d)
             .unwrap()
-            .and_hms_opt(0, 0, 0)
+            .utc_and_hms_opt(0, 0, 0)
             .unwrap()
     }
 

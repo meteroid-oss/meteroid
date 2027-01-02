@@ -351,11 +351,11 @@ pub async fn update_plan_entitlement(
     }
     let from = match patch.valid_from {
         Some(from) => from,
-        None => row.valid_from.map(Into::into),
+        None => row.valid_from.map(ApiDateTime::utc),
     };
     let until = match patch.valid_until {
         Some(until) => until,
-        None => row.valid_until.map(Into::into),
+        None => row.valid_until.map(ApiDateTime::utc),
     };
     if let (Some(from), Some(until)) = (from, until)
         && until <= from

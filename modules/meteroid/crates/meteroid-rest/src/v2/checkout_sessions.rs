@@ -587,9 +587,9 @@ impl<'a, R: Reader> Names<'a, R> {
             cancel_url: session.cancel_url,
             subscription: session.subscription_id.map(|id| self.refs.subscription(id)),
             metadata: session.metadata,
-            expires_at: session.expires_at.map(Into::into),
-            completed_at: session.completed_at.map(Into::into),
-            created_at: session.created_at.into(),
+            expires_at: session.expires_at.map(ApiDateTime::utc),
+            completed_at: session.completed_at.map(ApiDateTime::utc),
+            created_at: ApiDateTime::utc(session.created_at),
         }))
     }
 }
@@ -723,12 +723,17 @@ pub async fn create_checkout_session(
     let tenant_id = auth.tenant_id;
     redirect("success_url", body.success_url.as_deref())?;
     redirect("cancel_url", body.cancel_url.as_deref())?;
+    let customer = ids::customer(&state, tenant_id, &body.customer)
+        .await
+        .map_err(not_found_at(
+            "/customer".to_owned(),
+            "customer",
+            &body.customer,
+        ))?;
+    let today = customer.timezone_history.day_of(common_clock::now());
     if let Some(start) = body.start_date {
-        meteroid_domain::subscription_start::check_checkout_start(
-            start,
-            common_clock::now().date_naive(),
-        )
-        .map_err(|message| Problem::field("/start_date", "invalid", message))?;
+        meteroid_domain::subscription_start::check_checkout_start(start, today)
+            .map_err(|message| Problem::field("/start_date", "invalid", message))?;
     }
     let offer =
         crate::v2::offers::offer_request(&state, &auth, body.offer.as_ref(), "/offer").await?;
@@ -736,8 +741,7 @@ pub async fn create_checkout_session(
         &state,
         &auth,
         body.trial.as_ref(),
-        body.start_date
-            .unwrap_or_else(|| common_clock::now().date_naive()),
+        body.start_date.unwrap_or(today),
         "/trial",
     )
     .await?;
@@ -759,13 +763,6 @@ pub async fn create_checkout_session(
             ));
         }
     };
-    let customer = ids::customer(&state, tenant_id, &body.customer)
-        .await
-        .map_err(not_found_at(
-            "/customer".to_owned(),
-            "customer",
-            &body.customer,
-        ))?;
     let resource_id = match &body.resource {
         Some(name) => {
             Some(stored_resource_id(&state, tenant_id, customer.id, name, "/resource").await?)

@@ -41,6 +41,7 @@ async fn customer(
 ) -> CustomerId {
     let customer_id = CustomerId::new();
     diesel_models::customers::CustomerRowNew {
+        timezone: common_domain::timezone::Timezone::UTC,
         id: customer_id,
         name: format!("Customer {country}"),
         created_at: Some(chrono::Utc::now().naive_utc()),

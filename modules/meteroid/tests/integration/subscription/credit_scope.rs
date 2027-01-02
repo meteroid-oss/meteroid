@@ -16,10 +16,11 @@ use crate::harness::{TestEnv, subscription, test_env};
 use crate::helpers::credit::{assert_ledger_balances, grant_remaining};
 use crate::helpers::invoice_lines::line;
 use crate::helpers::invoices::draft;
+use common_domain::timezone::UtcDayOf;
 
 async fn live_subscription(env: &TestEnv) -> SubscriptionId {
     subscription()
-        .start_date(Utc::now().date_naive())
+        .start_date(Utc::now().utc_day())
         .on_start()
         .no_trial()
         .create(env.services())

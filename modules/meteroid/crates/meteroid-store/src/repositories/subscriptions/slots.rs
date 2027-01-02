@@ -2,7 +2,6 @@
 
 use crate::repositories::entity_activity::EntityActivityInterface;
 use crate::store::{PgConn, Store};
-use chrono::NaiveTime;
 use common_domain::ids::SlotTransactionId;
 use common_domain::ids::{BaseId, InvoiceId, ManagedQuantityId, SubscriptionId, TenantId};
 use diesel_models::lock::CustomerLock;
@@ -125,7 +124,8 @@ impl Store {
         deferred: bool,
     ) -> StoreResult<SlotTransactionRow> {
         let now = ts.unwrap_or(common_clock::now().naive_utc());
-        let period_end = current_period_end.and_time(NaiveTime::MIN); // TODO MAX => change after the inclusive period update
+        let timezone_history = lock.timezone_history();
+        let period_end = timezone_history.start_of(current_period_end).naive_utc(); // TODO MAX => change after the inclusive period update
 
         let effective_at = if deferred {
             period_end
@@ -160,7 +160,7 @@ impl Store {
         // renewal of every charge counting the quantity too.
         let mut renewals: Vec<chrono::NaiveDateTime> = renewals
             .iter()
-            .map(|day| day.and_time(NaiveTime::MIN))
+            .map(|day| timezone_history.start_of(*day).naive_utc())
             .chain(std::iter::once(period_end))
             .filter(|at| *at > effective_at)
             .collect();
@@ -303,7 +303,10 @@ impl SubscriptionSlotsInterface for Store {
                         "from": withdrawn.prev_active_slots,
                         "to": withdrawn.prev_active_slots + withdrawn.delta,
                         "delta": withdrawn.delta,
-                        "effective_date": withdrawn.effective_at.date().to_string(),
+                        "effective_date": lock
+                            .timezone_history()
+                            .day_of(withdrawn.effective_at.and_utc())
+                            .to_string(),
                     }))
                     .agg_customer(lock.customer_id());
                     self.record_tx(conn, tenant_id, actor, AuditInput::Activity(activity))

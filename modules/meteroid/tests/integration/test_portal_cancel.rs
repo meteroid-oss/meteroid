@@ -11,6 +11,7 @@ use crate::data::ids::{CUST_UBER_ID, PLAN_VERSION_STARTER_ID, TENANT_ID, USER_ID
 use crate::harness::subscription;
 use crate::meteroid_it;
 use crate::meteroid_it::container::SeedLevel;
+use common_domain::timezone::UtcDayOf;
 
 fn portal_request<T>(token: &str, message: T) -> tonic::Request<T> {
     let mut request = tonic::Request::new(message);
@@ -36,7 +37,7 @@ async fn oss_customers_cancel_their_subscription_from_the_portal() {
     let create = subscription()
         .customer(CUST_UBER_ID)
         .plan_version(PLAN_VERSION_STARTER_ID)
-        .start_date(chrono::Utc::now().date_naive())
+        .start_date(chrono::Utc::now().utc_day())
         .on_start()
         .no_trial()
         .request();

@@ -2,10 +2,9 @@
 //! or the database. Steps are identified by `offset_days` from the anchor and the cursor is the
 //! last **executed** offset, so step-list edits can never re-fire an executed step.
 
-use chrono::{
-    Days, Duration, LocalResult, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Timelike,
-};
+use chrono::{Days, Duration, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Timelike};
 use meteroid_domain::payment_reminders::SendWindow;
+use meteroid_domain::payment_terms::PaymentTerms;
 
 /// A step older than this at enrolment is skipped; a ladder whose every step is older never enrols.
 pub const ENROLL_WINDOW_HOURS: i64 = 24;
@@ -14,34 +13,21 @@ pub const SEND_WINDOW_HOURS: u32 = 6;
 /// No reminder step executes within this long after any customer email for the invoice.
 pub const COOLDOWN_HOURS: i64 = 20;
 
-const DST_GAP_STEP_MINUTES: i64 = 15;
-const DST_GAP_MAX_STEPS: usize = 12;
-
-/// `max(due date, finalization date in the entity zone)`. `due_at` is a naive midnight, so the
-/// calendar due date is the same in every zone.
+/// `max(due date, finalization date)`, days of the customer's calendar. The due date is the day
+/// the `due_at` column holds.
 pub fn anchor_date(
     due_at: NaiveDateTime,
     finalized_at: NaiveDateTime,
     w: &SendWindow,
 ) -> NaiveDate {
-    due_at
-        .date()
-        .max(w.tz.from_utc_datetime(&finalized_at).date_naive())
+    PaymentTerms::due_day_of(due_at).max(w.timezone_history.day_of(finalized_at.and_utc()))
 }
 
-/// The send hour of `date` in the entity zone, as naive UTC. A DST gap rolls forward to the
-/// first valid instant (15-minute steps, at most 3 h); an overlap takes the earlier instant.
+/// The send hour of `date` in the customer's timezone, as naive UTC (`Timezone::at`: a gap moves
+/// it to the instant the clocks jump, a doubled hour takes its first).
 fn local_slot(date: NaiveDate, w: &SendWindow) -> NaiveDateTime {
     let time = NaiveTime::from_hms_opt(u32::from(w.hour), 0, 0).unwrap_or_default();
-    let mut local = date.and_time(time);
-    for _ in 0..=DST_GAP_MAX_STEPS {
-        match w.tz.from_local_datetime(&local) {
-            LocalResult::Single(t) => return t.naive_utc(),
-            LocalResult::Ambiguous(a, b) => return a.min(b).naive_utc(),
-            LocalResult::None => local += Duration::minutes(DST_GAP_STEP_MINUTES),
-        }
-    }
-    date.and_time(time)
+    w.timezone_history.at(date, time).naive_utc()
 }
 
 /// Local send hour on `anchor + offset_days`, as naive UTC.
@@ -61,7 +47,12 @@ pub fn schedulable(fire: NaiveDateTime, finalized_at: NaiveDateTime) -> bool {
 }
 
 pub fn in_send_window(now: NaiveDateTime, w: &SendWindow) -> bool {
-    let hour = w.tz.from_utc_datetime(&now).hour();
+    let hour = w
+        .timezone_history
+        .zone_at(now.and_utc())
+        .zone()
+        .from_utc_datetime(&now)
+        .hour();
     (hour + 24 - u32::from(w.hour)) % 24 < SEND_WINDOW_HOURS
 }
 
@@ -72,7 +63,7 @@ pub fn next_send_slot(now: NaiveDateTime, w: &SendWindow) -> NaiveDateTime {
 
 /// The first local send slot at or after `t`.
 pub fn ceil_to_send_slot(t: NaiveDateTime, w: &SendWindow) -> NaiveDateTime {
-    let today = w.tz.from_utc_datetime(&t).date_naive();
+    let today = w.timezone_history.day_of(t.and_utc());
     let slot = local_slot(today, w);
     if slot >= t {
         return slot;
@@ -242,17 +233,21 @@ pub fn plan_restamp(
 mod tests {
     use super::*;
     use chrono_tz::Tz;
+    use common_domain::timezone::Timezone;
+    use common_domain::timezone::UtcDay;
 
     fn paris() -> SendWindow {
         SendWindow {
-            tz: chrono_tz::Europe::Paris,
+            timezone_history: common_domain::timezone_history::TimezoneHistory::from(
+                Timezone::new(chrono_tz::Europe::Paris),
+            ),
             hour: 9,
         }
     }
 
     fn utc() -> SendWindow {
         SendWindow {
-            tz: chrono_tz::UTC,
+            timezone_history: common_domain::timezone_history::TimezoneHistory::UTC,
             hour: 9,
         }
     }
@@ -262,7 +257,7 @@ mod tests {
     }
 
     fn dt(y: i32, m: u32, d: u32, h: u32, min: u32) -> NaiveDateTime {
-        date(y, m, d).and_hms_opt(h, min, 0).unwrap()
+        date(y, m, d).utc_and_hms_opt(h, min, 0).unwrap()
     }
 
     /// March 2026 in UTC: `day` at `hour`.
@@ -284,6 +279,18 @@ mod tests {
         assert_eq!(anchor_date(mar(2, 0), mar(10, 12), &w), date(2026, 3, 10));
     }
 
+    /// The column holds the due day as stored, whatever the customer's timezone: a New York
+    /// invoice due Dec 10 anchors on Dec 10, not on Dec 9 where its UTC midnight falls there.
+    #[test]
+    fn the_due_date_is_the_day_the_column_holds() {
+        let w = paris();
+        let due_at = PaymentTerms::following(date(2026, 11, 10), 30).due_at();
+        assert_eq!(
+            anchor_date(due_at, dt(2026, 11, 10, 15, 0), &w),
+            date(2026, 12, 10)
+        );
+    }
+
     #[test]
     fn fire_time_is_local_send_hour_on_anchor_date() {
         let w = paris();
@@ -297,17 +304,29 @@ mod tests {
     fn fire_time_dst_gap_rolls_forward_without_panic() {
         // Paris 2026-03-29: 02:00 local does not exist; 03:00 CEST = 01:00Z.
         let w = SendWindow {
-            tz: chrono_tz::Europe::Paris,
+            timezone_history: common_domain::timezone_history::TimezoneHistory::from(
+                Timezone::new(chrono_tz::Europe::Paris),
+            ),
             hour: 2,
         };
         assert_eq!(fire_time(date(2026, 3, 29), 0, &w), mar(29, 1));
 
         // Troll station jumps two hours (UTC+0 → UTC+2) on the same day: 01:00 → 03:00 local.
         let troll: Tz = "Antarctica/Troll".parse().expect("zone");
-        let w = SendWindow { tz: troll, hour: 1 };
+        let w = SendWindow {
+            timezone_history: common_domain::timezone_history::TimezoneHistory::from(
+                Timezone::new(troll),
+            ),
+            hour: 1,
+        };
         let fire = fire_time(date(2026, 3, 29), 0, &w);
         assert_eq!(fire, mar(29, 1), "first valid instant after the gap");
-        let w = SendWindow { tz: troll, hour: 2 };
+        let w = SendWindow {
+            timezone_history: common_domain::timezone_history::TimezoneHistory::from(
+                Timezone::new(troll),
+            ),
+            hour: 2,
+        };
         assert_eq!(fire_time(date(2026, 3, 29), 0, &w), mar(29, 1));
     }
 
@@ -315,7 +334,9 @@ mod tests {
     fn fire_time_dst_overlap_takes_the_earlier_instant() {
         // Paris 2025-10-26: 02:00 local happens twice; the CEST one is 00:00Z.
         let w = SendWindow {
-            tz: chrono_tz::Europe::Paris,
+            timezone_history: common_domain::timezone_history::TimezoneHistory::from(
+                Timezone::new(chrono_tz::Europe::Paris),
+            ),
             hour: 2,
         };
         assert_eq!(fire_time(date(2025, 10, 26), 0, &w), dt(2025, 10, 26, 0, 0));
@@ -343,7 +364,7 @@ mod tests {
         assert_eq!(ceil_to_send_slot(mar(10, 9), &w), mar(11, 8));
 
         let late = SendWindow {
-            tz: chrono_tz::UTC,
+            timezone_history: common_domain::timezone_history::TimezoneHistory::UTC,
             hour: 22,
         };
         assert!(in_send_window(mar(10, 1), &late));
@@ -597,7 +618,9 @@ mod tests {
     fn timezone_change_never_refires_executed_step() {
         let paris = paris();
         let tokyo = SendWindow {
-            tz: chrono_tz::Asia::Tokyo,
+            timezone_history: common_domain::timezone_history::TimezoneHistory::from(
+                Timezone::new(chrono_tz::Asia::Tokyo),
+            ),
             hour: 9,
         };
         // Step 0 executed at 09:00 Paris; the entity moves to Tokyo where 09:00 was hours earlier.

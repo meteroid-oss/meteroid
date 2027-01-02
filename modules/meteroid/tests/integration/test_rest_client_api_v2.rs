@@ -14,6 +14,7 @@ use crate::helpers;
 use crate::meteroid_it;
 use crate::meteroid_it::container::SeedLevel;
 use common_domain::ids::{BaseId, CustomerId};
+use common_domain::timezone::UtcDayOf;
 use meteroid_grpc::meteroid::api::apitokens::v1::{
     CreateApiTokenRequest, CreatePublishableKeyRequest,
 };
@@ -159,7 +160,7 @@ async fn test_rest_client_api_v2() {
             Some(json!({
                 "plan_id": PLAN_LEETCODE_ID.as_base62(),
                 "customer_id_or_alias": CUST_UBER_ID.as_base62(),
-                "start_date": chrono::Utc::now().date_naive(),
+                "start_date": chrono::Utc::now().utc_day(),
                 "activation_condition": "ON_START",
                 "charge_automatically": false,
             })),

@@ -18,6 +18,7 @@ use crate::harness::{TestEnv, test_env_with_modules, test_env_with_seed};
 use crate::meteroid_it;
 use crate::meteroid_it::clients::AllClients;
 use crate::meteroid_it::container::SeedLevel;
+use common_domain::timezone::UtcDay;
 
 fn date(month: u32, day: u32) -> NaiveDate {
     NaiveDate::from_ymd_opt(2025, month, day).unwrap()
@@ -32,7 +33,7 @@ async fn on_june_10(env: TestEnv) -> (TestEnv, AllClients) {
         "TESTORG",
         "testslug",
     );
-    env.set_now(date(6, 10).and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(date(6, 10).utc_and_hms_opt(9, 0, 0).unwrap().and_utc());
     (env, clients)
 }
 

@@ -2786,6 +2786,7 @@
                       "name": "Northwind Labs GmbH",
                       "email": "billing@northwind.example",
                       "currency": "EUR",
+                      "timezone": "Europe/Berlin",
                       "billing_address": {
                         "line1": "Friedrichstraße 68",
                         "city": "Berlin",
@@ -2914,6 +2915,7 @@
                   "name": "Northwind Labs GmbH",
                   "email": "billing@northwind.example",
                   "currency": "EUR",
+                  "timezone": "Europe/Berlin",
                   "billing_address": {
                     "line1": "Friedrichstraße 68",
                     "city": "Berlin",
@@ -3028,6 +3030,7 @@
                   "name": "Northwind Labs GmbH",
                   "email": "billing@northwind.example",
                   "currency": "EUR",
+                  "timezone": "Europe/Berlin",
                   "billing_address": {
                     "line1": "Friedrichstraße 68",
                     "city": "Berlin",
@@ -3142,6 +3145,7 @@
                   "email": "billing@northwind.example",
                   "phone": "+49 30 1234567",
                   "currency": "EUR",
+                  "timezone": "Europe/Berlin",
                   "billing_address": {
                     "line1": "Friedrichstraße 68",
                     "city": "Berlin",
@@ -3253,6 +3257,7 @@
                   "email": "billing@northwind.example",
                   "phone": "+49 30 1234567",
                   "currency": "EUR",
+                  "timezone": "Europe/Berlin",
                   "billing_address": {
                     "line1": "Friedrichstraße 68",
                     "city": "Berlin",
@@ -6542,6 +6547,7 @@
                   "email": "billing@northwind.example",
                   "phone": "+49 30 1234567",
                   "currency": "EUR",
+                  "timezone": "Europe/Berlin",
                   "billing_address": {
                     "line1": "Friedrichstraße 68",
                     "city": "Berlin",
@@ -10694,7 +10700,8 @@
                         "country": "FR"
                       },
                       "vat_number": "FR40123456789",
-                      "net_terms": 30
+                      "net_terms": 30,
+                      "timezone": "Europe/Paris"
                     }
                   ],
                   "next_cursor": null,
@@ -10787,7 +10794,8 @@
                     "country": "FR"
                   },
                   "vat_number": "FR40123456789",
-                  "net_terms": 30
+                  "net_terms": 30,
+                  "timezone": "Europe/Paris"
                 }
               }
             },
@@ -29801,6 +29809,13 @@
             "$ref": "#/components/schemas/CustomerTaxInput",
             "description": "How the customer is taxed; taxable, with no identifier, when left out."
           },
+          "timezone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "An IANA timezone (`Europe/Paris`) the customer's billing days start in, at local midnight;\nthe invoicing entity's when omitted. Changed later with `scheduled_timezone_change`."
+          },
           "type": {
             "$ref": "#/components/schemas/CustomerKind",
             "description": "A company or a person; `company` by default."
@@ -32539,6 +32554,7 @@
           "id",
           "type",
           "name",
+          "timezone",
           "tax",
           "invoicing",
           "custom_properties",
@@ -32614,6 +32630,10 @@
             "type": "string",
             "description": "The customer's phone number, as written."
           },
+          "scheduled_timezone_change": {
+            "description": "A move to another timezone that has not taken effect yet.",
+            "$ref": "#/components/schemas/ScheduledTimezoneChange"
+          },
           "shipping_address": {
             "description": "Where goods are shipped.",
             "$ref": "#/components/schemas/ShippingAddress"
@@ -32621,6 +32641,10 @@
           "tax": {
             "$ref": "#/components/schemas/CustomerTax",
             "description": "How the customer is taxed, and the identifiers its invoices carry."
+          },
+          "timezone": {
+            "type": "string",
+            "description": "The IANA timezone the customer's billing days start in today, at local midnight."
           },
           "type": {
             "$ref": "#/components/schemas/CustomerKind",
@@ -36966,7 +36990,8 @@
           "country",
           "accounting_currency",
           "address",
-          "net_terms"
+          "net_terms",
+          "timezone"
         ],
         "properties": {
           "accounting_currency": {
@@ -37002,6 +37027,10 @@
             "type": "integer",
             "format": "int32",
             "description": "Days an invoice is due after it is issued, unless its customer or subscription says\notherwise."
+          },
+          "timezone": {
+            "type": "string",
+            "description": "The IANA timezone a customer created without one gets."
           },
           "vat_number": {
             "type": "string",
@@ -42765,6 +42794,7 @@
           "customer_actions",
           "invoicing",
           "create_subscription_on_acceptance",
+          "timezone",
           "sections",
           "custom_properties",
           "created_at",
@@ -42959,6 +42989,10 @@
           "terms": {
             "type": "string",
             "description": "Markdown after the pricing."
+          },
+          "timezone": {
+            "type": "string",
+            "description": "The customer's timezone, the calendar of the quote's days."
           },
           "totals": {
             "$ref": "#/components/schemas/QuoteTotals"
@@ -45060,6 +45094,47 @@
         "examples": [
           "sev_7n42DGM5Tflk9n8mt7Fhc7"
         ]
+      },
+      "ScheduledTimezoneChange": {
+        "type": "object",
+        "description": "A pending move to another timezone.",
+        "required": [
+          "timezone",
+          "effective_on"
+        ],
+        "properties": {
+          "effective_on": {
+            "type": "string",
+            "format": "date",
+            "description": "The first day billed in it."
+          },
+          "timezone": {
+            "type": "string",
+            "description": "The timezone the customer moves to."
+          }
+        }
+      },
+      "ScheduledTimezoneChangeInput": {
+        "type": "object",
+        "description": "A move to another timezone.",
+        "required": [
+          "timezone"
+        ],
+        "properties": {
+          "effective_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "The first day billed in the new timezone, at the earliest tomorrow in whichever timezone is\nahead. Left out: the earliest day allowed, which is today for a customer not billed yet."
+          },
+          "timezone": {
+            "type": "string",
+            "description": "An IANA timezone (`Asia/Tokyo`)."
+          }
+        },
+        "additionalProperties": false
       },
       "SeatActivation": {
         "type": "string",
@@ -48213,6 +48288,17 @@
               "null"
             ],
             "description": "The customer's phone number."
+          },
+          "scheduled_timezone_change": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScheduledTimezoneChangeInput"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Moves the customer to another timezone from a day of your choice; `null` cancels a\npending move."
           },
           "shipping_address": {
             "oneOf": [

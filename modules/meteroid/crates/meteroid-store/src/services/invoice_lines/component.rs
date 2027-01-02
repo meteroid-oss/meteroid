@@ -523,6 +523,7 @@ mod unit_conversion_tests {
     use crate::services::invoice_lines::invoice_lines::MeteredFee;
     use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
     use common_domain::ids::{BaseId, ProductFamilyId, SubscriptionId, TenantId};
+    use common_domain::timezone::UtcDay;
     use meteroid_domain::enums::BillingMetricAggregateEnum;
     use meteroid_domain::{Period, UsagePeriod};
     use rust_decimal_macros::dec;
@@ -638,8 +639,8 @@ mod unit_conversion_tests {
                 UsageData {
                     data: raw(),
                     period: UsagePeriod {
-                        start: start.and_time(NaiveTime::MIN),
-                        end: end.and_time(NaiveTime::MIN),
+                        start: start.utc_and_time(NaiveTime::MIN),
+                        end: end.utc_and_time(NaiveTime::MIN),
                     },
                 },
             );
@@ -660,8 +661,8 @@ mod unit_conversion_tests {
                 tax_inclusive: false,
                 taxes: Vec::new(),
                 period: period.clone(),
-                start: start.and_time(NaiveTime::MIN),
-                end: end.and_time(NaiveTime::MIN),
+                start: start.utc_and_time(NaiveTime::MIN),
+                end: end.utc_and_time(NaiveTime::MIN),
                 currency: "USD".to_owned(),
                 precision: 2,
                 overage: None,
@@ -670,7 +671,7 @@ mod unit_conversion_tests {
             };
             let projected_minor = price_window_groups(
                 &window,
-                end.and_time(NaiveTime::MIN),
+                end.utc_and_time(NaiveTime::MIN),
                 raw(),
                 &PinnedPrices::default(),
                 OnMissingRate::Hold,
@@ -921,8 +922,8 @@ mod unit_conversion_tests {
             UsageData {
                 data: vec![row(dec!(1_500_000), &[])],
                 period: UsagePeriod {
-                    start: june().start.and_time(NaiveTime::MIN),
-                    end: june().end.and_time(NaiveTime::MIN),
+                    start: june().start.utc_and_time(NaiveTime::MIN),
+                    end: june().end.utc_and_time(NaiveTime::MIN),
                 },
             },
         );

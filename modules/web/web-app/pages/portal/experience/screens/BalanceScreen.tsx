@@ -9,6 +9,7 @@ import { topUpPresets } from '@/features/credit/amounts'
 import { rollsOver } from '@/features/credit/format'
 import { formatCredits } from '@/features/credit/unitSale'
 import { liveUpdatingDescription, liveUpdatingLabel } from '@/features/credit/walletStatus'
+import { customerDay } from '@/lib/utils/customerDay'
 import { formatCurrency } from '@/lib/utils/numbers'
 import { WalletSchema, WalletStatus } from '@/rpc/portal/wallets/v1/models_pb'
 
@@ -116,7 +117,7 @@ const Facts = ({ overview }: { overview: LoadedOverview }) => {
     facts.push(
       <Fact
         key="used"
-        label={`${totals.since ? `Used since ${boundaryDay(totals.since)}` : 'Used so far'}${wallet.creditUnit ? '' : ', incl. tax'}`}
+        label={`${totals.since ? `Used since ${boundaryDay(customerDay(totals.since))}` : 'Used so far'}${wallet.creditUnit ? '' : ', incl. tax'}`}
         value={`${fmt(totals.used)} of ${fmt(totals.added)}`}
         sub={totals.expired > 0n ? `${fmt(totals.expired)} expired` : 'nothing expired'}
       />
@@ -127,7 +128,7 @@ const Facts = ({ overview }: { overview: LoadedOverview }) => {
       <Fact
         key="expiry"
         label="Next expiry"
-        value={boundaryDate(nextExpiry.expiresAt)}
+        value={boundaryDate(customerDay(nextExpiry.expiresAt))}
         sub={
           nextExpiry.rolloverAmount !== undefined
             ? `up to ${fmt(nextExpiry.rolloverAmount)} ${rollsOver(nextExpiry.rolloverAmount, wallet.creditUnit)}`
@@ -330,7 +331,7 @@ const AddCreditCard = ({
 
 const grantLabel = (grant: CreditGrantView) => {
   const source = grantKindLabel(grant)
-  const effective = boundaryDay(grant.effectiveAt)
+  const effective = boundaryDay(customerDay(grant.effectiveAt))
   return grant.scheduled ? `${source} · Scheduled · from ${effective}` : `${source} · ${effective}`
 }
 
@@ -384,7 +385,9 @@ const YourCredit = ({ overview, named }: { overview: LoadedOverview; named: bool
                   </span>
                 )}
                 <span style={{ fontSize: 12.5, color: 'var(--mtp-text-2)' }}>
-                  {grant.expiresAt ? `expires ${boundaryDate(grant.expiresAt)}` : 'never expires'}
+                  {grant.expiresAt
+                    ? `expires ${boundaryDate(customerDay(grant.expiresAt))}`
+                    : 'never expires'}
                 </span>
               </div>
               <Meter
@@ -498,15 +501,15 @@ export const BalanceScreen = () => {
           <CenterState
             title="No credit yet"
             hint={
-              opening
-                ? `Add credit in ${opening.currency} to pay your invoices with it.`
-                : (
-                    <>
-                      You have no account credit at the moment. Contact{' '}
-                      <Contact name={merchantName} email={overview.invoicingEntityContactEmail} /> to
-                      add credit.
-                    </>
-                  )
+              opening ? (
+                `Add credit in ${opening.currency} to pay your invoices with it.`
+              ) : (
+                <>
+                  You have no account credit at the moment. Contact{' '}
+                  <Contact name={merchantName} email={overview.invoicingEntityContactEmail} /> to
+                  add credit.
+                </>
+              )
             }
             action={
               opening && (

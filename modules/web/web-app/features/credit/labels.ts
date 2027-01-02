@@ -2,7 +2,8 @@ import { timestampDate } from '@bufbuild/protobuf/wkt'
 import { createConnectQueryKey } from '@connectrpc/connect-query'
 
 import { slotItems } from '@/edition'
-import { parseAndFormatDate, parseAndFormatDateTime } from '@/lib/utils/date'
+import { customerDayOf } from '@/lib/utils/customerDay'
+import { formatDateOnly, parseAndFormatDate, parseAndFormatDateTime } from '@/lib/utils/date'
 import { getUpcomingInvoice } from '@/rpc/api/subscriptions/v1/subscriptions-SubscriptionsService_connectquery'
 import { CreditGrantSource, LedgerEntryType } from '@/rpc/api/wallets/v1/models_pb'
 import {
@@ -50,6 +51,10 @@ export const ledgerMovementLabel = (row: CustomerLedgerEntry): string =>
 
 export const formatDate = (timestamp?: Timestamp) =>
   timestamp ? parseAndFormatDate(timestampDate(timestamp).toISOString()) : ''
+
+/** The customer's day an instant falls on, in words. */
+export const formatCustomerDate = (timestamp: Timestamp | undefined, timeZone?: string) =>
+  timestamp ? formatDateOnly(customerDayOf(timestampDate(timestamp), timeZone)) : ''
 
 export const formatDateTime = (timestamp?: Timestamp) =>
   timestamp ? parseAndFormatDateTime(timestampDate(timestamp).toISOString()) : ''

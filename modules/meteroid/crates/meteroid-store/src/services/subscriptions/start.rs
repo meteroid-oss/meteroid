@@ -7,7 +7,6 @@ use crate::services::Services;
 use crate::services::credit::coupon_grant::{
     has_started, mint_started_subscription_coupon_credit_tx,
 };
-use crate::services::evaluate::bill::midnight;
 use crate::store::PgConn;
 use chrono::{DateTime, NaiveDate, Utc};
 use common_domain::actor::Actor;
@@ -68,37 +67,15 @@ pub(in crate::services) async fn mark_subscription_started_tx(
     .await
 }
 
-/// `mark_subscription_started_tx` at `at`, the moment it starts in business time: the clock, or
-/// a replay's moment.
+/// The subscription row's own start: the one writer of these row updates.
 #[allow(clippy::disallowed_methods)]
-pub(in crate::services) async fn mark_subscription_started_at_tx(
+async fn write_start(
     conn: &mut PgConn,
-    services: &Services,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
+    end_date: Option<NaiveDate>,
     transition: StartTransition,
-    at: DateTime<Utc>,
 ) -> StoreResult<()> {
-    let before = SubscriptionRow::get_subscription_by_id(conn, &tenant_id, subscription_id)
-        .await
-        .map_err(Into::<Report<StoreError>>::into)?
-        .subscription;
-    if let StartTransition::Activate { by, .. } = &transition
-        && at < midnight(before.start_date)
-    {
-        return settle_start_before_its_date_tx(conn, services, &before, *by, at).await;
-    }
-    let starts_trial = match &transition {
-        StartTransition::Activate { status, .. } => *status == SubscriptionStatusEnum::TrialActive,
-        StartTransition::TrialExpiredToActive { .. } => false,
-        StartTransition::Cycle(patch) => patch.status == Some(SubscriptionStatusEnum::TrialActive),
-    };
-    let settled_by = match &transition {
-        StartTransition::Activate { by, .. } => Some(*by),
-        StartTransition::TrialExpiredToActive { .. } => Some(StartSettledBy::Payment),
-        StartTransition::Cycle(_) => None,
-    };
-    let end_date = before.end_date;
     match transition {
         StartTransition::Activate {
             current_period_start,
@@ -141,6 +118,47 @@ pub(in crate::services) async fn mark_subscription_started_at_tx(
         }
     }
     .map_err(Into::<Report<StoreError>>::into)?;
+    Ok(())
+}
+
+/// `mark_subscription_started_tx` at `at`, the moment it starts in business time: the clock, or
+/// a replay's moment.
+pub(in crate::services) async fn mark_subscription_started_at_tx(
+    conn: &mut PgConn,
+    services: &Services,
+    tenant_id: TenantId,
+    subscription_id: SubscriptionId,
+    transition: StartTransition,
+    at: DateTime<Utc>,
+) -> StoreResult<()> {
+    let displayed = SubscriptionRow::get_subscription_by_id(conn, &tenant_id, subscription_id)
+        .await
+        .map_err(Into::<Report<StoreError>>::into)?;
+    let timezone_history = displayed.timezone_history()?;
+    let before = displayed.subscription;
+    if let StartTransition::Activate { by, .. } = &transition
+        && at < timezone_history.start_of(before.start_date)
+    {
+        return settle_start_before_its_date_tx(conn, services, &before, *by, at).await;
+    }
+    let starts_trial = match &transition {
+        StartTransition::Activate { status, .. } => *status == SubscriptionStatusEnum::TrialActive,
+        StartTransition::TrialExpiredToActive { .. } => false,
+        StartTransition::Cycle(patch) => patch.status == Some(SubscriptionStatusEnum::TrialActive),
+    };
+    let settled_by = match &transition {
+        StartTransition::Activate { by, .. } => Some(*by),
+        StartTransition::TrialExpiredToActive { .. } => Some(StartSettledBy::Payment),
+        StartTransition::Cycle(_) => None,
+    };
+    write_start(
+        conn,
+        tenant_id,
+        subscription_id,
+        before.end_date,
+        transition,
+    )
+    .await?;
     if let Some(by) = settled_by {
         settle_start_at_tx(conn, tenant_id, subscription_id, by, at).await?;
     }
@@ -239,11 +257,6 @@ impl crate::services::ServicesEdge {
                 "a subscription cannot be started at a future moment".to_owned(),
             )));
         }
-        if start.date_naive() != subscription.subscription.start_date {
-            return Err(Report::new(StoreError::InvalidArgument(
-                "a subscription is started on its start date".to_owned(),
-            )));
-        }
         let mut conn = self.store.get_conn().await?;
         let actor = &actor;
         let subscription = &subscription;
@@ -263,6 +276,13 @@ impl crate::services::ServicesEdge {
                     let details = services.build_subscription_details(&batch, &context)?;
                     let mut processed = Vec::with_capacity(details.len());
                     for sub in details {
+                        if sub.customer.timezone_history.day_of(start)
+                            != sub.subscription.start_date
+                        {
+                            return Err(Report::new(StoreError::InvalidArgument(
+                                "a subscription is started on its start date".to_owned(),
+                            )));
+                        }
                         let payment = services.setup_payment_provider(&sub, &context)?;
                         let mut one = services
                             .process_subscription(&sub, &payment, &context, tenant_id, None)?;

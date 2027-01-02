@@ -60,6 +60,7 @@ async fn replace_uber_card(env: &TestEnv) {
             Actor::System,
             TENANT_ID,
             CustomerPatch {
+                scheduled_timezone_change: None,
                 id: CUST_UBER_ID,
                 name: None,
                 alias: None,

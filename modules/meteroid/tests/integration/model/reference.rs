@@ -2,6 +2,7 @@
 //! grants, invoices, payments and credit notes, computed straight from DECISIONS (Untaxed, USD).
 //! Every rule cites its decision; nothing here is shared with the engine.
 use chrono::{DateTime, Duration, Months, NaiveDate, NaiveTime, Utc};
+use common_domain::timezone::{UtcDay, UtcDayOf};
 
 pub type At = DateTime<Utc>;
 
@@ -13,7 +14,7 @@ const WELCOME_DAYS: i64 = 90;
 const PROMO_DAYS: i64 = 25;
 
 pub fn midnight(day: NaiveDate) -> At {
-    day.and_time(NaiveTime::MIN).and_utc()
+    day.utc_and_time(NaiveTime::MIN).and_utc()
 }
 
 /// The end of a subscription's `cycle`-th period: periods are anchored on its start day.
@@ -859,7 +860,7 @@ impl Model {
                 self.welcome(invoice, s, at, at);
             }
             let sub = &mut self.subs[s];
-            sub.period_start = at.date_naive();
+            sub.period_start = at.utc_day();
             sub.period_end = end;
             sub.cycle += 1;
             sub.scheduled = None;
@@ -1208,7 +1209,7 @@ impl Model {
     }
 
     /// A promotional-credit code: once per customer, customer-wide, expiring 25 days after the
-    /// redemption (R19, OQ20).
+    /// redemption rounded up to the next midnight (R19, OQ20).
     fn redeem(&mut self, at: At) -> Result<(), Refused> {
         if self.promo_redeemed {
             return Err(Refused("already redeemed"));
@@ -1221,7 +1222,7 @@ impl Model {
             face: PROMO,
             remaining: PROMO,
             effective: at,
-            expires: Some(at + Duration::days(PROMO_DAYS)),
+            expires: Some(next_midnight(at + Duration::days(PROMO_DAYS))),
             ends: None,
             invoice: None,
             reversed: 0,
@@ -1346,5 +1347,15 @@ impl Model {
             self.late_event(sub, day, late);
         }
         self.sweep(bound + DOCUMENTS);
+    }
+}
+
+/// `at`, or the next UTC midnight when it falls mid-day: credit lapses as a day starts.
+fn next_midnight(at: At) -> At {
+    let midnight = at.utc_day().utc_and_time(chrono::NaiveTime::MIN).and_utc();
+    if midnight == at {
+        at
+    } else {
+        midnight + Duration::days(1)
     }
 }

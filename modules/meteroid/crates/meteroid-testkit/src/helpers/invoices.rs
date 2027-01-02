@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use common_domain::actor::Actor;
 use common_domain::ids::{CreditGrantId, InvoiceId};
+use common_domain::timezone::Timezone;
 use meteroid::workers::pgmq::processors::run_once_invoice_orchestration;
 use meteroid_domain::enums::{InvoicePaymentStatus, InvoiceStatusEnum, InvoiceType};
 use meteroid_domain::{
@@ -72,7 +73,7 @@ pub async fn draft(setup: &MeteroidSetup, lines: Vec<LineItem>) -> TestResult<In
     let total: i64 = lines.iter().map(|line| line.amount_total).sum();
     let subtotal: i64 = lines.iter().map(|line| line.amount_subtotal).sum();
     let tax: i64 = lines.iter().map(|line| line.tax_amount).sum();
-    let today = common_clock::now().date_naive();
+    let today = Timezone::UTC.day_of(common_clock::now());
     setup
         .store
         .insert_invoice(InvoiceNew {
@@ -225,7 +226,7 @@ pub async fn taxed_draft(
         .map(|line| line.amount_subtotal - line.taxable_amount)
         .sum();
     let tax_breakdown = breakdown_of(&lines);
-    let today = common_clock::now().date_naive();
+    let today = Timezone::UTC.day_of(common_clock::now());
     setup
         .store
         .insert_invoice(InvoiceNew {

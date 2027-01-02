@@ -56,7 +56,12 @@ impl Services {
         let Some(period_end) = details.subscription.current_period_end else {
             return Ok(None);
         };
-        let elapsed = elapsed_fraction(period_start, period_end, now);
+        let elapsed = elapsed_fraction(
+            &details.subscription.timezone_history,
+            period_start,
+            period_end,
+            now,
+        );
         let (invoice_details, invoice_date) = upcoming_invoice_details(&details);
         let (upcoming, true_up) = {
             let mut conn = self.store.get_conn().await?;

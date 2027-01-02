@@ -121,8 +121,9 @@ impl Services {
 
                 let slot = services.extract_slot(&subscription_details, charge)?;
 
+                let timezone_history = &subscription.timezone_history;
                 let now = at_ts.unwrap_or(common_clock::now().naive_utc());
-                let now_date = now.date();
+                let now_date = timezone_history.day_of(now.and_utc());
                 let renewals = services
                     .slot_period_end(conn, &subscription_details, slot.quantity_id, now_date)
                     .await?;
@@ -130,7 +131,7 @@ impl Services {
 
                 let customer_id = subscription.customer_id;
 
-                let at = now.min(period_end.and_time(chrono::NaiveTime::MIN));
+                let at = now.min(timezone_history.start_of(period_end).naive_utc());
                 let active = SlotTransactionRow::fetch_by_subscription_id_and_quantity_locked(
                     conn,
                     lock,
@@ -170,7 +171,7 @@ impl Services {
                             invoice_id: None,
                             prorated_amount: None,
                             slots_active: true,
-                            effective_date: at.date(),
+                            effective_date: timezone_history.day_of(at.and_utc()),
                             deferred: false,
                         });
                     }
@@ -207,7 +208,7 @@ impl Services {
                                 &meteroid_domain::entity_activity::Actor::System,
                                 tenant_id,
                                 subscription_id,
-                                crate::services::evaluate::bill::midnight(now_date),
+                                timezone_history.start_of(now_date),
                             )
                             .await?;
                         // Removed at once, their unused time goes back on notes (R-108, R-120).
@@ -218,6 +219,7 @@ impl Services {
                                 subscription,
                                 &subscription_details.customer,
                                 &crate::services::evaluate::change::Change::of_rows(
+                                    timezone_history,
                                     now_date,
                                     crate::services::evaluate::change::GiveBack::LatestFirst,
                                     "seats",
@@ -236,7 +238,11 @@ impl Services {
                         invoice_id: None,
                         prorated_amount: None,
                         slots_active: true,
-                        effective_date: if deferred { period_end } else { at.date() },
+                        effective_date: if deferred {
+                            period_end
+                        } else {
+                            timezone_history.day_of(at.and_utc())
+                        },
                         deferred,
                     }
                 } else {
@@ -390,6 +396,7 @@ impl Services {
             conn,
             details.subscription.tenant_id,
             details.subscription.id,
+            &details.subscription.timezone_history,
             on,
             &bought,
         )
@@ -609,7 +616,10 @@ impl Services {
                 &meteroid_domain::entity_activity::Actor::System,
                 tenant_id,
                 subscription_id,
-                crate::services::evaluate::bill::midnight(start_date),
+                subscription_details
+                    .subscription
+                    .timezone_history
+                    .start_of(start_date),
             )
             .await?;
             let new_mrr =
@@ -847,7 +857,10 @@ impl Services {
                     .await?;
 
                     let now = at_ts.unwrap_or(common_clock::now().naive_utc());
-                    let now_date = now.date();
+                    let now_date = subscription_details
+                        .subscription
+                        .timezone_history
+                        .day_of(now.and_utc());
 
                     let slot = self.extract_slot(&subscription_details, charge)?;
                     let renewals = self

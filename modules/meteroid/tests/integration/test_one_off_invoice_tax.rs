@@ -24,6 +24,7 @@ fn tax_patch(
     custom_taxes: Vec<CustomerTaxRate>,
 ) -> CustomerPatch {
     CustomerPatch {
+        scheduled_timezone_change: None,
         id,
         name: None,
         alias: None,

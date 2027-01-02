@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use chrono::{DateTime, Days, NaiveDate, NaiveTime, Utc};
+use chrono::{Days, NaiveDate, Utc};
 use common_domain::actor::Actor;
 use common_domain::ids::{CreditUnitId, SubscriptionId, TenantId};
 use meteroid_domain::errors::StoreError;
@@ -67,6 +67,7 @@ impl Changes<'_> {
                 stored
             }
         };
+        let timezone_history = stored.timezone_history;
         match &change.to {
             ChangeTo::Plan {
                 plan_name,
@@ -84,7 +85,7 @@ impl Changes<'_> {
                             subscription_id,
                             target.version.id.into(),
                             params,
-                            midnight(on),
+                            timezone_history.start_of(on),
                         ))
                         .await?;
                     }
@@ -107,8 +108,8 @@ impl Changes<'_> {
             ChangeTo::Seats(seats) => {
                 let held = self.plan(planned.plan_on(on))?;
                 let asked = match timing {
-                    ChangeTiming::Immediate => midnight(on),
-                    ChangeTiming::AtRenewal => midnight(
+                    ChangeTiming::Immediate => timezone_history.start_of(on),
+                    ChangeTiming::AtRenewal => timezone_history.start_of(
                         on.checked_sub_days(Days::new(ASKED_DAYS_AHEAD))
                             .unwrap_or(on)
                             .max(stored.current_period_start),
@@ -176,7 +177,7 @@ impl Changes<'_> {
             Box::pin(self.services.bill_subscription_period_at(
                 self.tenant_id,
                 subscription_id,
-                midnight(next),
+                stored.timezone_history.start_of(next),
                 InvoiceDelivery::Normal,
             ))
             .await?;
@@ -196,7 +197,7 @@ impl Changes<'_> {
             .store
             .get_subscription(self.tenant_id, subscription_id)
             .await?;
-        let today = self.today.max(Utc::now().date_naive());
+        let today = self.today.max(stored.timezone_history.day_of(Utc::now()));
         let term_end = term
             .end_after(on, u32::from(stored.billing_day_anchor), today)
             .ok_or_else(|| {
@@ -275,10 +276,6 @@ impl Changes<'_> {
             .get(name)
             .ok_or_else(|| StoreError::ValueNotFound(format!("Plan was not found : {name}")).into())
     }
-}
-
-fn midnight(day: NaiveDate) -> DateTime<Utc> {
-    day.and_time(NaiveTime::MIN).and_utc()
 }
 
 fn seats_component(plan: &FullPlan) -> Option<&meteroid_domain::price_components::PriceComponent> {

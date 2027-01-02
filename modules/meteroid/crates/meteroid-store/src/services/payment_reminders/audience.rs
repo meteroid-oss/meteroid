@@ -304,7 +304,9 @@ fn bound_query<'a>(
         };
     }
     if binds_today {
-        query = query.bind::<sql_types::Date, _>(common_clock::now().date_naive());
+        query = query.bind::<sql_types::Date, _>(
+            common_domain::timezone::Timezone::UTC.day_of(common_clock::now()),
+        );
     }
     query
 }

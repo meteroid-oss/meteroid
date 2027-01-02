@@ -35,6 +35,7 @@ pub async fn add_customer(clients: &AllClients) {
             signup_product_family_id: None,
             signup_levels: vec![],
             data: Some(api::customers::v1::CustomerNew {
+                timezone: None,
                 name: "Live customer".to_string(),
                 customer_type: api::customers::v1::CustomerType::Company as i32,
                 first_name: None,

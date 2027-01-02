@@ -15,6 +15,7 @@ use super::s14_overpayment::{
     charge_back, collect, fail_late, overpaid, overpayment, provider_payment, reinstate,
 };
 use crate::helpers::invoice_lines::line;
+use common_domain::timezone::UtcDayOf;
 
 /// Wires 5000 of the 30000 back to the customer by hand, without a credit note: the excess.
 async fn refund_the_excess_by_wire(h: &Halyard, invoice: common_domain::ids::InvoiceId) {
@@ -195,7 +196,7 @@ async fn s21_credit_given_back_after_a_dispute_and_taken_again_is_not_booked_twi
     let spent = one_off(&h, customer, vec![line("Support", 2_000, false)], at(9, 20)).await;
     let external_id = provider_payment(&h, adjustment).await;
     charge_back(&h, &external_id, at(9, 22)).await;
-    let today = chrono::Utc::now().date_naive();
+    let today = chrono::Utc::now().utc_day();
     let before = h.revenue(customer, today).await;
 
     h.store()

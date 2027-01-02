@@ -27,6 +27,14 @@ pub trait JsonFieldExtractor {
             .and_then(|s| NaiveDateTime::parse_from_str(&s, "%Y-%m-%d %H:%M:%S%.f").ok())
             .map(|dt| dt.and_utc())
     }
+
+    /// A time read with `date_time_output_format = 'iso'`, which ClickHouse prints in UTC
+    /// whatever the column's zone.
+    fn get_instant(&self, field: &str) -> Option<DateTime<Utc>> {
+        self.get_string(field)
+            .and_then(|s| DateTime::parse_from_rfc3339(&s).ok())
+            .map(|at| at.with_timezone(&Utc))
+    }
 }
 
 impl JsonFieldExtractor for serde_json::Value {

@@ -2,7 +2,8 @@
 
 use crate::errors::StoreError;
 use billing_core::payment_terms::{due_on, net_terms_until, overridden_net_terms};
-use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
+use chrono::{NaiveDate, NaiveDateTime};
+use common_domain::timezone::Timezone;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PaymentTerms {
@@ -65,15 +66,15 @@ impl PaymentTerms {
         overridden_at: Option<NaiveDateTime>,
     ) -> Self {
         let inherited = Self::following(invoice_date, net_terms);
-        match (due_at, overridden_at) {
-            (Some(due_at), Some(_)) => Self {
-                net_terms: net_terms_until(invoice_date, due_at.date()),
-                due_on: due_at.date(),
+        match (due_at.map(Self::due_day_of), overridden_at) {
+            (Some(due_on), Some(_)) => Self {
+                net_terms: net_terms_until(invoice_date, due_on),
+                due_on,
                 overridden_at,
                 ..inherited
             },
-            (Some(due_at), None) => Self {
-                due_on: due_at.date(),
+            (Some(due_on), None) => Self {
+                due_on,
                 ..inherited
             },
             (None, _) => inherited,
@@ -122,9 +123,25 @@ impl PaymentTerms {
         self.overridden_at
     }
 
-    /// Midnight of the day it is due.
+    /// The `due_at` column's value for the day it is due.
     pub fn due_at(&self) -> NaiveDateTime {
-        self.due_on.and_time(NaiveTime::MIN)
+        Timezone::UTC.start_of(self.due_on).naive_utc()
+    }
+
+    /// The day a `due_at` column holds. The column stores the due day at UTC midnight: a date of
+    /// the customer's calendar, not the instant it falls due, so it is never read in the
+    /// customer's timezone. Compare it with the customer's day (`timezone_history.day_of(now)`),
+    /// and in SQL compare `due_at::date` with
+    /// `billing_day(customer_zone_at(customer.timezone, customer.timezone_history, now), now)`.
+    pub fn due_day_of(due_at: NaiveDateTime) -> NaiveDate {
+        Timezone::UTC.day_of(due_at.and_utc())
+    }
+
+    /// Whole days `today` (the customer's) is past the due day a `due_at` column holds: 0 on or
+    /// before it.
+    pub fn days_past_due(due_at: NaiveDateTime, today: NaiveDate) -> u32 {
+        let days = (today - Self::due_day_of(due_at)).num_days();
+        u32::try_from(days).unwrap_or(if days < 0 { 0 } else { u32::MAX })
     }
 }
 
@@ -137,7 +154,7 @@ mod tests {
     }
 
     fn at(d: NaiveDate) -> NaiveDateTime {
-        d.and_time(NaiveTime::MIN)
+        Timezone::UTC.start_of(d).naive_utc()
     }
 
     /// Rules: R-218

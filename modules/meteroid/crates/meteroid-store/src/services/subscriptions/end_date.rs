@@ -39,7 +39,14 @@ async fn due_charges(
     end_date: Option<NaiveDate>,
 ) -> StoreResult<Vec<(ChargeKey, (NaiveDate, NaiveDate))>> {
     let sub = &details.subscription;
-    let mut loaded = load_facts(conn, sub.tenant_id, sub.id, now.date_naive(), None).await?;
+    let mut loaded = load_facts(
+        conn,
+        sub.tenant_id,
+        sub.id,
+        sub.timezone_history.day_of(now),
+        None,
+    )
+    .await?;
     loaded.facts.end_date = end_date;
     let evaluation = billing_core::evaluate::evaluate(&loaded.facts, now, None, &StorePricer)
         .map_err(pricing_error)?;
@@ -60,7 +67,7 @@ pub(in crate::services) async fn check_end_date(
     now: DateTime<Utc>,
 ) -> StoreResult<()> {
     let sub = &details.subscription;
-    let today = now.date_naive();
+    let today = sub.timezone_history.day_of(now);
     if matches!(
         sub.status,
         SubscriptionStatusEnum::Cancelled
@@ -196,6 +203,7 @@ impl Services {
             check_end_date(conn, &details, end_date, now).await?;
             crate::services::subscriptions::phases::refuse_end_date_over_timeline_tx(
                 conn,
+                lock.timezone_history(),
                 tenant_id,
                 subscription_id,
                 end_date,

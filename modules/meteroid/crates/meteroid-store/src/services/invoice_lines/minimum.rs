@@ -1002,12 +1002,12 @@ async fn phase_set_minimum_since(
         diesel_models::enums::SubscriptionChangeKindEnum::Phase,
         common_clock::now()
             .naive_utc()
-            .max(on.and_time(chrono::NaiveTime::MIN)),
+            .max(sub.timezone_history.start_of(on).naive_utc()),
     )
     .await
     .map_err(Into::<Report<StoreError>>::into)?;
     Ok(changes.into_iter().any(|change| {
-        change.effective_at.date() >= on
+        sub.timezone_history.day_of(change.effective_at.and_utc()) >= on
             && change
                 .written_facts
                 .and_then(|written| written.get("minimum").and_then(serde_json::Value::as_bool))

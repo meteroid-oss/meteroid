@@ -2885,7 +2885,7 @@ async fn fill_mrr(
     let rows = diesel_models::plans::PlanMrrRow::list_by_plan_ids(conn, tenant_id, &ids)
         .await
         .map_err(Into::<Report<StoreError>>::into)?;
-    let today = common_clock::now().date_naive();
+    let today = common_domain::timezone::Timezone::UTC.day_of(common_clock::now());
     let fx = crate::services::fx::reporting_fx(store, tenant_id, today).await?;
     let precision = Currencies::resolve_currency_precision(fx.target()).unwrap_or(2);
     let mut cents: HashMap<PlanId, i64> = HashMap::new();

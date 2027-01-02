@@ -53,6 +53,7 @@ import {
 import { CONTAINER, QUIET_BUTTON, ROW_MENU } from '@/features/pricing/lines/editorStyles'
 import { useResourceChips } from '@/features/resources/hooks'
 import { PeriodUsageBar } from '@/features/subscriptions/PeriodUsageBar'
+import { useCustomerCalendar } from '@/hooks/useCustomerCalendar'
 import { useQuery } from '@/lib/connectrpc'
 import { parseAndFormatDateTime } from '@/lib/utils/date'
 import {
@@ -638,11 +639,12 @@ const WalletPeriodUsage = ({
   const usage = useQuery(listWalletDailyUsageCost, walletDailyUsageInput(wallet, scope, 'current'))
   const useProjection = slotItems('customerWallet.live')[0]?.useProjection ?? noProjection
   const projection = useProjection({ wallet, subscriptionIds, subscriptionLabel })
+  const { today } = useCustomerCalendar(wallet.customerId)
   if (usage.isError) return <PeriodUsageUnavailable reason="error" />
-  if (!usage.data) return null
+  if (!usage.data || !today) return null
   const used = dailyUsageTotal(usage.data.rows)
   const since = subscriptions.map(subscription => subscription.start).sort()[0]
-  const credit = periodCreditGranted(wallet.grants, since, new Date(), scope)
+  const credit = periodCreditGranted(wallet.grants, since, today, scope)
   const utilization = periodUtilization(used, credit)
   // An idle wallet shows no bar: an empty one reads as noise.
   if (used === 0n && !projection?.projected && !utilization) return null

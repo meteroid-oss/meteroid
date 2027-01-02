@@ -790,14 +790,16 @@ pub(in crate::services) async fn redeem_tx(
             &redemption.tenant_id,
             redemption.subscription_id,
         )
-        .await)?
-        .subscription;
+        .await)?;
+        let timezone_history = row.timezone_history()?;
+        let row = row.subscription;
         let owner = Owner {
             id: row.id,
             tenant_id: row.tenant_id,
             customer_id: row.customer_id,
             current_period_start: row.current_period_start,
             billing_day_anchor: row.billing_day_anchor.max(0) as u32,
+            timezone_history: timezone_history.clone(),
         };
         let (start_on, billing_start_on, discounts) = match redemption.anchoring {
             Anchoring::Created => {
@@ -814,7 +816,7 @@ pub(in crate::services) async fn redeem_tx(
                 )
             }
             Anchoring::Running { discounts_from } => (
-                at.date_naive(),
+                timezone_history.day_of(at),
                 discounts_from,
                 DiscountStart::From(discounts_from),
             ),
@@ -852,7 +854,7 @@ pub(in crate::services) async fn redeem_tx(
                 let application = insert_application_tx(
                     conn,
                     actor,
-                    owner,
+                    owner.clone(),
                     offer.id,
                     Some(coupon.id),
                     redemption.source,
@@ -939,6 +941,7 @@ pub(in crate::services) async fn redeem_tx(
                             grant.id,
                             GrantTarget::AppliedCoupon(applied.id),
                             grant.window.ends_at(
+                                &timezone_history,
                                 grant.kind(),
                                 application.start_on,
                                 application.billing_start_on,

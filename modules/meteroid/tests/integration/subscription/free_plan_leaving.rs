@@ -18,6 +18,7 @@ use rust_decimal_macros::dec;
 use crate::data::ids::*;
 use crate::data::plans::{PlanSeed, SeedComp};
 use crate::harness::{TestEnv, subscription, test_env};
+use common_domain::timezone::UtcDay;
 
 fn day(d: u32) -> chrono::NaiveDate {
     chrono::NaiveDate::from_ymd_opt(2025, 1, d).unwrap()
@@ -28,7 +29,7 @@ fn date(m: u32, d: u32) -> chrono::NaiveDate {
 }
 
 fn noon(m: u32, d: u32) -> chrono::DateTime<chrono::Utc> {
-    date(m, d).and_hms_opt(12, 0, 0).unwrap().and_utc()
+    date(m, d).utc_and_hms_opt(12, 0, 0).unwrap().and_utc()
 }
 
 fn refused(err: &error_stack::Report<StoreError>, says: &str) -> bool {
@@ -103,6 +104,7 @@ pub(super) async fn customer_without_currency(env: &TestEnv, name: &str) -> Cust
         .insert_customer(
             Actor::System,
             meteroid_domain::CustomerNew {
+                timezone: None,
                 name: name.to_string(),
                 customer_type: meteroid_domain::enums::CustomerType::Company,
                 first_name: None,
@@ -142,6 +144,7 @@ pub(super) async fn set_currency(env: &TestEnv, customer: CustomerId, currency: 
             Actor::System,
             TENANT_ID,
             meteroid_domain::CustomerPatch {
+                scheduled_timezone_change: None,
                 id: customer,
                 name: None,
                 alias: None,

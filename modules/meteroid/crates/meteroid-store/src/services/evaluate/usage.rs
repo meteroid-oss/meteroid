@@ -148,7 +148,7 @@ impl BreakdownRead {
                 .rate_card
                 .clone()
                 .map(|card| billing_core::pricing::CardRates {
-                    on: from.date_naive(),
+                    on: fee.timezone_history.day_of(from),
                     ..card
                 }),
         })

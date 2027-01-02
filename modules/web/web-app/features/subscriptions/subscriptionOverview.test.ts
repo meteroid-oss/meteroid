@@ -84,8 +84,8 @@ const grant = (init: {
   status: init.status ?? CreditGrantStatus.ACTIVE,
   source: CreditGrantSource.PURCHASE,
   reason: init.reason ?? '',
-  expiresAt: init.expiresAt ? timestampFromDate(utc(init.expiresAt)) : undefined,
-  effectiveAt: init.effectiveAt ? timestampFromDate(utc(init.effectiveAt)) : undefined,
+  expiresAt: init.expiresAt && `${init.expiresAt}+00:00`,
+  effectiveAt: init.effectiveAt ? `${init.effectiveAt}+00:00` : '',
 })
 
 // Tessera Health on Scale: $550 on account − $150 unbilled = $400 balance.
@@ -94,7 +94,6 @@ const tessera = wallet({
   live: live(40000n, 15000n),
   grants: [grant({ remaining: 55000n, expiresAt: '2026-10-29T00:00:00' })],
 })
-const scalePeriod = { periodStart: '2026-09-29T00:00:00Z', periodEnd: '2026-10-29T00:00:00Z' }
 
 describe('ledger credit of a subscription', () => {
   const shared = wallet({
@@ -148,7 +147,7 @@ describe('credit row formatting', () => {
 
 describe('creditNote', () => {
   it('announces the reset of a period-bound pack (Scale)', () => {
-    const note = creditNote(tessera, scalePeriod.periodEnd, { refill: 55000n })
+    const note = creditNote(tessera, '2026-10-29', { refill: 55000n })
     expect(note).toMatch(
       new RegExp(`^Unused credit expires Oct 29${year} · resets to \\$550\\.00$`)
     )
@@ -166,7 +165,7 @@ describe('creditNote', () => {
       },
       grants: [grant({ remaining: 5000n, expiresAt: '2026-10-16T00:00:00' })],
     })
-    const note = creditNote(studio, '2026-10-16T00:00:00Z', { rollover: { max: 1000n } })
+    const note = creditNote(studio, '2026-10-16', { rollover: { max: 1000n } })
     expect(note).toMatch(
       new RegExp(`^Included credits expire Oct 16${year} · up to 1,000 roll over$`)
     )
@@ -187,8 +186,23 @@ describe('creditNote', () => {
         }),
       ],
     })
-    expect(creditNote(bonus, scalePeriod.periodEnd, {})).toMatch(
+    expect(creditNote(bonus, '2026-10-29', {})).toMatch(
       new RegExp(`^\\$10\\.00 free credit expires Oct 10${year}$`)
+    )
+  })
+
+  it("dates an expiry on the customer's calendar, not the instant's UTC day", () => {
+    // Istanbul's Oct 29 starts at 21:00 UTC on Oct 28.
+    const istanbul = wallet({
+      grants: [
+        {
+          ...grant({ remaining: 1000n, type: CreditGrantType.PROMOTIONAL }),
+          expiresAt: '2026-10-29T00:00:00+03:00',
+        },
+      ],
+    })
+    expect(creditNote(istanbul, '2026-10-29', {})).toMatch(
+      new RegExp(`^\\$10\\.00 free credit expires Oct 29${year}$`)
     )
   })
 })
@@ -276,6 +290,7 @@ describe('overdueDetails', () => {
       oldestOverdue: create(OverdueInvoiceSchema, {
         invoiceNumber: 'INV-0034',
         dueAt: '2026-10-08T00:00:00',
+        daysPastDue: 1,
         ...(failed && {
           lastFailureAt: '2026-10-08T09:00:00',
           lastFailureReason: 'card_declined',
@@ -285,7 +300,7 @@ describe('overdueDetails', () => {
     })
 
   it('names the oldest overdue invoice, then its failed payment and next retry', () => {
-    const lines = overdueDetails(receivables(4, true), asOf)
+    const lines = overdueDetails(receivables(4, true))
     expect(lines[0]).toBe('4 invoices overdue · oldest INV-0034, 1 day late.')
     expect(lines[1]).toMatch(
       new RegExp(`^Last payment attempt failed Oct 8${year}: card declined\\.$`)
@@ -294,13 +309,11 @@ describe('overdueDetails', () => {
   })
 
   it('says only how late a single invoice is when no payment failed', () => {
-    expect(overdueDetails(receivables(1, false), asOf)).toEqual(['INV-0034 is 1 day late.'])
+    expect(overdueDetails(receivables(1, false))).toEqual(['INV-0034 is 1 day late.'])
   })
 
   it('is empty when nothing is overdue', () => {
-    expect(
-      overdueDetails(create(SubscriptionReceivablesSchema, { currency: 'USD' }), asOf)
-    ).toEqual([])
+    expect(overdueDetails(create(SubscriptionReceivablesSchema, { currency: 'USD' }))).toEqual([])
   })
 })
 

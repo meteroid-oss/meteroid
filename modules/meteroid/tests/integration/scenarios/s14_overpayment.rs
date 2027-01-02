@@ -21,6 +21,7 @@ use super::kit::{
 };
 use super::s13_top_up_void_note_refund::{one_off, unrecovered};
 use crate::helpers::invoice_lines::line;
+use common_domain::timezone::UtcDayOf;
 
 /// Runs a mock provider webhook through the real dispatcher, as the gateway delivers it.
 pub(super) async fn deliver(h: &Halyard, payload: String) {
@@ -297,7 +298,7 @@ async fn s14_overpayment_failed_late_then_replaced_reinstates_the_same_grants() 
             "the overpayment nets to nothing billed"
         );
     }
-    if let Some(rev) = h.revenue(customer, chrono::Utc::now().date_naive()).await {
+    if let Some(rev) = h.revenue(customer, chrono::Utc::now().utc_day()).await {
         assert_eq!(
             (rev.billed, rev.recognized, rev.deferred()),
             (75_000, 25_000, 50_000)

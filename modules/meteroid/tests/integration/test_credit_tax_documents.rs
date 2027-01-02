@@ -8,6 +8,7 @@ use chrono::NaiveDate;
 use common_domain::actor::Actor;
 use common_domain::country::CountryCode;
 use common_domain::ids::{CreditGrantId, CustomerId, InvoiceId};
+use common_domain::timezone::UtcDayOf;
 use diesel_models::enums::CustomerTaxStatusEnum;
 use meteroid::services::invoice_rendering::InvoicePreviewRenderingService;
 use meteroid_domain::enums::{InvoicePaymentStatus, InvoiceStatusEnum, InvoiceType};
@@ -81,6 +82,7 @@ async fn customer(setup: &MeteroidSetup, country: Option<&str>) -> TestResult<Cu
         })
         .transpose()?;
     CustomerRowNew {
+        timezone: common_domain::timezone::Timezone::UTC,
         id,
         name: "Client SARL".to_string(),
         created_at: Some(chrono::Utc::now().naive_utc()),
@@ -240,7 +242,7 @@ async fn draft(
         .get_invoicing_entity(TENANT_ID, Some(INVOICING_ENTITY_ID))
         .await
         .map_err(test_error)?;
-    let today = chrono::Utc::now().date_naive();
+    let today = chrono::Utc::now().utc_day();
     setup
         .store
         .insert_invoice(InvoiceNew {
@@ -470,7 +472,7 @@ async fn oneoff_content(
     setup
         .services
         .compute_oneoff_invoice_for_test(
-            chrono::Utc::now().date_naive(),
+            chrono::Utc::now().utc_day(),
             lines,
             &entity,
             &customer,

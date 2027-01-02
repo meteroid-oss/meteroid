@@ -7,6 +7,7 @@ use common_domain::country::CountryCode;
 use common_domain::ids::{
     AliasOr, BaseId, CheckoutSessionId, CustomerId, OfferId, ProductId, TenantId,
 };
+use common_domain::timezone::Timezone;
 use error_stack::Report;
 use license_protocol::protocol::PurchaseRequest;
 use meteroid_domain::checkout_sessions::{
@@ -148,6 +149,8 @@ pub struct StartPurchase {
     pub levels: Vec<ChosenLevel>,
     /// `utm_*` parameters and referrer the page was opened with, recorded as the first touch.
     pub attribution: std::collections::BTreeMap<String, String>,
+    /// The buyer's browser timezone; none, or one not known: the invoicing entity's.
+    pub timezone: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -1002,6 +1005,8 @@ struct ValidatedBuyer {
     address: Address,
     vat_number: Option<String>,
     legal_number: Option<String>,
+    /// None: the invoicing entity's.
+    timezone: Option<Timezone>,
 }
 
 /// Trimmed, `None` when blank.
@@ -1101,6 +1106,12 @@ fn validate(input: &StartPurchase) -> Result<ValidatedBuyer, PurchaseError> {
         }
     };
 
+    // A browser's zone a buyer cannot fix never refuses the purchase.
+    let timezone = input
+        .timezone
+        .as_deref()
+        .and_then(|name| name.parse::<Timezone>().ok());
+
     Ok(ValidatedBuyer {
         email,
         customer_type,
@@ -1110,6 +1121,7 @@ fn validate(input: &StartPurchase) -> Result<ValidatedBuyer, PurchaseError> {
         address,
         vat_number,
         legal_number,
+        timezone,
     })
 }
 
@@ -1266,6 +1278,7 @@ fn checkout_arrival(attribution: &std::collections::BTreeMap<String, String>) ->
 
 fn new_customer(buyer: &ValidatedBuyer, currency: Option<&str>) -> CustomerNew {
     CustomerNew {
+        timezone: buyer.timezone,
         name: buyer.name.clone(),
         alias: None,
         billing_email: Some(buyer.email.clone()),
@@ -1295,6 +1308,7 @@ fn new_customer(buyer: &ValidatedBuyer, currency: Option<&str>) -> CustomerNew {
 /// What a resubmission may change: the buyer's identity, contact and billing details.
 fn customer_patch(id: CustomerId, buyer: &ValidatedBuyer) -> CustomerPatch {
     CustomerPatch {
+        scheduled_timezone_change: None,
         id,
         name: Some(buyer.name.clone()),
         alias: None,
@@ -1391,7 +1405,32 @@ mod tests {
             coupon_code: None,
             levels: vec![],
             attribution: Default::default(),
+            timezone: None,
         }
+    }
+
+    #[test]
+    fn a_browser_timezone_not_known_falls_back_to_the_entitys() {
+        let buyer = |timezone: Option<&str>| {
+            let mut purchase = input(
+                "ada@example.com",
+                Buyer::Company {
+                    name: "Acme".to_string(),
+                },
+                "FR",
+            );
+            purchase.address.line1 = Some("1 rue de Rivoli".to_string());
+            purchase.address.city = Some("Paris".to_string());
+            purchase.timezone = timezone.map(str::to_string);
+            validate(&purchase).expect("a valid buyer").timezone
+        };
+        assert_eq!(
+            buyer(Some("Europe/Istanbul")).map(Timezone::name),
+            Some("Europe/Istanbul")
+        );
+        assert_eq!(buyer(Some("Mars/Olympus")), None);
+        assert_eq!(buyer(Some("+03:00")), None);
+        assert_eq!(buyer(None), None);
     }
 
     #[test]

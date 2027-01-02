@@ -2,6 +2,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use common_domain::ids::{
     InvoiceId, PriceComponentId, SubscriptionId, SubscriptionPriceComponentId, TenantId,
 };
+use common_domain::timezone_history::TimezoneHistory;
 use diesel_models::invoices::InvoiceRow;
 use meteroid_domain::StoreResult;
 use meteroid_domain::enums::InvoiceType;
@@ -1045,6 +1046,7 @@ impl BilledSpan {
 /// invoice would, unless that invoice is live and billed up to it (R-016).
 pub(crate) async fn billed_at(
     conn: &mut PgConn,
+    timezone_history: &TimezoneHistory,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
     span: BilledSpan,
@@ -1053,7 +1055,7 @@ pub(crate) async fn billed_at(
     if span != BilledSpan::Final {
         return Ok((on, span));
     }
-    let ended = diesel_models::subscription_facts::SubscriptionEndingRow::list_of(
+    let cancelled_at = diesel_models::subscription_facts::SubscriptionEndingRow::list_of(
         conn,
         tenant_id,
         subscription_id,
@@ -1062,11 +1064,14 @@ pub(crate) async fn billed_at(
     .map_err(Into::<Report<StoreError>>::into)?
     .into_iter()
     .find(|row| row.kind == diesel_models::subscription_facts::ENDING_CANCEL)
-    .map(|row| row.at.date())
-    .filter(|ended| *ended < on);
-    let Some(ended) = ended else {
+    .map(|row| row.at);
+    let Some(cancelled_at) = cancelled_at else {
         return Ok((on, span));
     };
+    let ended = timezone_history.day_of(cancelled_at.and_utc());
+    if ended >= on {
+        return Ok((on, span));
+    }
     let live = Box::pin(InvoiceRow::find_existing_recurring_invoice(
         conn,
         tenant_id,

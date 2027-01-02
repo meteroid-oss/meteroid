@@ -38,7 +38,8 @@ use meteroid_grpc::meteroid::api::customers::v1::{
     customers_service_server::CustomersService,
 };
 use meteroid_grpc::meteroid::api::customers::v1::{
-    GetCustomerHierarchyRequest, GetCustomerHierarchyResponse,
+    GetCustomerHierarchyRequest, GetCustomerHierarchyResponse, GetEarliestTimezoneChangeDayRequest,
+    GetEarliestTimezoneChangeDayResponse,
 };
 use meteroid_grpc_mapping::customers::mapping::hierarchy::hierarchy_to_server;
 use meteroid_grpc_mapping::shared::electronic_address;
@@ -92,9 +93,13 @@ impl CustomerServiceComponents {
         {
             return Ok(HashMap::new());
         }
-        let fx = reporting_fx(&self.store, tenant_id, common_clock::now().date_naive())
-            .await
-            .map_err(Into::<CustomerApiError>::into)?;
+        let fx = reporting_fx(
+            &self.store,
+            tenant_id,
+            common_domain::timezone::Timezone::UTC.day_of(common_clock::now()),
+        )
+        .await
+        .map_err(Into::<CustomerApiError>::into)?;
         self.store
             .open_signals_by_customer(tenant_id, customer_ids, &fx)
             .await
@@ -139,6 +144,7 @@ impl CustomersService for CustomerServiceComponents {
             .ok_or(CustomerApiError::MissingArgument("no data".into()))?;
 
         let customer_new = CustomerNew {
+            timezone: meteroid_grpc_mapping::utils::timezone_from_proto(inner.timezone.clone())?,
             name: inner.name,
             customer_type: crate::customers::mapping::customer::customer_type_from_server(
                 inner.customer_type,
@@ -284,6 +290,10 @@ impl CustomersService for CustomerServiceComponents {
                 actor,
                 tenant_id,
                 CustomerPatch {
+                    scheduled_timezone_change:
+                        meteroid_grpc_mapping::utils::timezone_change_from_proto(
+                            customer.timezone_change.clone(),
+                        )?,
                     id: CustomerId::from_proto(&customer.id)?,
                     name: customer.name.clone(),
                     customer_type: customer
@@ -889,6 +899,30 @@ impl CustomersService for CustomerServiceComponents {
 
         Ok(Response::new(GetCustomerHierarchyResponse {
             hierarchy: Some(hierarchy_to_server(hierarchy)),
+        }))
+    }
+
+    #[tracing::instrument(skip_all)]
+    async fn get_earliest_timezone_change_day(
+        &self,
+        request: Request<GetEarliestTimezoneChangeDayRequest>,
+    ) -> Result<Response<GetEarliestTimezoneChangeDayResponse>, Status> {
+        let tenant_id = request.tenant()?;
+        let req = request.into_inner();
+        let customer_id = CustomerId::from_proto(&req.customer_id)?;
+        let timezone = req
+            .timezone
+            .parse::<common_domain::timezone::Timezone>()
+            .map_err(|e| CustomerApiError::InvalidArgument(e.to_string()))?;
+
+        let day = self
+            .store
+            .earliest_timezone_change_day(tenant_id, customer_id, timezone)
+            .await
+            .map_err(Into::<CustomerApiError>::into)?;
+
+        Ok(Response::new(GetEarliestTimezoneChangeDayResponse {
+            effective_on: day.to_string(),
         }))
     }
 }

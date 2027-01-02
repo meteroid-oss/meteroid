@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use chrono::{Datelike, NaiveDate};
 use common_domain::ids::{CustomerId, PlanId, TenantId};
+use common_domain::timezone::Timezone;
 use diesel_models::enums::MrrMovementType as DbMovementType;
 use diesel_models::revenue_stats::{CustomerNameRow, MrrLogRow, MrrMovementDayRow, RevenueDayRow};
 use error_stack::Report;
@@ -284,7 +285,7 @@ impl RevenueStats for PgRevenueStats {
         let tables = self
             .fx_tables(rows.iter().map(|r| r.date), reporting_currency)
             .await?;
-        let year = common_clock::now().date_naive().year();
+        let year = Timezone::UTC.day_of(common_clock::now()).year();
         let mut totals: HashMap<CustomerId, (i64, i64)> = HashMap::new();
         for row in rows
             .iter()

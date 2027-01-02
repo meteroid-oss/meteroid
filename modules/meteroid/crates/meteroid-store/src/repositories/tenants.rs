@@ -813,10 +813,10 @@ impl TenantInterface for Store {
 
     async fn count_subscriptions_pending_catchup(&self, tenant_id: TenantId) -> StoreResult<u64> {
         let mut conn = self.get_conn().await?;
-        let today = common_clock::now().naive_utc().date();
-
         diesel_models::subscriptions::SubscriptionRow::count_pending_billing_catchup(
-            &mut conn, tenant_id, today,
+            &mut conn,
+            tenant_id,
+            common_clock::now(),
         )
         .await
         .map_err(Into::into)

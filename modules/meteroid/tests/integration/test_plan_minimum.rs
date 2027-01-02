@@ -26,6 +26,7 @@ use std::sync::Arc;
 // Extra imports used by the tax / proration / trial regression tests below.
 use common_domain::country::CountryCode;
 use common_domain::ids::{BaseId, CustomerId, PlanVersionId, PriceComponentId, SubscriptionId};
+use common_domain::timezone::{UtcDay, UtcDayOf};
 use meteroid_domain::enums::TaxResolverEnum;
 use meteroid_domain::invoice_lines::ComputedInvoiceContent;
 use meteroid_domain::plan_minimums::MinimumScope;
@@ -1430,8 +1431,8 @@ async fn test_multiple_usage_components_below_minimum_keeps_consumption_lines() 
         data.insert(
             MockUsageDataParams {
                 metric_id,
-                period_start: start_date.and_time(NaiveTime::MIN),
-                period_end: period1_end.and_time(NaiveTime::MIN),
+                period_start: start_date.utc_and_time(NaiveTime::MIN),
+                period_end: period1_end.utc_and_time(NaiveTime::MIN),
             },
             UsageData {
                 data: vec![GroupedUsageData {
@@ -1439,8 +1440,8 @@ async fn test_multiple_usage_components_below_minimum_keeps_consumption_lines() 
                     dimensions: HashMap::new(),
                 }],
                 period: UsagePeriod {
-                    start: start_date.and_time(NaiveTime::MIN),
-                    end: period1_end.and_time(NaiveTime::MIN),
+                    start: start_date.utc_and_time(NaiveTime::MIN),
+                    end: period1_end.utc_and_time(NaiveTime::MIN),
                 },
             },
         );
@@ -1566,8 +1567,8 @@ async fn test_pure_usage_plan_real_pipeline_below_minimum_keeps_consumption_line
         data.insert(
             MockUsageDataParams {
                 metric_id,
-                period_start: start_date.and_time(NaiveTime::MIN),
-                period_end: period1_end.and_time(NaiveTime::MIN),
+                period_start: start_date.utc_and_time(NaiveTime::MIN),
+                period_end: period1_end.utc_and_time(NaiveTime::MIN),
             },
             UsageData {
                 data: vec![GroupedUsageData {
@@ -1575,8 +1576,8 @@ async fn test_pure_usage_plan_real_pipeline_below_minimum_keeps_consumption_line
                     dimensions: HashMap::new(),
                 }],
                 period: UsagePeriod {
-                    start: start_date.and_time(NaiveTime::MIN),
-                    end: period1_end.and_time(NaiveTime::MIN),
+                    start: start_date.utc_and_time(NaiveTime::MIN),
+                    end: period1_end.utc_and_time(NaiveTime::MIN),
                 },
             },
         );
@@ -1668,8 +1669,8 @@ async fn test_pure_usage_components_below_minimum_keeps_consumption_lines() {
         data.insert(
             MockUsageDataParams {
                 metric_id,
-                period_start: period0_start.and_time(NaiveTime::MIN),
-                period_end: period0_end.and_time(NaiveTime::MIN),
+                period_start: period0_start.utc_and_time(NaiveTime::MIN),
+                period_end: period0_end.utc_and_time(NaiveTime::MIN),
             },
             UsageData {
                 data: vec![GroupedUsageData {
@@ -1677,8 +1678,8 @@ async fn test_pure_usage_components_below_minimum_keeps_consumption_lines() {
                     dimensions: HashMap::new(),
                 }],
                 period: UsagePeriod {
-                    start: period0_start.and_time(NaiveTime::MIN),
-                    end: period0_end.and_time(NaiveTime::MIN),
+                    start: period0_start.utc_and_time(NaiveTime::MIN),
+                    end: period0_end.utc_and_time(NaiveTime::MIN),
                 },
             },
         );
@@ -1989,8 +1990,8 @@ async fn test_immediate_cancellation_bills_only_partial_current_period() {
         data.insert(
             MockUsageDataParams {
                 metric_id: METRIC_BANDWIDTH,
-                period_start: s.and_time(NaiveTime::MIN),
-                period_end: e.and_time(NaiveTime::MIN),
+                period_start: s.utc_and_time(NaiveTime::MIN),
+                period_end: e.utc_and_time(NaiveTime::MIN),
             },
             UsageData {
                 data: vec![GroupedUsageData {
@@ -1998,8 +1999,8 @@ async fn test_immediate_cancellation_bills_only_partial_current_period() {
                     dimensions: HashMap::new(),
                 }],
                 period: UsagePeriod {
-                    start: s.and_time(NaiveTime::MIN),
-                    end: e.and_time(NaiveTime::MIN),
+                    start: s.utc_and_time(NaiveTime::MIN),
+                    end: e.utc_and_time(NaiveTime::MIN),
                 },
             },
         );
@@ -2009,7 +2010,7 @@ async fn test_immediate_cancellation_bills_only_partial_current_period() {
         test_env_with_seed_and_usage(SeedLevel::PLANS, Arc::new(MockUsageClient { data })).await;
     let mut conn = env.conn().await;
     // The cancellation is requested on the day it ends from.
-    env.set_now(feb16.and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(feb16.utc_and_hms_opt(9, 0, 0).unwrap().and_utc());
 
     diesel::insert_into(diesel_models::schema::plan_version_adjustment::table)
         .values(&PlanVersionAdjustmentRowNew {
@@ -2210,7 +2211,7 @@ async fn test_immediate_cancellation_holds_prorated_minimum(#[future] test_env: 
     let cancel_date = NaiveDate::from_ymd_opt(2024, 4, 16).unwrap(); // 15 of 30 days served
     let prorated_minimum = minimum_subunit / 2;
     // The cancellation is requested on the day it ends from.
-    env.set_now(cancel_date.and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(cancel_date.utc_and_hms_opt(9, 0, 0).unwrap().and_utc());
 
     let sub_id = subscription()
         .plan_version(PLAN_VERSION_STARTER_ID)
@@ -2306,6 +2307,7 @@ async fn create_french_b2b_customer(conn: &mut meteroid_store::store::PgConn) ->
     };
 
     CustomerRowNew {
+        timezone: common_domain::timezone::Timezone::UTC,
         id: customer_id,
         name: "French Business Customer SAS".to_string(),
         created_at: Some(chrono::Utc::now().naive_utc()),
@@ -2541,7 +2543,7 @@ async fn test_minimum_progress_counts_the_period_spend_of_every_invoice() {
             subscription_id,
             NaiveDate::from_ymd_opt(2024, 1, 20)
                 .unwrap()
-                .and_hms_opt(12, 0, 0)
+                .utc_and_hms_opt(12, 0, 0)
                 .unwrap(),
         )
         .await
@@ -2859,7 +2861,7 @@ async fn test_amendment_preview_and_apply_agree_under_a_minimum() {
             .await
             .expect("schedule_amendment");
         assert_eq!(
-            scheduled.scheduled_time.date(),
+            scheduled.scheduled_time.utc_day(),
             boundary,
             "{name}: at period end"
         );

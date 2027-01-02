@@ -426,7 +426,9 @@ async fn prepare(
         billing_day_anchor: body.billing_day_anchor.map(i32::from),
         activation_condition: body.activation.into(),
         valid_until: None,
-        expires_at: body.expires_at.map(Into::into),
+        expires_at: body
+            .expires_at
+            .map(|at| meteroid_domain::quotes::QuoteExpiry::At(at.naive_utc())),
         internal_notes: text(&body.internal_notes),
         cover_image: None,
         overview: text(&body.overview),

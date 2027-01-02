@@ -15,12 +15,13 @@ use meteroid_store::repositories::subscriptions::CancellationEffectiveAt;
 use crate::data::ids::*;
 use crate::harness::{SubscriptionAssertExt, TestEnv, subscription, test_env};
 use crate::test_customer_emails::{enable_emails, set_recipients};
+use common_domain::timezone::UtcDay;
 
 const RECIPIENT: &str = "billing@uber.example";
 const SUBJECT: &str = "Your ACME_UK cancellation is confirmed";
 
 fn at(day: NaiveDate) -> chrono::DateTime<chrono::Utc> {
-    day.and_hms_opt(10, 0, 0).unwrap().and_utc()
+    day.utc_and_hms_opt(10, 0, 0).unwrap().and_utc()
 }
 
 fn day(y: i32, m: u32, d: u32) -> NaiveDate {

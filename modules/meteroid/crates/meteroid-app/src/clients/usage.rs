@@ -1,5 +1,6 @@
 use chrono::{NaiveDateTime, Timelike};
 use common_domain::ids::{CustomerId, TenantId};
+use common_domain::timezone_history::{DayPiece, TimezoneHistory};
 use common_grpc::middleware::client::LayeredClientService;
 
 use crate::conversions::ProtoConv;
@@ -19,6 +20,7 @@ use metering_grpc::meteroid::metering::v1::{
     QueryRawEventsRequest, RejectedEventReason as MeteringRejectedEventReason,
     RejectedEventsSummaryRequest, SegmentationFilter, UsageAttribution,
     poll_usage_activity_request, property_filter,
+    query_meter_response::Usage,
     query_raw_events_request::SortOrder,
     segmentation_filter,
     segmentation_filter::{
@@ -344,6 +346,12 @@ fn metric_usage_request(
     if query.period.start >= query.period.end {
         bail!(StoreError::InvalidArgument("invalid period".to_string()));
     }
+    // A calendar is one customer's, whose rows metering then answers ungrouped.
+    if query.calendar.is_some() && (query.customer_ids.len() != 1 || groups_by_customer(query)) {
+        bail!(StoreError::InvalidArgument(
+            "a calendar reads one customer, not grouped".to_string()
+        ));
+    }
     // Metering reads each listed customer apart; only a customer breakdown keeps them apart.
     if query.customer_ids.len() > 1 && !query.breakdown.by_customer() {
         bail!(StoreError::InvalidArgument(
@@ -384,25 +392,49 @@ fn metric_usage_request(
     })
 }
 
+/// Whether a metric usage query groups rows by customer, which a metering service predating
+/// customer grouping cannot.
+fn groups_by_customer(query: &MetricUsageQuery<'_>) -> bool {
+    query.breakdown.by_customer() || query.top_n.is_some()
+}
+
 fn metric_usage_points(
     query: &MetricUsageQuery<'_>,
     response: QueryMeterResponse,
 ) -> StoreResult<Vec<MetricUsagePoint>> {
     // A metering service predating customer grouping answers one row across all customers.
-    let grouped = query.breakdown.by_customer() || query.top_n.is_some();
-    if grouped && !response.grouping_applied {
+    if groups_by_customer(query) && !response.grouping_applied {
         return Err(Report::new(StoreError::MeteringNotReady)
             .attach("the metering service does not break usage down by customer yet"));
     }
+    let usages = response
+        .usage
+        .into_iter()
+        .map(|usage| ZoneUsage {
+            usage,
+            whole_day: None,
+        })
+        .collect();
+    zone_usage_points(query, usages)
+}
 
-    let mut points = Vec::with_capacity(response.usage.len());
-    for usage in response.usage {
+/// A day read whole across a switch spans that day of the query's calendar.
+fn zone_usage_points(
+    query: &MetricUsageQuery<'_>,
+    usages: Vec<ZoneUsage>,
+) -> StoreResult<Vec<MetricUsagePoint>> {
+    let mut points = Vec::with_capacity(usages.len());
+    for ZoneUsage { usage, whole_day } in usages {
         let Some(value) = usage.value.and_then(|v| Decimal::try_from(v).ok()) else {
             continue;
         };
-        let (window_start, window_end) = match query.grain {
-            None => (query.period.start, query.period.end),
-            Some(_) => match (
+        let (window_start, window_end) = match (query.grain, whole_day, query.calendar) {
+            (None, _, _) => (query.period.start, query.period.end),
+            (Some(_), Some(day), Some(calendar)) => (
+                calendar.start_of(day).naive_utc(),
+                calendar.start_of(day + chrono::Days::new(1)).naive_utc(),
+            ),
+            (Some(_), _, _) => match (
                 usage.window_start.as_ref().and_then(timestamp_to_datetime),
                 usage.window_end.as_ref().and_then(timestamp_to_datetime),
             ) {
@@ -451,7 +483,91 @@ pub struct MeteringUsageClient {
     tenant_lookup: Arc<OnceLock<KeepLastEventsLookup>>,
 }
 
+/// A metering answer, `whole_day` set when it was read as one day across a timezone switch.
+struct ZoneUsage {
+    usage: Usage,
+    whole_day: Option<chrono::NaiveDate>,
+}
+
+/// How a windowed read is cut along a customer's zones.
+#[derive(Clone, Copy)]
+enum ZoneCut {
+    /// Each stretch in one zone, windows tumbling in it.
+    Spans,
+    /// Day windows: a day across a switch is read whole.
+    Days,
+}
+
 impl MeteringUsageClient {
+    /// Runs `request` once per stretch of the customer's zones, since metering tumbles windows in
+    /// one zone; a customer that never moved takes one request.
+    async fn query_by_zone(
+        &self,
+        request: QueryMeterRequest,
+        period: &UsagePeriod,
+        timezone_history: &TimezoneHistory,
+        cut: ZoneCut,
+        timeout: Option<Duration>,
+    ) -> StoreResult<Vec<ZoneUsage>> {
+        let from = period.start.and_utc();
+        let until = period.end.and_utc();
+        let pieces: Vec<DayPiece> = match cut {
+            ZoneCut::Spans => timezone_history
+                .zone_spans(from, until)
+                .into_iter()
+                .map(DayPiece::InZone)
+                .collect(),
+            ZoneCut::Days => timezone_history.day_pieces(from, until),
+        };
+        let mut out = Vec::new();
+        for piece in pieces {
+            let mut piece_request = request.clone();
+            let whole_day = match piece {
+                DayPiece::InZone(span) => {
+                    piece_request.from = Some(datetime_to_timestamp(span.from.naive_utc()));
+                    piece_request.to = Some(datetime_to_timestamp(span.until.naive_utc()));
+                    piece_request.timezone = Some(span.timezone.name().to_owned());
+                    None
+                }
+                DayPiece::Whole { day, from, until } => {
+                    piece_request.from = Some(datetime_to_timestamp(from.naive_utc()));
+                    piece_request.to = Some(datetime_to_timestamp(until.naive_utc()));
+                    piece_request.window_size = QueryWindowSize::AggregateAll.into();
+                    piece_request.timezone = None;
+                    Some(day)
+                }
+            };
+            let attributed = Attributed::of(piece_request.attribution.as_ref());
+            let mut client = self.usage_grpc_client.clone();
+            let call = client.query_meter(piece_request);
+            let result = match timeout {
+                Some(timeout) => match tokio::time::timeout(timeout, call).await {
+                    Ok(result) => result,
+                    Err(_) => {
+                        log::error!(
+                            "query_meter (windowed) timed out after {} seconds",
+                            timeout.as_secs()
+                        );
+                        return Err(Report::new(StoreError::MeteringServiceError)
+                            .attach("query_meter (windowed) timed out"));
+                    }
+                },
+                None => call.await,
+            };
+            let response: QueryMeterResponse = result
+                .change_context(StoreError::MeteringServiceError)
+                .attach("Failed to query meter (windowed)")?
+                .into_inner();
+            ensure_attributed(attributed, &response)?;
+            out.extend(
+                response
+                    .usage
+                    .into_iter()
+                    .map(|usage| ZoneUsage { usage, whole_day }),
+            );
+        }
+        Ok(out)
+    }
     pub fn new(
         usage_grpc_client: UsageQueryServiceClient<LayeredClientService>,
         ingest_grpc_service: InternalEventsServiceClient<LayeredClientService>,
@@ -720,6 +836,7 @@ impl UsageClient for MeteringUsageClient {
         group_by: Option<&str>,
         grain: TenantUsageGrain,
         period: UsagePeriod,
+        timezone_history: &TimezoneHistory,
     ) -> StoreResult<Vec<UsageSeriesPoint>> {
         if period.start >= period.end {
             bail!(StoreError::InvalidArgument("invalid period".to_string()));
@@ -738,35 +855,25 @@ impl UsageClient for MeteringUsageClient {
             window_size,
             &period,
         );
+        let cut = match grain {
+            TenantUsageGrain::Hour => ZoneCut::Spans,
+            TenantUsageGrain::Day => ZoneCut::Days,
+        };
+        let answers = self
+            .query_by_zone(request, &period, timezone_history, cut, Some(GRPC_TIMEOUT))
+            .await?;
 
-        let mut client = self.usage_grpc_client.clone();
-        let attributed = Attributed::of(request.attribution.as_ref());
-        let response: QueryMeterResponse =
-            match tokio::time::timeout(GRPC_TIMEOUT, client.query_meter(request)).await {
-                Ok(result) => result
-                    .change_context(StoreError::MeteringServiceError)
-                    .attach("Failed to query meter (series)")?
-                    .into_inner(),
-                Err(_) => {
-                    log::error!(
-                        "query_meter (series) timed out after {} seconds",
-                        GRPC_TIMEOUT.as_secs()
-                    );
-                    return Err(error_stack::Report::new(StoreError::MeteringServiceError)
-                        .attach("query_meter (series) timed out"));
-                }
-            };
-        ensure_attributed(attributed, &response)?;
-
-        Ok(response
-            .usage
+        Ok(answers
             .into_iter()
-            .filter_map(|usage| {
+            .filter_map(|ZoneUsage { usage, whole_day }| {
                 let value: Decimal = usage.value.and_then(|v| v.try_into().ok())?;
-                let window_start = usage
-                    .window_start
-                    .as_ref()
-                    .and_then(timestamp_to_datetime)?;
+                let window_start = match whole_day {
+                    Some(day) => timezone_history.start_of(day).naive_utc(),
+                    None => usage
+                        .window_start
+                        .as_ref()
+                        .and_then(timestamp_to_datetime)?,
+                };
                 Some(UsageSeriesPoint {
                     window_start,
                     value,
@@ -878,6 +985,7 @@ impl UsageClient for MeteringUsageClient {
         customer_id: &CustomerId,
         metric: &BillableMetric,
         period: UsagePeriod,
+        timezone_history: &TimezoneHistory,
     ) -> StoreResult<WindowedUsageData> {
         if period.start >= period.end {
             bail!(StoreError::InvalidArgument("invalid period".to_string()));
@@ -898,7 +1006,6 @@ impl UsageClient for MeteringUsageClient {
                 .map(|k| vec![k.clone()])
                 .unwrap_or_default(),
             window_size: QueryWindowSize::Day.into(),
-            timezone: None,
             segmentation_filter: build_segmentation_filter(
                 metric.complete_segmentation_matrix().cloned(),
             ),
@@ -910,29 +1017,27 @@ impl UsageClient for MeteringUsageClient {
             ..Default::default()
         };
 
-        let mut metering_client_mut = self.usage_grpc_client.clone();
-        let attributed = Attributed::of(request.attribution.as_ref());
-        let response: QueryMeterResponse = metering_client_mut
-            .query_meter(request)
-            .await
-            .change_context(StoreError::MeteringServiceError)
-            .attach("Failed to query meter (windowed)")?
-            .into_inner();
-        ensure_attributed(attributed, &response)?;
+        let answers = self
+            .query_by_zone(request, &period, timezone_history, ZoneCut::Days, None)
+            .await?;
 
-        let data: Vec<WindowedUsagePoint> = response
-            .usage
+        let data: Vec<WindowedUsagePoint> = answers
             .into_iter()
-            .filter_map(|usage| {
+            .filter_map(|ZoneUsage { usage, whole_day }| {
                 let value: Decimal = usage.value.and_then(|v| v.try_into().ok())?;
-                let window_start = usage.window_start.and_then(|ts| {
-                    chrono::DateTime::from_timestamp(ts.seconds, ts.nanos as u32)
-                        .map(|dt| dt.date_naive())
-                })?;
-                let window_end = usage.window_end.and_then(|ts| {
-                    chrono::DateTime::from_timestamp(ts.seconds, ts.nanos as u32)
-                        .map(|dt| dt.date_naive())
-                })?;
+                let (window_start, window_end) = match whole_day {
+                    Some(day) => (day, day.succ_opt()?),
+                    None => (
+                        usage.window_start.and_then(|ts| {
+                            chrono::DateTime::from_timestamp(ts.seconds, ts.nanos as u32)
+                                .map(|dt| timezone_history.day_of(dt))
+                        })?,
+                        usage.window_end.and_then(|ts| {
+                            chrono::DateTime::from_timestamp(ts.seconds, ts.nanos as u32)
+                                .map(|dt| timezone_history.day_of(dt))
+                        })?,
+                    ),
+                };
 
                 Some(WindowedUsagePoint {
                     window_start,
@@ -1261,6 +1366,17 @@ impl UsageClient for MeteringUsageClient {
     ) -> StoreResult<Vec<MetricUsagePoint>> {
         let request =
             metric_usage_request(tenant_id, self.keep_last_events(tenant_id).await?, &query)?;
+
+        if let (Some(calendar), Some(grain)) = (query.calendar, query.grain) {
+            let cut = match grain {
+                TenantUsageGrain::Day => ZoneCut::Days,
+                TenantUsageGrain::Hour => ZoneCut::Spans,
+            };
+            let usages = self
+                .query_by_zone(request, &query.period, calendar, cut, Some(GRPC_TIMEOUT))
+                .await?;
+            return zone_usage_points(&query, usages);
+        }
 
         let mut client = self.usage_grpc_client.clone();
         let response = match tokio::time::timeout(GRPC_TIMEOUT, client.query_meter(request)).await {
@@ -1942,12 +2058,13 @@ mod build_property_filters_tests {
 mod attribution_tests {
     use super::*;
     use chrono::NaiveDate;
+    use common_domain::timezone::UtcDay;
     use meteroid_domain::{ResourceMatch, ScopeSegment, UsageClaim};
 
     fn at(day: u32) -> NaiveDateTime {
         NaiveDate::from_ymd_opt(2026, 9, day)
             .unwrap()
-            .and_hms_opt(0, 0, 0)
+            .utc_and_hms_opt(0, 0, 0)
             .unwrap()
     }
 
@@ -2054,6 +2171,7 @@ mod attribution_tests {
 mod metric_usage_tests {
     use super::*;
     use chrono::NaiveDate;
+    use common_domain::timezone::UtcDay;
     use common_grpc::meteroid::common::v1::Decimal as ProtoDecimal;
     use metering_grpc::meteroid::metering::v1::query_meter_response::Usage;
     use meteroid_domain::MetricDefinition;
@@ -2063,7 +2181,7 @@ mod metric_usage_tests {
     fn at(day: u32) -> NaiveDateTime {
         NaiveDate::from_ymd_opt(2026, 9, day)
             .unwrap()
-            .and_hms_opt(0, 0, 0)
+            .utc_and_hms_opt(0, 0, 0)
             .unwrap()
     }
 
@@ -2094,6 +2212,7 @@ mod metric_usage_tests {
                 start: at(1),
                 end: at(8),
             },
+            calendar: None,
         }
     }
 
@@ -2285,6 +2404,7 @@ mod pending_usage_tests {
     use super::*;
     use chrono::NaiveDate;
     use common_domain::ids::{BaseId, BillableMetricId, ProductFamilyId};
+    use common_domain::timezone::UtcDay;
     use meteroid_domain::enums::BillingMetricAggregateEnum;
 
     fn llm_tokens(rated_dimensions: &[&str]) -> BillableMetric {
@@ -2321,7 +2441,7 @@ mod pending_usage_tests {
     fn at(hour: u32) -> NaiveDateTime {
         NaiveDate::from_ymd_opt(2026, 11, 27)
             .unwrap()
-            .and_hms_opt(hour, 0, 0)
+            .utc_and_hms_opt(hour, 0, 0)
             .unwrap()
     }
 

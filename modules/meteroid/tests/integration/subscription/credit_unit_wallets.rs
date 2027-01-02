@@ -32,6 +32,7 @@ use super::usage::{PLAN_VERSION_USAGE_ONLY_ID, seed_usage_only_plan};
 use crate::data::ids::*;
 use crate::harness::{TestEnv, subscription, test_env_with_seed_and_usage};
 use crate::meteroid_it::container::SeedLevel;
+use common_domain::timezone::{UtcDay, UtcDayOf};
 
 const UNIT_CODE: &str = "CREDITS";
 
@@ -125,7 +126,7 @@ async fn pack_scenario_with(reduced_unit_product: bool) -> PackScenario {
     let subscription_id = subscription()
         .customer(customer_id)
         .plan_version(PLAN_VERSION_USAGE_ONLY_ID)
-        .start_date(Utc::now().date_naive())
+        .start_date(Utc::now().utc_day())
         .on_start()
         .no_trial()
         .create(env.services())
@@ -180,6 +181,7 @@ async fn create_french_b2b_customer(env: &TestEnv, customer_id: CustomerId) {
     };
     let mut conn = env.conn().await;
     CustomerRowNew {
+        timezone: common_domain::timezone::Timezone::UTC,
         id: customer_id,
         name: "Unit Wallets SAS".to_string(),
         created_at: Some(Utc::now().naive_utc()),
@@ -421,7 +423,12 @@ async fn included_credit_in_a_unit_is_granted_each_period_at_no_cost() {
     assert_eq!(grants[0].cost, Some(CreditCost::given("EUR")));
     assert_eq!(
         grants[0].expires_at,
-        Some(included.end_date.and_time(chrono::NaiveTime::MIN).and_utc()),
+        Some(
+            included
+                .end_date
+                .utc_and_time(chrono::NaiveTime::MIN)
+                .and_utc()
+        ),
         "included credit lapses with its period"
     );
 

@@ -6,6 +6,7 @@ use crate::helpers::rest_v2::{
     Answer, Fixture, fixture, left_unanswered, moment_from, publish, second_tenant_key, seed,
     seed_sites, site, version,
 };
+use common_domain::timezone::UtcDayOf;
 use meteroid_rest::v2::deprecated::{DEPRECATED_AT, SUNSET};
 use reqwest::StatusCode;
 use serde_json::{Value, json};
@@ -1408,7 +1409,7 @@ async fn test_rest_v2_subscription_end_date_moved() {
         created.body
     );
     let base = "/api/v2/subscriptions/comodo-term";
-    let today = chrono::Utc::now().date_naive();
+    let today = chrono::Utc::now().utc_day();
     let period_end = date_of(&created.body["current_period"]["end"]);
     assert!(period_end > today.succ_opt().unwrap(), "{period_end}");
 
@@ -1650,7 +1651,7 @@ async fn test_rest_v2_cancellation_replaced_then_refused() {
         .await;
     assert_eq!(created.status, StatusCode::CREATED, "{:#}", created.body);
     let base = "/api/v2/subscriptions/comodo-cancelled";
-    let tomorrow = chrono::Utc::now().date_naive().succ_opt().unwrap();
+    let tomorrow = chrono::Utc::now().utc_day().succ_opt().unwrap();
 
     // At the period's end, then moved to tomorrow: one cancellation to come, at its new date.
     let later = f

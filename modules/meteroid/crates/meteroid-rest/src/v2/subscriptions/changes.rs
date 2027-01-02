@@ -34,6 +34,7 @@ use common_domain::actor::Actor;
 use common_domain::ids::{
     BaseId, CreditNoteId, InvoiceId, ProductId, ScheduledEventId, SubscriptionId, TenantId,
 };
+use common_domain::timezone_history::TimezoneHistory;
 use common_grpc::middleware::server::auth::AuthorizedAsTenant;
 use http::{HeaderMap, StatusCode};
 use meteroid_domain::StoreResult;
@@ -183,8 +184,9 @@ async fn change_result(
     }
 }
 
-pub(super) fn today() -> NaiveDate {
-    common_clock::now().date_naive()
+/// Today in the subscription's customer's calendar.
+pub(super) fn today(timezone_history: &TimezoneHistory) -> NaiveDate {
+    timezone_history.day_of(common_clock::now())
 }
 
 /// What a store preview left out, unpriced: the preview says so (`incomplete`), its documents
@@ -678,6 +680,7 @@ pub async fn change_plan(
     let (timing, preview) = plan_change_timing(&state, tenant_id, &ask, &body).await?;
     billing_cycle_applies(&body, &timing)?;
     let id = ask.id;
+    let timezone_history = ask.details.subscription.timezone_history.clone();
     if let Some(checkout) = &body.checkout
         && matches!(timing, Timing::Immediate)
         && preview.change_direction == DomainChangeDirection::Upgrade
@@ -699,7 +702,7 @@ pub async fn change_plan(
                 ask.params,
                 ask.details.subscription.customer_id,
                 ask.details.subscription.payment_methods_config.clone(),
-                today(),
+                today(&timezone_history),
                 checkout.success_url.clone(),
                 checkout.cancel_url.clone(),
             )
@@ -710,7 +713,7 @@ pub async fn change_plan(
             tenant_id,
             id,
             ChangeStatus::CheckoutRequired,
-            today(),
+            today(&timezone_history),
             None,
             (Vec::new(), Vec::new()),
             None,
@@ -754,7 +757,7 @@ pub async fn change_plan(
                 tenant_id,
                 id,
                 ChangeStatus::Scheduled,
-                event.scheduled_time.date(),
+                timezone_history.day_of(event.scheduled_time.and_utc()),
                 Some(event.id),
                 Vec::new(),
                 Vec::new(),
@@ -912,7 +915,7 @@ pub async fn preview_quantity_change(
         } else {
             Direction::Downgrade
         },
-        when: if preview.effective_at > today() {
+        when: if preview.effective_at > today(&ask.details.subscription.timezone_history) {
             WhenType::PeriodEnd
         } else {
             WhenType::Immediate
@@ -964,6 +967,7 @@ pub async fn change_quantity(
     require_key(&headers, "A seat change")?;
     let tenant_id = auth.tenant_id;
     let ask = seat_ask(&state, tenant_id, &id_or_external_id, &quantity_code, &body).await?;
+    let timezone_history = ask.details.subscription.timezone_history.clone();
     let mode = match body.activation {
         SeatActivation::Immediate => SlotUpgradeBillingMode::Optimistic,
         SeatActivation::OnPayment => SlotUpgradeBillingMode::OnInvoicePaid,
@@ -982,7 +986,7 @@ pub async fn change_quantity(
     // Written: from here the change answers what it did, whatever is read back.
     let awaiting_payment = updated.invoice_id.filter(|_| !updated.slots_active);
     let (status, effective_date) = if awaiting_payment.is_some() {
-        (ChangeStatus::PendingPayment, today())
+        (ChangeStatus::PendingPayment, today(&timezone_history))
     } else {
         let held = state
             .store
@@ -990,7 +994,7 @@ pub async fn change_quantity(
             .await
             .ok();
         if held.is_some_and(|held| i64::from(held) == i64::from(updated.new_slot_count)) {
-            (ChangeStatus::Applied, today())
+            (ChangeStatus::Applied, today(&timezone_history))
         } else {
             let waiting = render::quantity_state(&state, tenant_id, ask.id, ask.quantity.id)
                 .await
@@ -999,9 +1003,9 @@ pub async fn change_quantity(
             (
                 ChangeStatus::Scheduled,
                 waiting
-                    .map(|at| at.naive_utc().date())
+                    .map(|at| timezone_history.day_of(at.to_utc()))
                     .or(ask.details.subscription.current_period_end)
-                    .unwrap_or_else(today),
+                    .unwrap_or_else(|| today(&timezone_history)),
             )
         }
     };
@@ -1230,6 +1234,7 @@ pub async fn change_level(
     require_key(&headers, "A level change")?;
     let tenant_id = auth.tenant_id;
     let ask = level_ask(&state, tenant_id, &id_or_external_id, &product_code, &body).await?;
+    let timezone_history = ask.details.subscription.timezone_history.clone();
     when::timing(
         body.when.as_ref(),
         ChangeKind::Level,
@@ -1268,7 +1273,7 @@ pub async fn change_level(
                 tenant_id,
                 ask.id,
                 ChangeStatus::Scheduled,
-                event.scheduled_time.date(),
+                timezone_history.day_of(event.scheduled_time.and_utc()),
                 Some(event.id),
                 Vec::new(),
                 Vec::new(),
@@ -1599,6 +1604,7 @@ pub async fn amend(
     let timing = when::timing(body.when.as_ref(), ChangeKind::Amendment, Rules::default())?;
     let (id, details) = target(&state, tenant_id, &id_or_external_id).await?;
     let amendment = amendment_of(&state, tenant_id, &details, &body, apply_mode(timing)?).await?;
+    let timezone_history = details.subscription.timezone_history.clone();
     ensure_credit_allowed(&state, &auth, introduces_credit(&amendment)).await?;
     Ok(match amendment.apply_mode {
         PlanChangeMode::Immediate => {
@@ -1628,7 +1634,7 @@ pub async fn amend(
                 tenant_id,
                 id,
                 ChangeStatus::Scheduled,
-                event.scheduled_time.date(),
+                timezone_history.day_of(event.scheduled_time.and_utc()),
                 Some(event.id),
                 Vec::new(),
                 Vec::new(),
@@ -1723,13 +1729,18 @@ pub async fn preview_cancellation_answer(
     let tenant_id = auth.tenant_id;
     let timing = when::timing(when, ChangeKind::Cancellation, Rules::default())?;
     let (id, details) = target(state, tenant_id, id_or_external_id).await?;
-    when::cancellation_date(timing, today(), details.subscription.end_date)?;
+    let timezone_history = details.subscription.timezone_history.clone();
+    when::cancellation_date(
+        timing,
+        today(&timezone_history),
+        details.subscription.end_date,
+    )?;
     let preview = state
         .services()
         .preview_cancellation(id, tenant_id, cancellation_at(timing), over)
         .await?;
     let currency = details.subscription.currency.clone();
-    let ends_now = preview.aborts || preview.effective_date <= today();
+    let ends_now = preview.aborts || preview.effective_date <= today(&timezone_history);
     let subscription_after = render::after_change(
         state,
         tenant_id,
@@ -1832,7 +1843,12 @@ where
     let tenant_id = auth.tenant_id;
     let timing = when::timing(when, ChangeKind::Cancellation, Rules::default())?;
     let (id, details) = target(state, tenant_id, id_or_external_id).await?;
-    when::cancellation_date(timing, today(), details.subscription.end_date)?;
+    let timezone_history = details.subscription.timezone_history.clone();
+    when::cancellation_date(
+        timing,
+        today(&timezone_history),
+        details.subscription.end_date,
+    )?;
     // Committed, the store answers: what follows its commit never fails it (a retry would cancel
     // again), and the documents its ending issued in the request come with it.
     let outcome = cancel(auth.as_actor(), id, tenant_id, cancellation_at(timing)).await?;
@@ -1852,7 +1868,7 @@ where
         });
     let (status, effective_date, scheduled_change) = match scheduled {
         Some((date, event)) => (ChangeStatus::Scheduled, date, Some(event)),
-        None => (ChangeStatus::Applied, today(), None),
+        None => (ChangeStatus::Applied, today(&timezone_history), None),
     };
     Ok(made(
         change_result(
@@ -1952,7 +1968,7 @@ pub async fn activate_subscription(
         tenant_id,
         id,
         ChangeStatus::Applied,
-        today(),
+        today(&subscription.timezone_history),
         None,
         invoice.into_iter().collect(),
         vec![],

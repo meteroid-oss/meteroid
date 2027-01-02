@@ -49,6 +49,7 @@ async fn signup_plan(env: &TestEnv) -> PlanId {
 
 pub(super) fn signing_up(alias: &str, country: &str) -> CustomerNew {
     CustomerNew {
+        timezone: None,
         name: alias.to_string(),
         alias: Some(alias.to_string()),
         billing_email: Some(format!("{alias}@example.com")),

@@ -4,6 +4,7 @@
 use chrono::{NaiveDate, NaiveDateTime};
 use common_domain::actor::Actor;
 use common_domain::ids::{BaseId, CustomerId, InvoiceId, SubscriptionId};
+use common_domain::timezone_history::TimezoneHistory;
 use diesel_async::SimpleAsyncConnection;
 use meteroid_domain::enums::InvoiceStatusEnum;
 use meteroid_domain::{BillableMetric, Invoice, UsagePeriod};
@@ -20,6 +21,7 @@ use tokio::sync::Notify;
 use crate::data::ids::{METRIC_BANDWIDTH, PLAN_VERSION_USAGE_ALPHA_ID, TENANT_ID};
 use crate::harness::TestEnv;
 use crate::helpers::credit::fund;
+use common_domain::timezone::{UtcDay, UtcDayOf};
 
 /// A metering store whose first read once armed answers, then holds its answer until released:
 /// what it returns is what metering held when the read was made.
@@ -111,9 +113,10 @@ impl UsageClient for HeldUsage {
         customer_id: &CustomerId,
         metric: &BillableMetric,
         period: UsagePeriod,
+        timezone_history: &TimezoneHistory,
     ) -> meteroid_domain::StoreResult<WindowedUsageData> {
         self.inner
-            .fetch_windowed_usage(tenant_id, customer_id, metric, period)
+            .fetch_windowed_usage(tenant_id, customer_id, metric, period, timezone_history)
             .await
     }
 
@@ -468,7 +471,7 @@ async fn plan_change_previews_read_metering_outside_transactions() {
     let env = crate::harness::test_env_with_usage(usage.clone()).await;
     halyard(&env, CreditExpiry::BillingPeriod).await;
     scale_usage(&env).await;
-    let today = chrono::Utc::now().date_naive();
+    let today = chrono::Utc::now().utc_day();
     let sub_id = start(&env, CUST_UBER_ID, SCALE, today - chrono::Days::new(10)).await;
     pay(&env, &invoice(&env, sub_id, 0).await).await;
 
@@ -531,7 +534,7 @@ async fn a_plan_change_checkout_reads_metering_before_locking_the_customer() {
     env.seed_payments().await;
     halyard(&env, CreditExpiry::BillingPeriod).await;
     scale_usage(&env).await;
-    let today = chrono::Utc::now().date_naive();
+    let today = chrono::Utc::now().utc_day();
     let sub_id = start(&env, CUST_UBER_ID, SCALE, today - chrono::Days::new(10)).await;
     pay(&env, &invoice(&env, sub_id, 0).await).await;
     let quote = env
@@ -638,7 +641,7 @@ async fn a_scheduled_switch_ending_a_period_pack_reads_metering_outside_transact
     use meteroid_store::repositories::CreditNoteInterface;
 
     let (env, usage) = scale_with_a_quarterly_pack(true).await;
-    env.set_now(opened.and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(opened.utc_and_hms_opt(9, 0, 0).unwrap().and_utc());
     let quarter_end = opened + chrono::Months::new(3);
     let sub_id = start(&env, CUST_UBER_ID, SCALE, opened).await;
     let opening = invoice(&env, sub_id, 0).await;
@@ -649,7 +652,7 @@ async fn a_scheduled_switch_ending_a_period_pack_reads_metering_outside_transact
         .expect("the change at the period's end");
 
     let switch = opened + chrono::Months::new(1);
-    env.set_now(switch.and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(switch.utc_and_hms_opt(9, 0, 0).unwrap().and_utc());
     let services = env.services().clone();
     let renewing = tokio::spawn(async move { services.run_subscription_steps().await });
     each_read(&usage, renewing, || async {
@@ -702,7 +705,7 @@ async fn a_request_behind_a_scheduled_switch_leaves_its_settlement_to_the_contro
     use chrono::Datelike;
 
     let (env, usage) = scale_with_a_quarterly_pack(false).await;
-    let opened = chrono::Utc::now().date_naive().with_day(1).unwrap();
+    let opened = chrono::Utc::now().utc_day().with_day(1).unwrap();
     let sub_id = start(&env, CUST_UBER_ID, SCALE, opened).await;
     pay(&env, &invoice(&env, sub_id, 0).await).await;
     start(&env, CUST_UBER_ID, PLAN_VERSION_USAGE_ALPHA_ID, opened).await;
@@ -718,7 +721,7 @@ async fn a_request_behind_a_scheduled_switch_leaves_its_settlement_to_the_contro
         .expect("the change at the period's end");
 
     let switch = opened + chrono::Months::new(1);
-    let now = switch.and_hms_opt(9, 0, 0).unwrap().and_utc();
+    let now = switch.utc_and_hms_opt(9, 0, 0).unwrap().and_utc();
     env.set_now(now);
     usage.arm();
     let services = env.services().clone();

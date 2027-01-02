@@ -10,6 +10,9 @@ use crate::meteroid_it;
 use crate::meteroid_it::clients::AllClients;
 use crate::meteroid_it::container::{MeteroidSetup, SeedLevel};
 use common_domain::ids::{BaseId, CustomerId, WalletId};
+use common_domain::timezone::Timezone;
+use common_domain::timezone::UtcDayOf;
+use common_domain::timezone_history::TimezoneHistory;
 use meteroid::workers::pgmq::processors::run_once_invoice_orchestration;
 use meteroid_domain::jwt_claims::{PortalScope, ResourceAccess, generate_portal_token};
 use meteroid_domain::portal_policy::AccountAction;
@@ -1383,4 +1386,237 @@ async fn rest_patch_wallet_refuses_usage_controls_without_the_module() {
     assert_eq!(opened["usage_at_zero"], "FOLLOW_PLAN");
     assert_eq!(opened["low_balance_thresholds"], json!([]));
     assert_eq!(opened["auto_top_up"], Value::Null);
+}
+
+/// The date of a timestamp written in the customer's timezone: the customer's day.
+fn day_part(at: &str) -> &str {
+    &at[..10]
+}
+
+/// A customer whose credit lapses at its own midnight.
+struct CalendarCase {
+    customer: CustomerId,
+    alias: &'static str,
+    zone: &'static str,
+    /// The instant the credit lapses: the start of `expires_on` in `zone`, or just before the next.
+    expires_at: &'static str,
+    /// `expires_at` as the API writes it, in UTC.
+    expires_written: &'static str,
+    expires_on: &'static str,
+}
+
+/// The REST API writes a grant's instants in UTC, and the dashboard dates them on the customer's
+/// days: Istanbul's Jul 1 starts at 21:00 UTC on Jun 30, and New York's Jul 1 runs to 04:00 UTC on
+/// Jul 2, yet the dashboard reads Jul 1 for both.
+#[tokio::test]
+async fn credit_days_are_dated_on_the_customers_calendar() {
+    let fixture = fixture().await;
+    for case in [
+        CalendarCase {
+            customer: CUST_UBER_ID,
+            alias: "uber",
+            zone: "Europe/Istanbul",
+            expires_at: "2027-06-30T21:00:00Z",
+            expires_written: "2027-06-30T21:00:00.000Z",
+            expires_on: "2027-07-01",
+        },
+        CalendarCase {
+            customer: CUST_SPOTIFY_ID,
+            alias: "spotify",
+            zone: "America/New_York",
+            expires_at: "2027-07-02T03:59:59Z",
+            expires_written: "2027-07-02T03:59:59.000Z",
+            expires_on: "2027-07-01",
+        },
+    ] {
+        let timezone_history = TimezoneHistory::from(
+            case.zone
+                .parse::<common_domain::timezone::Timezone>()
+                .unwrap(),
+        );
+        let today = timezone_history.day_of(common_clock::now()).to_string();
+        let (status, moved) = fixture
+            .patch(
+                &format!("/api/v1/customers/{}", case.alias),
+                None,
+                json!({"timezone": case.zone}),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{moved}");
+
+        let (status, granted) = fixture
+            .post(
+                &customer_path(case.alias, "credit-grants"),
+                Some(&format!("dated-{}", case.alias)),
+                json!({"type": "PROMOTIONAL", "amount": 1_000, "expires_at": case.expires_at}),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{granted}");
+        assert_eq!(granted["expires_at"], case.expires_written, "{granted}");
+        assert!(
+            granted["effective_at"]
+                .as_str()
+                .unwrap()
+                .starts_with(&common_clock::now().utc_day().to_string()),
+            "{granted}"
+        );
+        let grant_id = granted["id"].as_str().unwrap().to_owned();
+
+        let (_, read) = fixture
+            .get(&format!(
+                "/api/v2/customers/{}/credit-grants/{grant_id}",
+                case.alias
+            ))
+            .await;
+        assert_eq!(read["expires_at"], case.expires_written, "{read}");
+
+        let wallet = invoice_wallet(&fixture.setup, case.customer).await;
+        let mut client = fixture.clients.wallets.clone();
+        let listed = client
+            .list_wallet_grants(wallets::ListWalletGrantsRequest {
+                customer_id: case.customer.as_proto(),
+                wallet_id: wallet.as_proto(),
+                ..Default::default()
+            })
+            .await
+            .unwrap()
+            .into_inner();
+        let listed_grant = listed
+            .grants
+            .iter()
+            .find(|grant| grant.id == grant_id)
+            .expect("the grant is listed");
+        assert_eq!(
+            listed_grant.expires_at.as_deref().map(day_part),
+            Some(case.expires_on)
+        );
+        assert_eq!(day_part(&listed_grant.effective_at), today);
+
+        let views = client
+            .list_customer_wallets(wallets::ListCustomerWalletsRequest {
+                customer_id: case.customer.as_proto(),
+            })
+            .await
+            .unwrap()
+            .into_inner()
+            .wallets;
+        let view = views
+            .iter()
+            .find(|view| view.id == wallet.as_proto())
+            .expect("the wallet is listed");
+        assert!(
+            view.groups
+                .iter()
+                .any(|group| group.next_lapse_at.as_deref().map(day_part) == Some(case.expires_on)),
+            "{:?}",
+            view.groups
+        );
+
+        let ledger = client
+            .list_customer_ledger_entries(wallets::ListCustomerLedgerEntriesRequest {
+                customer_id: case.customer.as_proto(),
+                ..Default::default()
+            })
+            .await
+            .unwrap()
+            .into_inner()
+            .entries;
+        let funded = ledger
+            .iter()
+            .filter_map(|row| row.entry.as_ref())
+            .find(|entry| entry.credit_grant_id == grant_id)
+            .expect("the grant's funding is on the ledger");
+        assert_eq!(day_part(&funded.effective_at), today);
+
+        let portal = fixture.portal(case.customer, vec![PortalScope::Read]);
+        let overview = portal
+            .client
+            .clone()
+            .get_credit_overview(portal.request(portal::GetCreditOverviewRequest {}))
+            .await
+            .unwrap()
+            .into_inner();
+        let shown = overview
+            .wallets
+            .iter()
+            .find(|entry| {
+                entry
+                    .wallet
+                    .as_ref()
+                    .is_some_and(|shown| shown.id == wallet.as_proto())
+            })
+            .expect("the wallet is in the portal");
+        let shown_grant = shown
+            .grants
+            .iter()
+            .find(|grant| grant.id == grant_id)
+            .expect("the grant is in the portal");
+        assert_eq!(
+            shown_grant.expires_at.as_deref().map(day_part),
+            Some(case.expires_on)
+        );
+        assert_eq!(
+            shown
+                .next_expiry
+                .as_ref()
+                .map(|next| day_part(&next.expires_at)),
+            Some(case.expires_on)
+        );
+    }
+}
+
+/// Credit given for a number of months lapses at the customer's midnight starting the day that
+/// many months after its today there.
+#[tokio::test]
+async fn months_of_credit_end_at_the_customers_midnight() {
+    let fixture = fixture().await;
+    let istanbul: Timezone = "Europe/Istanbul".parse().unwrap();
+    let (status, moved) = fixture
+        .patch(
+            "/api/v1/customers/uber",
+            None,
+            json!({"timezone": "Europe/Istanbul"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{moved}");
+    let wallet = invoice_wallet(&fixture.setup, CUST_UBER_ID).await;
+    let granted = fixture
+        .clients
+        .wallets
+        .clone()
+        .grant_credit(wallets::GrantCreditRequest {
+            customer_id: CUST_UBER_ID.as_proto(),
+            wallet_id: wallet.as_proto(),
+            amount: 1_000,
+            reason: "Goodwill".to_owned(),
+            idempotency_key: uuid::Uuid::new_v4().to_string(),
+            expires_in_months: Some(3),
+            applies_to: wallets::CreditAppliesTo::All.into(),
+            grant_type: wallets::CreditGrantType::Promotional.into(),
+            ..Default::default()
+        })
+        .await
+        .unwrap()
+        .into_inner();
+    let grant = granted
+        .wallet
+        .unwrap()
+        .grants
+        .into_iter()
+        .find(|grant| grant.id == granted.credit_grant_id)
+        .unwrap();
+    // Granted mid-day: three months later, rounded up to Istanbul's next midnight.
+    let expected = istanbul
+        .day_of(common_clock::now())
+        .checked_add_months(chrono::Months::new(3))
+        .and_then(|day| day.succ_opt())
+        .unwrap();
+    let expires_at = grant.expires_at.unwrap();
+    assert_eq!(day_part(&expires_at), expected.to_string());
+    assert_eq!(
+        chrono::DateTime::parse_from_rfc3339(&expires_at)
+            .unwrap()
+            .to_utc(),
+        istanbul.start_of(expected)
+    );
 }

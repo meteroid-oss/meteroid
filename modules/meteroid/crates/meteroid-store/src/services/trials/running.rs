@@ -3,6 +3,7 @@
 use chrono::Datelike;
 use common_domain::actor::Actor;
 use common_domain::ids::{SubscriptionId, TenantId};
+use common_domain::timezone_history::TimezoneHistory;
 use diesel_models::PgConn;
 use diesel_models::subscription_facts::SubscriptionTrialRow;
 use scoped_futures::ScopedFutureExt;
@@ -60,12 +61,13 @@ impl Services {
 
         let lock = db(SubscriptionRow::lock_subscription_for_update(conn, subscription_id).await)?;
         db(diesel_models::query::credit_inputs::bump_customer(conn, &lock).await)?;
+        let timezone_history = lock.timezone_history();
         let subscription =
             db(SubscriptionRow::get_subscription_by_id(conn, &tenant_id, subscription_id).await)?
                 .subscription;
         let trial = db(SubscriptionTrialRow::find(conn, subscription_id).await)?
             .ok_or_else(|| invalid("the subscription has no trial"))?;
-        let today = common_clock::now().date_naive();
+        let today = timezone_history.day_of(common_clock::now());
         let outcome = trial.outcome.as_deref().and_then(TrialOutcome::parse);
         let awaits_decision = outcome == Some(TrialOutcome::AwaitingDecision);
         if !awaits_decision && (outcome.is_some() || trial.until_date <= today) {
@@ -87,7 +89,14 @@ impl Services {
             )
             .await?;
             return self
-                .trial_moved_tx(conn, actor, tenant_id, &subscription, &trial)
+                .trial_moved_tx(
+                    conn,
+                    actor,
+                    timezone_history,
+                    tenant_id,
+                    &subscription,
+                    &trial,
+                )
                 .await;
         }
         let until = match to {
@@ -170,6 +179,7 @@ impl Services {
                 self,
                 conn,
                 actor,
+                timezone_history,
                 tenant_id,
                 subscription_id,
                 &[],
@@ -195,6 +205,7 @@ impl Services {
                 actor,
                 tenant_id,
                 subscription_id,
+                timezone_history,
                 subscription.current_period_start,
                 billing_day_anchor.max(0) as u32,
                 trial.until_date,
@@ -220,6 +231,7 @@ impl Services {
                         self,
                         conn,
                         actor,
+                        timezone_history,
                         tenant_id,
                         subscription_id,
                         until,
@@ -247,6 +259,7 @@ impl Services {
                     self,
                     conn,
                     actor,
+                    timezone_history,
                     tenant_id,
                     subscription_id,
                     &moved,
@@ -260,22 +273,35 @@ impl Services {
             (TrialMove::Now, Some(moved)) if end == TrialEnd::Manual => {
                 super::ending::record_tx(
                     conn,
+                    timezone_history,
                     &subscription,
                     &moved,
                     TrialOutcome::Converted,
-                    until.and_time(chrono::NaiveTime::MIN),
+                    timezone_history.start_of(until).naive_utc(),
                 )
                 .await?;
             }
             // Extended, a trial awaiting a decision runs again.
             (TrialMove::Until(_) | TrialMove::Days(_), Some(_)) if awaits_decision => {
-                crate::services::facts::record_trial_outcome_tx(conn, subscription_id, None)
-                    .await?;
+                crate::services::facts::record_trial_outcome_tx(
+                    conn,
+                    timezone_history,
+                    subscription_id,
+                    None,
+                )
+                .await?;
             }
             _ => {}
         }
-        self.trial_moved_tx(conn, actor, tenant_id, &subscription, &trial)
-            .await
+        self.trial_moved_tx(
+            conn,
+            actor,
+            timezone_history,
+            tenant_id,
+            &subscription,
+            &trial,
+        )
+        .await
     }
 
     /// The trial's end decided when it is reached now (R-167), the state derived from the moved
@@ -284,6 +310,7 @@ impl Services {
         &self,
         conn: &mut PgConn,
         actor: &Actor,
+        timezone_history: &TimezoneHistory,
         tenant_id: TenantId,
         subscription: &diesel_models::subscriptions::SubscriptionRow,
         before: &SubscriptionTrialRow,
@@ -291,12 +318,20 @@ impl Services {
         let subscription_id = subscription.id;
         crate::services::volume_agreements::recheck_memberships_tx(
             conn,
+            timezone_history,
             tenant_id,
             subscription_id,
         )
         .await?;
-        super::ending::decide_trial_end_tx(self, conn, actor, subscription, common_clock::now())
-            .await?;
+        super::ending::decide_trial_end_tx(
+            self,
+            conn,
+            actor,
+            timezone_history,
+            subscription,
+            common_clock::now(),
+        )
+        .await?;
         self.derive_state_tx(conn, actor, tenant_id, subscription_id, common_clock::now())
             .await?;
         self.emit_subscription_updated_tx(

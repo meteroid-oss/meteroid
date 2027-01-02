@@ -28,6 +28,7 @@ use super::credit_plan_change::{
 use super::usage::{PLAN_VERSION_USAGE_ONLY_ID, seed_usage_only_plan};
 use crate::data::ids::*;
 use crate::harness::TestEnv;
+use common_domain::timezone::{UtcDay, UtcDayOf};
 
 /// Large bills bandwidth at EUR 0.10 a unit in arrears, after `pack` if given.
 async fn bandwidth_plan(env: &TestEnv, pack: Option<Pricing>) {
@@ -61,8 +62,8 @@ fn bandwidth_everywhere(usage: &meteroid_store::clients::usage::MutableMockUsage
                 dimensions: std::collections::HashMap::new(),
             }],
             period: UsagePeriod {
-                start: date(2024, 1, 1).and_time(NaiveTime::MIN),
-                end: date(2024, 1, 1).and_time(NaiveTime::MIN),
+                start: date(2024, 1, 1).utc_and_time(NaiveTime::MIN),
+                end: date(2024, 1, 1).utc_and_time(NaiveTime::MIN),
             },
         },
     );
@@ -169,7 +170,7 @@ async fn an_immediate_cancellation_mid_period_draws_credit_added_that_day() {
     seed_usage_only_plan(&env).await;
     env.set_consolidate_and_grace(false, -1).await;
     bandwidth_everywhere(&usage);
-    let today = Utc::now().date_naive();
+    let today = Utc::now().utc_day();
     let started = today - chrono::Days::new(10);
     let sub = start(&env, CUST_UBER_ID, PLAN_VERSION_USAGE_ONLY_ID, started).await;
     let goodwill = goodwill_now(&env).await;
@@ -191,7 +192,7 @@ async fn a_subscription_cancelled_the_day_it_started_draws_credit_added_since() 
     seed_usage_only_plan(&env).await;
     env.set_consolidate_and_grace(false, -1).await;
     bandwidth_everywhere(&usage);
-    let today = Utc::now().date_naive();
+    let today = Utc::now().utc_day();
     let sub = start(&env, CUST_UBER_ID, PLAN_VERSION_USAGE_ONLY_ID, today).await;
     let goodwill = goodwill_now(&env).await;
 
@@ -212,7 +213,7 @@ async fn a_top_up_bought_before_an_immediate_cancellation_pays_that_days_usage()
     seed_usage_only_plan(&env).await;
     env.set_consolidate_and_grace(false, -1).await;
     bandwidth_everywhere(&usage);
-    let today = Utc::now().date_naive();
+    let today = Utc::now().utc_day();
     let sub = start(&env, CUST_UBER_ID, PLAN_VERSION_USAGE_ONLY_ID, today).await;
     let wallet = env
         .store()

@@ -21,6 +21,7 @@ use rust_decimal::Decimal;
 use crate::data::ids::*;
 use crate::harness::{TestEnv, subscription, test_env_with_seed_and_usage};
 use crate::meteroid_it::container::SeedLevel;
+use common_domain::timezone::UtcDay;
 
 fn day(m: u32, d: u32) -> NaiveDate {
     NaiveDate::from_ymd_opt(2026, m, d).unwrap()
@@ -40,8 +41,8 @@ async fn running_with_coupon() -> (TestEnv, SubscriptionId) {
         .await;
     env.process_cycles().await;
     let (start, end) = (
-        day(3, 1).and_time(chrono::NaiveTime::MIN),
-        day(4, 1).and_time(chrono::NaiveTime::MIN),
+        day(3, 1).utc_and_time(chrono::NaiveTime::MIN),
+        day(4, 1).utc_and_time(chrono::NaiveTime::MIN),
     );
     usage.set_usage(
         MockUsageDataParams {

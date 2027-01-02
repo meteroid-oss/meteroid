@@ -458,7 +458,13 @@ impl InvoiceInterface for Store {
                     .copied(),
                 None => None,
             };
-            Ok(invoice.project_emission_dates_with(ctx))
+            let timezone_history = diesel_models::customers::CustomerRow::timezone_history_of(
+                &mut self.get_conn().await?,
+                invoice.tenant_id,
+                invoice.customer_id,
+            )
+            .await?;
+            Ok(invoice.project_emission_dates_with(&timezone_history, ctx))
         } else {
             Ok(false)
         }

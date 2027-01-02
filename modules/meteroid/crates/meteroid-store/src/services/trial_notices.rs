@@ -19,7 +19,7 @@ pub async fn notify_trial_endings(store: &Store, now: DateTime<Utc>) -> StoreRes
     store
         .transaction(|conn| {
             async move {
-                let due = claim_ending_trials(conn, now, now.date_naive(), LEAD_DAYS)
+                let due = claim_ending_trials(conn, now, LEAD_DAYS)
                     .await
                     .map_err(Into::<Report<StoreError>>::into)?;
                 let count = due.len();

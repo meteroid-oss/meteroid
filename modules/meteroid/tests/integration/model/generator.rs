@@ -7,6 +7,7 @@ use super::harness::Rng;
 use super::reference::{
     Action, At, How, Late, LateUse, Model, Plan, Sale, Scheduled, Token, midnight,
 };
+use common_domain::timezone::{UtcDay, UtcDayOf};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Op {
@@ -228,16 +229,16 @@ fn boundary(model: &Model) -> Option<At> {
 fn slot(model: &Model, gap: u8, hour: u32) -> Option<At> {
     let now = model.now();
     let time = NaiveTime::from_hms_opt(hour, 0, 0).expect("an hour");
-    let mut at = (now.date_naive() + Duration::days(i64::from(gap % 4)))
-        .and_time(time)
+    let mut at = (now.utc_day() + Duration::days(i64::from(gap % 4)))
+        .utc_and_time(time)
         .and_utc();
     if at <= now {
         at += Duration::days(1);
     }
     if let Some(bound) = boundary(model) {
         let last = (bound - Duration::days(1))
-            .date_naive()
-            .and_time(time)
+            .utc_day()
+            .utc_and_time(time)
             .and_utc();
         at = at.min(last);
     }
@@ -246,7 +247,7 @@ fn slot(model: &Model, gap: u8, hour: u32) -> Option<At> {
 
 fn change_day(model: &Model, sub: usize, gap: u8) -> Option<NaiveDate> {
     let s = &model.subs[sub];
-    let day = model.now().date_naive() + Duration::days(1 + i64::from(gap % 5));
+    let day = model.now().utc_day() + Duration::days(1 + i64::from(gap % 5));
     (midnight(day) > model.now() && day > s.period_start && day < s.period_end).then_some(day)
 }
 
@@ -519,7 +520,7 @@ pub fn resolve(model: &Model, op: &Op) -> Option<Action> {
             if subs != 1 || model.promo_redeemed {
                 return None;
             }
-            let day = model.now().date_naive() + Duration::days(1);
+            let day = model.now().utc_day() + Duration::days(1);
             Some(Action::Start {
                 day,
                 plan: if scale { Plan::Scale } else { Plan::Payg },

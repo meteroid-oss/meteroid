@@ -11,6 +11,7 @@ use meteroid_store::repositories::subscriptions::CancellationEffectiveAt;
 use crate::data::ids::*;
 use crate::harness::{TestEnv, subscription, test_env_with_seed};
 use crate::meteroid_it::container::SeedLevel;
+use common_domain::timezone::UtcDay;
 
 fn day(m: u32, d: u32) -> NaiveDate {
     NaiveDate::from_ymd_opt(2024, m, d).unwrap()
@@ -370,7 +371,7 @@ async fn a_churn_booked_by_an_earlier_invoice_of_the_end_day_is_not_booked_again
     let mrr = env.get_subscription(id).await.mrr_cents;
     assert!(mrr > 0);
     // Scheduled ahead of its day, so the end day's invoice below is written before it applies.
-    env.set_now(day(1, 20).and_hms_opt(12, 0, 0).unwrap().and_utc());
+    env.set_now(day(1, 20).utc_and_hms_opt(12, 0, 0).unwrap().and_utc());
     env.services()
         .cancel_subscription(
             Actor::System,
@@ -433,7 +434,7 @@ async fn a_churn_booked_by_an_earlier_invoice_of_the_end_day_is_not_booked_again
         "the invoice booked the churn"
     );
 
-    env.set_now(day(2, 1).and_hms_opt(1, 0, 0).unwrap().and_utc());
+    env.set_now(day(2, 1).utc_and_hms_opt(1, 0, 0).unwrap().and_utc());
     env.process_cycles().await;
     env.process_due_events().await;
 
@@ -579,7 +580,7 @@ async fn a_void_forgives_the_arrears_it_billed() {
             COMP_STARTER_SEATS_ID,
             2,
             meteroid_domain::SlotUpgradeBillingMode::Optimistic,
-            Some(day(2, 16).and_time(chrono::NaiveTime::MIN)),
+            Some(day(2, 16).utc_and_time(chrono::NaiveTime::MIN)),
         )
         .await
         .expect("add 2 seats");
@@ -715,7 +716,7 @@ async fn a_void_forgives_only_its_own_document_when_its_period_is_cancelled() {
             COMP_STARTER_SEATS_ID,
             5,
             meteroid_domain::SlotUpgradeBillingMode::Optimistic,
-            Some(day(1, 11).and_time(chrono::NaiveTime::MIN)),
+            Some(day(1, 11).utc_and_time(chrono::NaiveTime::MIN)),
         )
         .await
         .expect("add 5 seats");

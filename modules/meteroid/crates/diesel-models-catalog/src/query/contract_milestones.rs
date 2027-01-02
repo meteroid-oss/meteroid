@@ -1,6 +1,11 @@
-use chrono::{NaiveDate, NaiveDateTime};
+use chrono::{DateTime, Days, NaiveDate, NaiveDateTime, Utc};
 use common_domain::ids::{QuoteId, SubscriptionId, SubscriptionPriceComponentId, TenantId};
-use diesel::{ExpressionMethods, JoinOnDsl, OptionalExtension, QueryDsl, SelectableHelper};
+use common_domain::timezone::Timezone;
+use diesel::{
+    ExpressionMethods, JoinOnDsl, NullableExpressionMethods, OptionalExtension, QueryDsl,
+    SelectableHelper,
+};
+use diesel_models_core::calendar::{billing_day, customer_zone_at};
 use diesel_models_core::run::RunQueryDsl;
 use error_stack::ResultExt;
 use uuid::Uuid;
@@ -108,21 +113,33 @@ impl SubscriptionMilestoneRow {
             .into_db_result()
     }
 
-    /// The milestones due by `today`, unbilled and not waived, of subscriptions still live:
-    /// `(tenant, subscription, milestone)`, the earliest first.
+    /// The milestones due by their customer's day at `now`, unbilled and not waived, of
+    /// subscriptions still live: `(tenant, subscription, milestone)`, the earliest first.
     pub async fn list_due(
         conn: &mut PgConn,
-        today: NaiveDate,
+        now: DateTime<Utc>,
         limit: i64,
     ) -> DbResult<Vec<(TenantId, SubscriptionId, Uuid)>> {
+        use crate::schema::customer::dsl as c;
         use crate::schema::subscription::dsl as s;
         use crate::schema::subscription_milestone::dsl as m;
+        // No zone is more than 14 hours ahead of UTC: no customer's day is past tomorrow in UTC.
+        // The bound lets the due-date index narrow the rows before each customer's day is read.
+        let latest_day = Timezone::UTC.day_of(now) + Days::new(1);
         m::subscription_milestone
             .inner_join(s::subscription.on(s::id.eq(m::subscription_id)))
+            .inner_join(c::customer.on(c::id.eq(s::customer_id)))
             .filter(m::component_id.is_null())
             .filter(m::billed_at.is_null())
             .filter(m::waived_at.is_null())
-            .filter(m::due_date.le(today))
+            .filter(m::due_date.le(latest_day))
+            .filter(
+                m::due_date.le(billing_day(
+                    customer_zone_at(c::timezone, c::timezone_history, now),
+                    now,
+                )
+                .nullable()),
+            )
             .filter(s::status.eq_any([
                 SubscriptionStatusEnum::Active,
                 SubscriptionStatusEnum::TrialActive,

@@ -79,14 +79,15 @@ pub(crate) async fn checkout_add_on_rows(
     create_add_ons: &[CreateSubscriptionAddOn],
     effective_from: chrono::NaiveDate,
 ) -> StoreResult<Vec<SubscriptionAddOnRowNew>> {
-    let subscription = diesel_models::subscriptions::SubscriptionRow::get_subscription_by_id(
+    let displayed = diesel_models::subscriptions::SubscriptionRow::get_subscription_by_id(
         conn,
         &tenant_id,
         subscription_id,
     )
     .await
-    .map_err(Into::<Report<StoreError>>::into)?
-    .subscription;
+    .map_err(Into::<Report<StoreError>>::into)?;
+    let timezone_history = displayed.timezone_history()?;
+    let subscription = displayed.subscription;
     let sold_in = SubscriptionCurrency::new(&subscription.currency);
     let term: Option<BillingPeriodEnum> = Some(subscription.period.into());
     let addon_ids: Vec<_> = create_add_ons.iter().map(|a| a.add_on_id).collect();
@@ -114,9 +115,13 @@ pub(crate) async fn checkout_add_on_rows(
         &held,
     )?;
     let price_ids: Vec<_> = addons.iter().flat_map(AddOn::price_ids).collect();
-    let prices_by_id =
-        crate::repositories::subscriptions::fetch_prices(conn, tenant_id, price_ids.into_iter())
-            .await?;
+    let prices_by_id = crate::repositories::subscriptions::fetch_prices(
+        conn,
+        &timezone_history,
+        tenant_id,
+        price_ids.into_iter(),
+    )
+    .await?;
     let units = crate::repositories::credit_units::load_add_on_credit_units(
         conn,
         tenant_id,

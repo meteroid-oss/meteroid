@@ -124,12 +124,14 @@ pub async fn load_credit_units(
     crate::repositories::credit_units::load_credit_units(conn, tenant_id, ids).await
 }
 
-pub async fn fetch_prices(
+/// Each price of `price_ids` as in force on `on`, a customer's billing day.
+pub async fn fetch_prices_on(
     conn: &mut PgConn,
     tenant_id: TenantId,
     price_ids: impl Iterator<Item = PriceId>,
+    on: chrono::NaiveDate,
 ) -> StoreResult<HashMap<PriceId, Price>> {
-    crate::repositories::subscriptions::fetch_prices(conn, tenant_id, price_ids).await
+    crate::repositories::subscriptions::fetch_prices_on(conn, tenant_id, price_ids, on).await
 }
 
 pub use crate::repositories::subscriptions::ChargeShapes;

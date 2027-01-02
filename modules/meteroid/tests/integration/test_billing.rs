@@ -6,6 +6,7 @@ use crate::helpers;
 use crate::meteroid_it;
 use crate::meteroid_it::container::SeedLevel;
 use common_domain::ids::SubscriptionId;
+use common_domain::timezone::UtcDayOf;
 use diesel_models::enums::{SubscriptionEventType, SubscriptionStatusEnum, TenantStatusEnum};
 use diesel_models::subscription_events::SubscriptionEventRow;
 use diesel_models::subscriptions::SubscriptionRow;
@@ -100,6 +101,7 @@ async fn test_issuing(
         .insert_customer(
             common_domain::actor::Actor::System,
             CustomerNew {
+                timezone: None,
                 name: "Issuing Test Co".to_string(),
                 customer_type: meteroid_domain::enums::CustomerType::Company,
                 first_name: None,
@@ -1061,7 +1063,7 @@ struct SubscriptionParams {
 impl Default for SubscriptionParams {
     fn default() -> Self {
         Self {
-            start_date: chrono::Utc::now().naive_utc().date(),
+            start_date: chrono::Utc::now().naive_utc().utc_day(),
             end_date: None,
             billing_day_anchor: None,
             activation_condition: SubscriptionActivationCondition::OnStart,

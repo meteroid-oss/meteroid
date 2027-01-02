@@ -14,6 +14,7 @@ use crate::data::ids::TENANT_ID;
 use crate::meteroid_it;
 use crate::meteroid_it::clients::AllClients;
 use crate::meteroid_it::container::{MeteroidSetup, SeedLevel};
+use common_domain::timezone::UtcDayOf;
 use meteroid_domain::{LineItem, PaginationRequest};
 use meteroid_grpc::meteroid::api::shared::v1::BillingPeriod;
 use meteroid_grpc::meteroid::api::subscriptions::v1::SubscriptionStatus;
@@ -56,7 +57,7 @@ async fn test_subscription_create() {
     let plan_version_id = "018c344b-da87-7392-bbae-c5c8780adb1b".to_string();
     let component_id = "018c344c-9ec9-7608-b115-1537b6985e73".to_string();
 
-    let now = chrono::Utc::now().date_naive();
+    let now = chrono::Utc::now().utc_day();
 
     let subscription = clients
         .subscriptions
@@ -227,7 +228,7 @@ async fn test_subscription_cancel() {
     let plan_version_id = "018c344b-da87-7392-bbae-c5c8780adb1b".to_string();
     let component_id = "018c344c-9ec9-7608-b115-1537b6985e73".to_string();
 
-    let now = chrono::Utc::now().date_naive();
+    let now = chrono::Utc::now().utc_day();
 
     let subscription = clients
         .subscriptions

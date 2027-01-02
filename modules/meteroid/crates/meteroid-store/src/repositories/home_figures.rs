@@ -3,8 +3,9 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
+use chrono::{NaiveDate, NaiveDateTime};
 use common_domain::ids::{CustomerId, InvoiceId, TenantId};
+use common_domain::timezone::Timezone;
 use diesel_models::enums::MrrMovementType as DbMovementType;
 use diesel_models::home_figures::{
     CashDayRow, IssuedDayRow, MoverMovementRow, MoverOpeningRow, OverdueInvoiceRow,
@@ -348,7 +349,7 @@ fn movement_type(movement: &DbMovementType) -> MrrMovementType {
 }
 
 fn day_start(day: NaiveDate) -> NaiveDateTime {
-    day.and_time(NaiveTime::MIN)
+    Timezone::UTC.start_of(day).naive_utc()
 }
 
 fn next_day_start(day: NaiveDate) -> StoreResult<NaiveDateTime> {

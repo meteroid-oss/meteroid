@@ -928,7 +928,7 @@ impl Services {
                 lock,
                 origin,
                 &customer,
-                common_clock::now().date_naive(),
+                lock.timezone_history().day_of(common_clock::now()),
                 account,
                 operation.amount_minor,
                 sale.as_ref(),
@@ -1693,10 +1693,11 @@ impl Services {
             CustomerRow::find_by_id(conn, &operation.customer_id, &operation.tenant_id)
                 .await?
                 .try_into()?;
-        let invoice_date = payment
-            .processed_at
-            .unwrap_or_else(|| common_clock::now().naive_utc())
-            .date();
+        let invoice_date = lock.timezone_history().day_of(
+            payment
+                .processed_at
+                .map_or_else(common_clock::now, |at| at.and_utc()),
+        );
         let invoice = self
             .draft_purchase_invoice(
                 conn,
@@ -2026,7 +2027,7 @@ impl Services {
                 &lock,
                 PurchaseOrigin::Automatic,
                 &customer,
-                at.date_naive(),
+                lock.timezone_history().day_of(at),
                 &account,
                 amount_minor,
                 None,

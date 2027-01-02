@@ -5,6 +5,7 @@
 use crate::errors::DatabaseError;
 use crate::{DbResult, PgConn};
 use common_domain::ids::{CustomerId, TenantId};
+use common_domain::timezone_history::TimezoneHistory;
 use diesel_async::AsyncPgConnection;
 
 /// The customer row is locked (`FOR NO KEY UPDATE`) in the transaction of the connection it was
@@ -13,14 +14,21 @@ use diesel_async::AsyncPgConnection;
 pub struct CustomerLock {
     tenant_id: TenantId,
     customer_id: CustomerId,
+    timezone_history: TimezoneHistory,
     connection: usize,
 }
 
 impl CustomerLock {
-    pub(crate) fn taken(conn: &PgConn, tenant_id: TenantId, customer_id: CustomerId) -> Self {
+    pub(crate) fn taken(
+        conn: &PgConn,
+        tenant_id: TenantId,
+        customer_id: CustomerId,
+        timezone_history: TimezoneHistory,
+    ) -> Self {
         Self {
             tenant_id,
             customer_id,
+            timezone_history,
             connection: connection_of(conn),
         }
     }
@@ -31,6 +39,12 @@ impl CustomerLock {
 
     pub fn customer_id(&self) -> CustomerId {
         self.customer_id
+    }
+
+    /// The customer's zones, read with the lock: they cannot change while the row is locked by
+    /// another transaction.
+    pub fn timezone_history(&self) -> &TimezoneHistory {
+        &self.timezone_history
     }
 
     /// Checks that a row about to be locked belongs to this customer, on the same connection.

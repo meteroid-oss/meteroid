@@ -87,7 +87,7 @@ fn to_api(family: DomainFamily) -> ProductFamily {
         code: family.code,
         name: family.name,
         archived: family.archived_at.is_some(),
-        created_at: family.created_at.into(),
+        created_at: ApiDateTime::utc(family.created_at),
     }
 }
 

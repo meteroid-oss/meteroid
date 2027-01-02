@@ -3,10 +3,11 @@
 //! else the invoice's. Consolidated parents and lines stored before the record rely on the lookups.
 use crate::services::credit::invalid;
 use crate::store::PgConn;
-use chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, Utc};
+use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
 use common_domain::ids::{
     BaseId, CustomerId, SubscriptionAddOnId, SubscriptionId, SubscriptionPriceComponentId, TenantId,
 };
+use common_domain::timezone_history::TimezoneHistory;
 use diesel_models::enums::SubscriptionStatusEnum;
 use diesel_models::subscription_add_ons::SubscriptionAddOnRow;
 use diesel_models::subscription_components::SubscriptionComponentRow;
@@ -99,8 +100,12 @@ pub(crate) fn ends_credit(status: &SubscriptionStatusEnum) -> bool {
 /// When a subscription's credit ends, None while it has not ended. A terminal transition opens
 /// its last period at the date it took effect; an immediate cancellation also records its exact
 /// instant, where the final usage window ends.
-pub(crate) fn credit_ended_at(subscription: &SubscriptionRow) -> Option<DateTime<Utc>> {
+pub(crate) fn credit_ended_at(
+    subscription: &SubscriptionRow,
+    timezone_history: &TimezoneHistory,
+) -> Option<DateTime<Utc>> {
     ended_at(
+        timezone_history,
         &subscription.status,
         subscription.terminated_at,
         subscription.current_period_start,
@@ -108,13 +113,14 @@ pub(crate) fn credit_ended_at(subscription: &SubscriptionRow) -> Option<DateTime
 }
 
 fn ended_at(
+    timezone_history: &TimezoneHistory,
     status: &SubscriptionStatusEnum,
     terminated_at: Option<NaiveDateTime>,
     current_period_start: NaiveDate,
 ) -> Option<DateTime<Utc>> {
     ends_credit(status).then(|| {
         terminated_at.map_or_else(
-            || current_period_start.and_time(NaiveTime::MIN).and_utc(),
+            || timezone_history.start_of(current_period_start),
             |at| at.and_utc(),
         )
     })
@@ -144,7 +150,7 @@ pub(crate) async fn owning_subscription_tx(
     }
     Ok(OwningSubscription {
         ended: ends_credit(&row.subscription.status),
-        ended_at: credit_ended_at(&row.subscription),
+        ended_at: credit_ended_at(&row.subscription, &row.timezone_history()?),
         currency: row.subscription.currency,
     })
 }
@@ -263,22 +269,42 @@ mod tests {
     #[test]
     fn credit_ends_when_the_termination_took_effect() {
         let day = |d| NaiveDate::from_ymd_opt(2026, 3, d).unwrap();
-        let midnight = |d| day(d).and_time(NaiveTime::MIN).and_utc();
+        let midnight = |d| common_domain::timezone::Timezone::UTC.start_of(day(d));
         assert_eq!(
-            ended_at(&SubscriptionStatusEnum::Cancelled, None, day(20)),
+            ended_at(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
+                &SubscriptionStatusEnum::Cancelled,
+                None,
+                day(20)
+            ),
             Some(midnight(20))
         );
-        let instant = day(20).and_hms_opt(14, 30, 0).unwrap();
+        let instant = (midnight(20) + chrono::TimeDelta::minutes(14 * 60 + 30)).naive_utc();
         assert_eq!(
-            ended_at(&SubscriptionStatusEnum::Cancelled, Some(instant), day(20)),
+            ended_at(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
+                &SubscriptionStatusEnum::Cancelled,
+                Some(instant),
+                day(20)
+            ),
             Some(instant.and_utc())
         );
         assert_eq!(
-            ended_at(&SubscriptionStatusEnum::Completed, None, day(31)),
+            ended_at(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
+                &SubscriptionStatusEnum::Completed,
+                None,
+                day(31)
+            ),
             Some(midnight(31))
         );
         assert_eq!(
-            ended_at(&SubscriptionStatusEnum::Active, None, day(20)),
+            ended_at(
+                &common_domain::timezone_history::TimezoneHistory::UTC,
+                &SubscriptionStatusEnum::Active,
+                None,
+                day(20)
+            ),
             None
         );
     }

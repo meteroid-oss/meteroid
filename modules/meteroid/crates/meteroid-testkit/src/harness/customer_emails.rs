@@ -69,6 +69,7 @@ pub async fn set_recipients(
             Actor::System,
             TENANT_ID,
             CustomerPatch {
+                scheduled_timezone_change: None,
                 id: customer,
                 name: None,
                 alias: None,

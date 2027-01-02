@@ -6,6 +6,7 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use common_domain::actor::Actor;
 use common_domain::ids::{BaseId, CustomerId, PlanId, PlanVersionId, TenantId};
+use common_domain::timezone::Timezone;
 use csv::ReaderBuilder;
 use meteroid_domain::CreateSubscription;
 use meteroid_domain::batch_jobs::{BatchJob, BatchJobChunk};
@@ -13,6 +14,7 @@ use meteroid_domain::custom_property_definitions::CustomPropertyDefinition;
 use meteroid_domain::enums::{BatchJobStatusEnum, CustomPropertyEntityType};
 use meteroid_store::Services;
 use meteroid_store::hooks::AnalyticsHook;
+use meteroid_store::repositories::customers::CustomersInterfaceAuto;
 use meteroid_store::repositories::{
     CustomPropertyDefinitionsInterface, CustomersInterface, PlansInterface, TenantInterface,
 };
@@ -172,6 +174,52 @@ async fn validate_customers(
         }
     }
 
+    Ok((valid, failures))
+}
+
+/// Refuses the rows whose start is too far from their customer's today, or bills a past longer
+/// than the tenant's `subscription_backdate_days`.
+async fn validate_starts(
+    store: &meteroid_store::Store,
+    tenant_id: TenantId,
+    rows: Vec<CustomerValidatedRow>,
+    backdate_days: u32,
+) -> Result<(Vec<CustomerValidatedRow>, Vec<ItemFailure>), String> {
+    let now = common_clock::now();
+    let mut timezone_histories: HashMap<
+        CustomerId,
+        common_domain::timezone_history::TimezoneHistory,
+    > = HashMap::new();
+    let mut valid = Vec::new();
+    let mut failures = Vec::new();
+    for row in rows {
+        let timezone_history = match timezone_histories.get(&row.customer_id) {
+            Some(timezone_history) => timezone_history.clone(),
+            None => {
+                let timezone_history = store
+                    .find_customer_by_id(row.customer_id, tenant_id)
+                    .await
+                    .map_err(|e| format!("Failed to load the customer: {e}"))?
+                    .timezone_history;
+                timezone_histories.insert(row.customer_id, timezone_history.clone());
+                timezone_history
+            }
+        };
+        match meteroid_domain::subscription_start::check_start(
+            row.csv.start_date,
+            None,
+            row.csv.skip_past_invoices,
+            timezone_history.day_of(now),
+            backdate_days,
+        ) {
+            Ok(()) => valid.push(row),
+            Err(reason) => failures.push(ItemFailure {
+                item_index: row.row_index,
+                item_identifier: None,
+                reason,
+            }),
+        }
+    }
     Ok((valid, failures))
 }
 
@@ -368,7 +416,6 @@ impl BatchJobProcessor for SubscriptionCsvProcessor {
         let offset = chunk.item_offset as usize;
         let count = chunk.item_count as usize;
         let backdate_days = self.backdate_days(job.tenant_id).await?;
-        let today = common_clock::now().date_naive();
 
         // Stage 1: Parse CSV rows for this chunk
         let mut parsed_rows = Vec::with_capacity(count);
@@ -390,15 +437,7 @@ impl BatchJobProcessor for SubscriptionCsvProcessor {
             };
 
             match record.deserialize::<NewSubscriptionCsv>(Some(&headers)) {
-                Ok(mut csv) => match meteroid_domain::subscription_start::check_start(
-                    csv.start_date,
-                    None,
-                    csv.skip_past_invoices,
-                    today,
-                    backdate_days,
-                )
-                .and_then(|()| custom_property_columns.parse_row(&record))
-                {
+                Ok(mut csv) => match custom_property_columns.parse_row(&record) {
                     Ok(custom_properties) => {
                         csv.custom_properties = custom_properties;
                         parsed_rows.push(ParsedRow { row_index, csv });
@@ -439,10 +478,13 @@ impl BatchJobProcessor for SubscriptionCsvProcessor {
 
         let store = self.services.store();
 
-        // Stage 2: Resolve customer IDs
+        // Stage 2: Resolve customer IDs, and check each start on its customer's today
         let (customer_validated, customer_failures) =
             validate_customers(store, job.tenant_id, parsed_rows).await?;
         failures.extend(customer_failures);
+        let (customer_validated, start_failures) =
+            validate_starts(store, job.tenant_id, customer_validated, backdate_days).await?;
+        failures.extend(start_failures);
 
         if params.fail_on_error && !failures.is_empty() {
             return Ok(ChunkResult {
@@ -606,7 +648,8 @@ impl BatchJobProcessor for SubscriptionCsvProcessor {
             return Ok(());
         }
 
-        let now = common_clock::now().date_naive();
+        // Analytics history is kept in UTC days.
+        let now = Timezone::UTC.day_of(common_clock::now());
         let from = now.checked_sub_days(chrono::Days::new(366)).unwrap_or(now);
 
         self.analytics

@@ -14,6 +14,8 @@ import { useEffect, useState } from 'react'
 import { UncontrolledPriceInput } from '@/components/form/PriceInput'
 import { FIELD_LABEL } from '@/components/form/fieldStyles'
 import { DatePickerWithRange } from '@/features/dashboard/DateRangePicker'
+import { addDaysToDay, customerToday } from '@/lib/utils/customerDay'
+import { dayToPickerDate } from '@/lib/utils/date'
 import { formatMajor } from '@/lib/utils/numbers'
 
 import { lineAmount } from './draftTotals'
@@ -21,15 +23,13 @@ import { lineAmount } from './draftTotals'
 import type { InvoiceLineSchema } from '@/lib/schemas/invoices'
 import type { ReactNode } from 'react'
 
-/** A new line: one unit at 1.00, for today to tomorrow, at 20% tax. */
-export const newInvoiceLine = (): InvoiceLineSchema => {
-  const startDate = new Date()
-  const endDate = new Date(startDate)
-  endDate.setDate(endDate.getDate() + 1)
+/** A new line: one unit at 1.00, for the customer's today to tomorrow, at 20% tax. */
+export const newInvoiceLine = (timeZone?: string): InvoiceLineSchema => {
+  const today = customerToday(timeZone)
   return {
     product: '',
-    startDate,
-    endDate,
+    startDate: dayToPickerDate(today),
+    endDate: dayToPickerDate(addDaysToDay(today, 1)),
     quantity: 1.0,
     unitPrice: 1.0,
     taxRate: 20.0,
@@ -63,6 +63,7 @@ export const LineItemDialog = ({
   onSave,
   currency,
   taxInclusive,
+  timeZone,
   initial,
 }: {
   open: boolean
@@ -70,20 +71,24 @@ export const LineItemDialog = ({
   onSave: (item: InvoiceLineSchema) => void
   currency: string
   taxInclusive: boolean
+  /** The customer's, whose today a new line starts on. */
+  timeZone?: string
   /** The line edited; a new line when left out. */
   initial?: InvoiceLineSchema
 }) => {
-  const [formData, setFormData] = useState<InvoiceLineSchema>(() => initial ?? newInvoiceLine())
+  const [formData, setFormData] = useState<InvoiceLineSchema>(
+    () => initial ?? newInvoiceLine(timeZone)
+  )
   // What this opening started from, to ask before closing over changes.
   const [start, setStart] = useState(formData)
 
   // Each opening starts from the line edited, or from a fresh one.
   useEffect(() => {
     if (!open) return
-    const line = initial ?? newInvoiceLine()
+    const line = initial ?? newInvoiceLine(timeZone)
     setFormData(line)
     setStart(line)
-  }, [open, initial])
+  }, [open, initial, timeZone])
   const dirty = JSON.stringify(formData) !== JSON.stringify(start)
 
   const handleSubmit = () => {

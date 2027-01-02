@@ -10,6 +10,7 @@ use crate::data::ids::*;
 use crate::harness::{InvoicesAssertExt, TestEnv, subscription, test_env};
 
 use common_domain::ids::{BaseId, PaymentTransactionId};
+use common_domain::timezone::UtcDay;
 use diesel_models::payments::{PaymentTransactionRow, PaymentTransactionRowNew};
 use meteroid_domain::PaymentStatusEnum;
 use meteroid_domain::enums::ConnectorProviderEnum;
@@ -383,7 +384,7 @@ async fn test_settled_row_with_marker_stays_sweepable_until_released(#[future] t
     env.seed_stancer_payments().await;
 
     let start = NaiveDate::from_ymd_opt(2024, 3, 1).unwrap();
-    env.set_now(start.and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(start.utc_and_hms_opt(9, 0, 0).unwrap().and_utc());
     let session = env
         .store()
         .create_checkout_session(CreateCheckoutSession {

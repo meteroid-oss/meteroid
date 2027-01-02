@@ -1,12 +1,13 @@
 //! What an offer writes on a subscription, and when (R-174). At its creation: the application,
 //! the applied coupons of its discount and credit grants, its dated add-ons; once it starts: the
 //! credit funded and the entitlement rows. A subscription that never starts loses them all.
-use chrono::{DateTime, Months, NaiveDate, NaiveDateTime, NaiveTime, Utc};
+use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
 use common_domain::actor::Actor;
 use common_domain::ids::{
     AppliedCouponId, BaseId, CouponId, OfferApplicationId, OfferGrantId, OfferId, SubscriptionId,
     TenantId,
 };
+use common_domain::timezone_history::TimezoneHistory;
 use diesel_models::PgConn;
 use diesel_models::applied_coupons::{AppliedCouponRow, AppliedCouponRowNew};
 use diesel_models::enums::SubscriptionStatusEnum;
@@ -26,8 +27,8 @@ use meteroid_domain::credit::{CreditCost, GrantClassification, GrantScope};
 use meteroid_domain::entitlements::EntitlementSpec;
 use meteroid_domain::errors::OfferRefusal;
 use meteroid_domain::offers::{
-    AddOnEnd, GrantAnchor, GrantDefinition, GrantDuration, GrantKind, GrantTarget, OfferGrant,
-    OfferSource, ResolvedOffer,
+    AddOnEnd, GrantAnchor, GrantDefinition, GrantKind, GrantTarget, OfferGrant, OfferSource,
+    ResolvedOffer,
 };
 use meteroid_domain::outbox_event::{OfferAppliedEvent, OfferGrantEndedEvent, OutboxEvent};
 use meteroid_domain::trials::ResolvedTrial;
@@ -53,13 +54,13 @@ fn application_id(
     uuid::Uuid::new_v5(&APPLICATION_NAMESPACE, identity.as_bytes()).into()
 }
 
-fn midnight(day: NaiveDate) -> DateTime<Utc> {
-    day.and_time(NaiveTime::MIN).and_utc()
-}
-
 /// `ends_at`, ended with the application's phase at the latest (R-192).
-fn clipped(ends_at: Option<NaiveDateTime>, ends_on: Option<NaiveDate>) -> Option<NaiveDateTime> {
-    let phase_end = ends_on.map(|day| day.and_time(NaiveTime::MIN));
+fn clipped(
+    timezone_history: &TimezoneHistory,
+    ends_at: Option<NaiveDateTime>,
+    ends_on: Option<NaiveDate>,
+) -> Option<NaiveDateTime> {
+    let phase_end = ends_on.map(|day| timezone_history.start_of(day).naive_utc());
     match (ends_at, phase_end) {
         (Some(ends_at), Some(phase_end)) => Some(ends_at.min(phase_end)),
         (ends_at, phase_end) => ends_at.or(phase_end),
@@ -77,18 +78,20 @@ fn clipped_day(until: Option<NaiveDate>, ends_on: Option<NaiveDate>) -> Option<N
 /// A subscription created, as its offers read it; its codes are redeemed already (`codes`).
 pub(crate) struct Created<'a> {
     pub subscription: &'a SubscriptionRowNew,
+    pub timezone_history: TimezoneHistory,
     pub trial: Option<&'a ResolvedTrial>,
     pub offer: Option<&'a ResolvedOffer>,
 }
 
 /// The subscription an application is written on.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(super) struct Owner {
     pub(super) id: SubscriptionId,
     pub(super) tenant_id: TenantId,
     pub(super) customer_id: common_domain::ids::CustomerId,
     pub(super) current_period_start: NaiveDate,
     pub(super) billing_day_anchor: u32,
+    pub(super) timezone_history: TimezoneHistory,
 }
 
 /// From when the applied coupons of an application's discount and credit grants discount.
@@ -102,13 +105,14 @@ pub(super) enum DiscountStart {
 }
 
 impl Owner {
-    pub(super) fn of(row: &SubscriptionRowNew) -> Self {
+    pub(super) fn of(row: &SubscriptionRowNew, timezone_history: &TimezoneHistory) -> Self {
         Owner {
             id: row.id,
             tenant_id: row.tenant_id,
             customer_id: row.customer_id,
             current_period_start: row.current_period_start,
             billing_day_anchor: row.billing_day_anchor.max(0) as u32,
+            timezone_history: timezone_history.clone(),
         }
     }
 }
@@ -143,6 +147,7 @@ pub(in crate::services) async fn record_tx(
         let mut events = Vec::new();
 
         if let Some(offer) = one.offer {
+            let timezone_history = &one.timezone_history;
             // A named offer is the operator's or the API's, by who asked; a plan's or a quote's
             // keeps its source.
             let source = match offer.source {
@@ -152,7 +157,7 @@ pub(in crate::services) async fn record_tx(
             let application = insert_application_tx(
                 conn,
                 actor,
-                Owner::of(subscription),
+                Owner::of(subscription, timezone_history),
                 offer.offer_id,
                 None,
                 source,
@@ -174,7 +179,7 @@ pub(in crate::services) async fn record_tx(
                 services,
                 conn,
                 actor,
-                Owner::of(subscription),
+                Owner::of(subscription, timezone_history),
                 &application,
                 &offer.grants,
                 DiscountStart::BillingStart,
@@ -294,12 +299,14 @@ pub(super) async fn write_at_creation_tx(
     let gives_add_ons = grants
         .iter()
         .any(|grant| matches!(grant.definition, GrantDefinition::AddOn(_)))
-        && runs_tx(conn, subscription).await?;
+        && runs_tx(conn, subscription.clone()).await?;
     let mut items = Vec::new();
     let mut applied = Vec::new();
     for grant in grants {
         let ends_at = clipped(
+            &subscription.timezone_history,
             grant.window.ends_at(
+                &subscription.timezone_history,
                 grant.kind(),
                 application.start_on,
                 application.billing_start_on,
@@ -338,7 +345,7 @@ pub(super) async fn write_at_creation_tx(
                     services,
                     conn,
                     actor,
-                    subscription,
+                    subscription.clone(),
                     application,
                     grant,
                     add_on,
@@ -390,7 +397,7 @@ async fn write_add_on_tx(
     let (from, until) = grant
         .window
         .dates(application.start_on, application.billing_start_on);
-    let today = common_clock::now().date_naive();
+    let today = subscription.timezone_history.day_of(common_clock::now());
     let Some(until) = until.filter(|until| *until > today && *until > from) else {
         return Ok(None);
     };
@@ -398,6 +405,7 @@ async fn write_add_on_tx(
         services,
         conn,
         actor,
+        &subscription.timezone_history,
         subscription.tenant_id,
         subscription.id,
         &meteroid_domain::subscription_phases::TimelineItemInput {
@@ -467,10 +475,21 @@ async fn materialize_tx(
             .filter(|a| {
                 a.started_at.is_none()
                     && a.withdrawn_at.is_none()
-                    && a.start_on <= at.date_naive()
                     && (!phases_only || a.phase_id.is_some())
             })
             .collect();
+    if applications.is_empty() {
+        return Ok(());
+    }
+    let subscription =
+        db(SubscriptionRow::get_subscription_by_id(conn, &tenant_id, subscription_id).await)?;
+    let timezone_history = subscription.timezone_history()?;
+    let subscription = subscription.subscription;
+    let today = timezone_history.day_of(at);
+    let applications: Vec<OfferApplicationRow> = applications
+        .into_iter()
+        .filter(|a| a.start_on <= today)
+        .collect();
     if applications.is_empty() {
         return Ok(());
     }
@@ -482,9 +501,6 @@ async fn materialize_tx(
     let grants = catalog::grants_by_ids_tx(conn, tenant_id, &grant_ids).await?;
     let ids: Vec<OfferApplicationId> = applications.iter().map(|a| a.id).collect();
     let recorded = db(OfferApplicationItemRow::list_by_applications(conn, &ids).await)?;
-    let subscription =
-        db(SubscriptionRow::get_subscription_by_id(conn, &tenant_id, subscription_id).await)?
-            .subscription;
 
     let mut items = Vec::new();
     for application in &applications {
@@ -503,8 +519,8 @@ async fn materialize_tx(
                     }
                     let spec = EntitlementSpec {
                         effect: entitlement.effect,
-                        valid_from: Some(midnight(from)),
-                        valid_until: until.map(midnight),
+                        valid_from: Some(timezone_history.start_of(from)),
+                        valid_until: until.map(|day| timezone_history.start_of(day)),
                         reason: Some("Offer".to_string()),
                         ..EntitlementSpec::new(entitlement.feature_id, entitlement.value.clone())
                     };
@@ -522,7 +538,9 @@ async fn materialize_tx(
                             grant.id,
                             GrantTarget::Entitlement(row.id),
                             clipped(
+                                &timezone_history,
                                 grant.window.ends_at(
+                                    &timezone_history,
                                     grant.kind(),
                                     application.start_on,
                                     application.billing_start_on,
@@ -561,6 +579,7 @@ async fn materialize_tx(
                                 grant.id,
                                 GrantTarget::CreditGrant(funded.id),
                                 grant.window.ends_at(
+                                    &timezone_history,
                                     grant.kind(),
                                     application.start_on,
                                     application.billing_start_on,
@@ -578,19 +597,21 @@ async fn materialize_tx(
                     };
                     let effective_at = match grant.window.anchor {
                         GrantAnchor::Start => at,
-                        GrantAnchor::BillingStart => midnight(application.billing_start_on).max(at),
+                        GrantAnchor::BillingStart => timezone_history
+                            .start_of(application.billing_start_on)
+                            .max(at),
                     };
-                    let expires_at = match grant.window.duration {
-                        GrantDuration::Days(days) => chrono::Duration::try_days(i64::from(days))
-                            .and_then(|term| effective_at.checked_add_signed(term)),
-                        GrantDuration::Months(months) => {
-                            effective_at.checked_add_months(Months::new(months))
-                        }
-                        _ => None,
-                    };
-                    let expires_at =
-                        clipped(expires_at.map(|at| at.naive_utc()), application.ends_on)
-                            .map(|at| at.and_utc());
+                    let expires_at = grant
+                        .window
+                        .duration
+                        .credit_term()
+                        .and_then(|term| term.lapses_at(&timezone_history, effective_at));
+                    let expires_at = clipped(
+                        &timezone_history,
+                        expires_at.map(|at| at.naive_utc()),
+                        application.ends_on,
+                    )
+                    .map(|at| at.and_utc());
                     let amount_minor = meteroid_domain::coupons::CouponDiscount::Credit {
                         currency: currency.clone(),
                         amount,
@@ -643,6 +664,7 @@ async fn materialize_tx(
                         grant.id,
                         GrantTarget::CreditGrant(funded.id),
                         grant.window.ends_at(
+                            &timezone_history,
                             grant.kind(),
                             application.start_on,
                             application.billing_start_on,
@@ -663,6 +685,7 @@ async fn materialize_tx(
                         customer_id: application.customer_id,
                         current_period_start: subscription.current_period_start,
                         billing_day_anchor: subscription.billing_day_anchor.max(0) as u32,
+                        timezone_history: timezone_history.clone(),
                     };
                     let actor = Actor::from_parts(
                         application.actor_type.into(),
@@ -678,6 +701,7 @@ async fn materialize_tx(
                             grant.id,
                             target,
                             grant.window.ends_at(
+                                &timezone_history,
                                 grant.kind(),
                                 application.start_on,
                                 application.billing_start_on,
@@ -709,14 +733,16 @@ pub(in crate::services) async fn apply_from_tx(
     ends_on: Option<NaiveDate>,
 ) -> StoreResult<()> {
     let offer = catalog::find_tx(conn, tenant_id, offer_id).await?;
-    let sub = db(SubscriptionRow::get_subscription_by_id(conn, &tenant_id, subscription_id).await)?
-        .subscription;
+    let sub = db(SubscriptionRow::get_subscription_by_id(conn, &tenant_id, subscription_id).await)?;
+    let timezone_history = sub.timezone_history()?;
+    let sub = sub.subscription;
     let owner = Owner {
         id: sub.id,
         tenant_id,
         customer_id: sub.customer_id,
         current_period_start: sub.current_period_start,
         billing_day_anchor: sub.billing_day_anchor.max(0) as u32,
+        timezone_history: timezone_history.clone(),
     };
     let now = common_clock::now();
     let application = db(OfferApplicationRow {
@@ -761,7 +787,7 @@ pub(in crate::services) async fn apply_from_tx(
         SubscriptionStatusEnum::TrialActive => !sub.pending_checkout,
         _ => false,
     };
-    if started && start_on <= now.date_naive() {
+    if started && start_on <= timezone_history.day_of(now) {
         materialize_phase_promotions_tx(services, conn, tenant_id, subscription_id, now).await?;
     }
     Ok(())
@@ -771,6 +797,7 @@ pub(in crate::services) async fn apply_from_tx(
 /// add-ons withdrawn, `offer.grant_ended` sent.
 pub(in crate::services) async fn withdraw_application_tx(
     conn: &mut PgConn,
+    timezone_history: &TimezoneHistory,
     tenant_id: TenantId,
     application: &OfferApplicationRow,
 ) -> StoreResult<()> {
@@ -778,7 +805,14 @@ pub(in crate::services) async fn withdraw_application_tx(
     db(OfferApplicationRow::withdraw(conn, application.id, now).await)?;
     let ended =
         db(OfferApplicationItemRow::end_for_applications(conn, &[application.id], now).await)?;
-    end_targets_tx(conn, tenant_id, application.subscription_id, &ended).await?;
+    end_targets_tx(
+        conn,
+        timezone_history,
+        tenant_id,
+        application.subscription_id,
+        &ended,
+    )
+    .await?;
     publish_ended_tx(
         conn,
         std::slice::from_ref(application),
@@ -794,6 +828,7 @@ pub(in crate::services) async fn withdraw_application_tx(
 pub(in crate::services) async fn move_end_tx(
     conn: &mut PgConn,
     actor: &Actor,
+    timezone_history: &TimezoneHistory,
     tenant_id: TenantId,
     application: &OfferApplicationRow,
     ends_on: Option<NaiveDate>,
@@ -819,8 +854,8 @@ pub(in crate::services) async fn move_end_tx(
                     actor,
                     tenant_id,
                     id,
-                    Some(midnight(from)),
-                    until.map(midnight),
+                    Some(timezone_history.start_of(from)),
+                    until.map(|day| timezone_history.start_of(day)),
                 )
                 .await?;
             }
@@ -830,7 +865,7 @@ pub(in crate::services) async fn move_end_tx(
             conn,
             item.kind.as_str(),
             item.target_id,
-            until.map(|day| day.and_time(NaiveTime::MIN)),
+            until.map(|day| timezone_history.start_of(day).naive_utc()),
         )
         .await)?;
     }
@@ -840,6 +875,7 @@ pub(in crate::services) async fn move_end_tx(
 /// What ended items wrote, undone: applied coupons deactivated, dated add-ons withdrawn.
 async fn end_targets_tx(
     conn: &mut PgConn,
+    timezone_history: &TimezoneHistory,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
     ended: &[OfferApplicationItemRow],
@@ -852,6 +888,7 @@ async fn end_targets_tx(
             Some(GrantTarget::AddOn { item_id, .. }) => {
                 crate::services::subscriptions::timeline_items::withdraw_item_by_id_tx(
                     conn,
+                    timezone_history,
                     tenant_id,
                     subscription_id,
                     item_id,
@@ -869,6 +906,7 @@ async fn end_targets_tx(
 /// deactivated, its dated add-ons withdrawn, the applications withdrawn, `offer.grant_ended` sent.
 pub(in crate::services) async fn withdraw_tx(
     conn: &mut PgConn,
+    timezone_history: &TimezoneHistory,
     tenant_id: TenantId,
     subscription_id: SubscriptionId,
 ) -> StoreResult<()> {
@@ -880,7 +918,7 @@ pub(in crate::services) async fn withdraw_tx(
         )?;
     let ids: Vec<OfferApplicationId> = withdrawn.iter().map(|a| a.id).collect();
     let ended = db(OfferApplicationItemRow::end_for_applications(conn, &ids, now).await)?;
-    end_targets_tx(conn, tenant_id, subscription_id, &ended).await?;
+    end_targets_tx(conn, timezone_history, tenant_id, subscription_id, &ended).await?;
     publish_ended_tx(
         conn,
         &withdrawn,

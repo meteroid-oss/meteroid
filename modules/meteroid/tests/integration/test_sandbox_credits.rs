@@ -22,6 +22,7 @@ use rust_decimal::Decimal;
 
 use crate::data::ids::ORGANIZATION_ID;
 use crate::harness::{TestEnv, test_env_with_usage};
+use common_domain::timezone::{UtcDay, UtcDayOf};
 
 struct LoggedEvent {
     customer: String,
@@ -152,6 +153,7 @@ impl UsageClient for EventLog {
         _customer_id: &CustomerId,
         _metric: &BillableMetric,
         period: UsagePeriod,
+        _timezone_history: &common_domain::timezone_history::TimezoneHistory,
     ) -> StoreResult<WindowedUsageData> {
         Ok(WindowedUsageData {
             data: vec![],
@@ -256,7 +258,7 @@ async fn pulse_future_start_subscription_renews_into_cycle_one() {
 
     // Its start (and its components') moved two months back, with 1,000 AI actions used in its
     // first period.
-    let today = Utc::now().date_naive();
+    let today = Utc::now().utc_day();
     let start = NaiveDate::from_ymd_opt(today.year(), today.month(), 1).unwrap() - Months::new(2);
     let renewal = start + Months::new(1);
     env.conn()
@@ -289,12 +291,12 @@ async fn pulse_future_start_subscription_renews_into_cycle_one() {
     log.events.lock().unwrap().push(LoggedEvent {
         customer: customer.as_base62(),
         code: metric,
-        at: (start + Duration::days(5)).and_time(NaiveTime::from_hms_opt(12, 0, 0).unwrap()),
+        at: (start + Duration::days(5)).utc_and_time(NaiveTime::from_hms_opt(12, 0, 0).unwrap()),
         properties: HashMap::from([("value".to_string(), "1000".to_string())]),
     });
 
     let noon = |day: NaiveDate| {
-        day.and_time(NaiveTime::from_hms_opt(12, 0, 0).unwrap())
+        day.utc_and_time(NaiveTime::from_hms_opt(12, 0, 0).unwrap())
             .and_utc()
     };
     let usage_cents = |lines: &[LineItem]| -> i64 {

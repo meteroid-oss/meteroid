@@ -1296,11 +1296,15 @@ impl PaymentRemindersInterface for Store {
             async move {
                 let (invoice, row) = lock_invoice_and_reminder(conn, tenant_id, invoice_id).await?;
                 active_row(row)?;
+                let timezone_history =
+                    CustomerRow::timezone_history_of(conn, tenant_id, invoice.customer_id)
+                        .await
+                        .map_err(Into::<Report<StoreError>>::into)?;
                 let window = self
                     .internal
                     .get_email_settings_tx(conn, tenant_id, invoice.invoicing_entity_id)
                     .await?
-                    .send_window();
+                    .send_window(&timezone_history);
                 let until = ceil_to_send_slot(until, &window);
                 InvoiceReminderUpdates::pause(conn, invoice_id, tenant_id, until)
                     .await
@@ -1539,7 +1543,11 @@ impl PaymentRemindersInterface for Store {
                     if let (Some(due_at), Some(finalized_at)) =
                         (invoice.due_at, invoice.finalized_at)
                     {
-                        let window = settings.send_window();
+                        let timezone_history =
+                            CustomerRow::timezone_history_of(conn, tenant_id, invoice.customer_id)
+                                .await
+                                .map_err(Into::<Report<StoreError>>::into)?;
+                        let window = settings.send_window(&timezone_history);
                         let anchor = anchor_date(due_at, finalized_at, &window);
                         next = steps
                             .iter()

@@ -18,6 +18,7 @@ use common_domain::ids::{
     BaseId, CheckoutSessionId, CreditNoteId, CustomerConnectionId, CustomerId,
     CustomerPaymentMethodId, InvoiceId, PlanVersionId, ResourceTypeId, SubscriptionId, TenantId,
 };
+use common_domain::timezone_history::TimezoneHistory;
 use diesel_models::checkout_sessions::CheckoutSessionRow;
 use diesel_models::customers::CustomerRow;
 use diesel_models::enums::SubscriptionStatusEnum as DbSubscriptionStatusEnum;
@@ -4120,6 +4121,7 @@ impl ServicesEdge {
                         CheckoutType::AddonPurchase => {
                             self.complete_checkout_addon_purchase_tx(
                                 conn,
+                                lock.timezone_history(),
                                 tenant_id,
                                 checkout_session_id,
                                 session,
@@ -4571,7 +4573,12 @@ impl ServicesEdge {
                 Some(result)
             };
 
-            let start_date = session.start_on(common_clock::now().date_naive());
+            let start_date = session.start_on(
+                preview_details
+                    .subscription
+                    .timezone_history
+                    .day_of(common_clock::now()),
+            );
 
             let create_subscription = session.to_create_subscription(start_date, coupon_ids)?;
 
@@ -4930,7 +4937,12 @@ impl ServicesEdge {
             CreateSubscriptionAddOn, CreateSubscriptionAddOns, SubscriptionAddOnCustomization,
         };
 
-        let today = common_clock::now().date_naive();
+        let today = self
+            .store
+            .get_subscription(tenant_id, subscription_id)
+            .await?
+            .timezone_history
+            .day_of(common_clock::now());
 
         let session = CreateCheckoutSession {
             tenant_id,
@@ -4977,6 +4989,7 @@ impl ServicesEdge {
     async fn complete_checkout_addon_purchase_tx(
         &self,
         conn: &mut PgConn,
+        timezone_history: &TimezoneHistory,
         tenant_id: TenantId,
         checkout_session_id: CheckoutSessionId,
         session: CheckoutSession,
@@ -5002,7 +5015,7 @@ impl ServicesEdge {
 
             // Bought the day it is paid, as the quote prices it. The rows are written once the
             // charge settles: an accepted one leaves them to its settlement.
-            let addon_effective_from = common_clock::now().date_naive();
+            let addon_effective_from = timezone_history.day_of(common_clock::now());
             let rows = crate::repositories::subscription_add_ons::checkout_add_on_rows(
                 conn,
                 tenant_id,

@@ -14,6 +14,7 @@ use meteroid_domain::entitlement_policy::{
     FeaturePolicy as DomainPolicy, LegacyLimitTerms, Resets,
 };
 use meteroid_domain::entitlements::{self as domain};
+use meteroid_rest_common::datetime::ApiDateTime;
 use meteroid_store::services::entitlements::hard_limit_reached;
 use rust_decimal::Decimal;
 use std::collections::BTreeMap;
@@ -318,7 +319,7 @@ pub fn feature_to_rest(f: domain::Feature) -> Feature {
             id: p.id,
             name: p.name,
         }),
-        created_at: f.created_at.into(),
+        created_at: ApiDateTime::utc(f.created_at),
         entitlement: defaults.first().cloned(),
         defaults,
     }
@@ -420,14 +421,14 @@ pub fn entitlement_to_rest(e: domain::Entitlement) -> Entitlement {
         level_type_id,
         resource_id: e.resource_id,
         condition: e.condition.map(|c| EntitlementCondition(c.0)),
-        valid_from: e.valid_from.map(Into::into),
-        valid_until: e.valid_until.map(Into::into),
+        valid_from: e.valid_from.map(ApiDateTime::utc),
+        valid_until: e.valid_until.map(ApiDateTime::utc),
         reason: e.reason,
         policy_override: e.policy_override.map(Into::into),
         created_by: e.created_by.map(actor_to_rest),
-        created_at: e.lineage_created_at.into(),
-        updated_at: e.created_at.into(),
-        revoked_at: e.revoked_at.map(Into::into),
+        created_at: ApiDateTime::utc(e.lineage_created_at),
+        updated_at: ApiDateTime::utc(e.created_at),
+        revoked_at: e.revoked_at.map(ApiDateTime::utc),
         revoked_by: e.revoked_by.map(|id| id.to_string()),
     }
 }
@@ -513,11 +514,11 @@ fn app_count_explain_to_rest(a: DomainAppCountExplain) -> AppCountExplain {
         path: a.path,
         count: a.count,
         last_set_value: a.last_set_value,
-        last_set_at: a.last_set_at.map(Into::into),
+        last_set_at: a.last_set_at.map(ApiDateTime::utc),
         last_set_key: a.last_set_key,
         adds_since: a.adds_since,
         adds_sum: a.adds_sum,
-        last_add_at: a.last_add_at.map(Into::into),
+        last_add_at: a.last_add_at.map(ApiDateTime::utc),
     }
 }
 
@@ -550,7 +551,7 @@ fn credit_balance_to_rest(c: DomainCreditBalance) -> CreditBalanceExplain {
     CreditBalanceExplain {
         wallet_id: c.wallet_id,
         balance: c.balance,
-        as_of: c.as_of.into(),
+        as_of: ApiDateTime::utc(c.as_of),
         live: c.live,
     }
 }
@@ -575,7 +576,7 @@ pub fn level_to_rest(l: CheckLevel, codes: &TypeCodes) -> EntitlementLevelState 
         remaining: l.remaining,
         near_limit: l.near_limit,
         in_overage: l.in_overage,
-        reset_at: l.reset_at.map(Into::into),
+        reset_at: l.reset_at.map(ApiDateTime::utc),
         deciding_subscription_id: l.deciding_subscription,
         allowed: l.denial.is_none(),
         reason,
@@ -600,8 +601,8 @@ pub fn check_to_rest(c: CheckResponse, codes: &TypeCodes) -> EntitlementCheck {
         .filter(|l| l.limit.is_some())
         .and_then(|l| l.window.as_ref())
         .map(|w| EntitlementCheckPeriod {
-            start: w.start.into(),
-            end: w.end.map(Into::into),
+            start: ApiDateTime::utc(w.start),
+            end: w.end.map(ApiDateTime::utc),
         });
     let reason = c
         .reason
@@ -639,7 +640,7 @@ pub fn check_to_rest(c: CheckResponse, codes: &TypeCodes) -> EntitlementCheck {
         warnings: c.warnings,
         exact: matches!(c.usage_source, DomainUsageSource::Read),
         usage_source: c.usage_source.into(),
-        as_of: c.usage_as_of.unwrap_or(as_of).into(),
+        as_of: ApiDateTime::utc(c.usage_as_of.unwrap_or(as_of)),
         lag_ms: 0,
         near_limit: c.near_limit,
         retry_after_ms,
@@ -663,7 +664,7 @@ fn snapshot_level_to_rest(l: DomainSnapshotLevel, codes: &TypeCodes) -> Snapshot
         policy: l.policy.into(),
         used: l.used,
         remaining: l.remaining,
-        reset_at: l.window.and_then(|w| w.end).map(Into::into),
+        reset_at: l.window.and_then(|w| w.end).map(ApiDateTime::utc),
         deciding_subscription_id: l.deciding_subscription,
         origin: l.origin.map(contribution_to_rest),
     }
@@ -875,7 +876,7 @@ fn effective_value_to_rest(v: domain::EffectiveEntitlementValue) -> EffectiveEnt
             usage: MeteredEntitlementUsage {
                 consumed: usage.consumed,
                 remaining: usage.remaining,
-                reset_at: usage.reset_at.map(Into::into),
+                reset_at: usage.reset_at.map(ApiDateTime::utc),
                 limit_reached: Some(limit_reached),
             },
         }),

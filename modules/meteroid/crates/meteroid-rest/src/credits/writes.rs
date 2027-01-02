@@ -26,6 +26,7 @@ use meteroid_domain::credit::{
     CreditApplication, FundingReference, GrantScope, TopUpWallet, UnitPriceChange,
 };
 use meteroid_domain::errors::StoreError;
+use meteroid_rest_common::datetime::ApiDateTime;
 use meteroid_rest_common::error::RestErrorResponse;
 use meteroid_rest_common::extract::{ApiJson, ApiPath, ApiValid};
 use meteroid_store::hooks::USAGE_CONTROLS_UNAVAILABLE;
@@ -253,7 +254,7 @@ pub async fn create_top_up(
     }
     if request
         .expires_at
-        .is_some_and(|at| at <= common_clock::now().into())
+        .is_some_and(|at| at <= ApiDateTime::now())
     {
         return Err(invalid("expires_at must be in the future"));
     }

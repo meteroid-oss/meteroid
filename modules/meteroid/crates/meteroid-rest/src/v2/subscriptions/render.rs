@@ -39,6 +39,7 @@ use meteroid_domain::{
     SlotTransactionStatusEnum, Subscription as DomainSubscription, SubscriptionDetails,
     SubscriptionFee,
 };
+use meteroid_rest_common::datetime::ApiDateTime;
 use meteroid_store::repositories::add_ons::AddOnInterfaceAuto;
 use meteroid_store::repositories::entitlements::EntitlementsInterface;
 use meteroid_store::repositories::plan_options::PlanOptionInterface;
@@ -416,7 +417,7 @@ pub async fn quantity_state(
             count += i64::from(tx.delta);
             PendingQuantity {
                 value: Decimal::from(count.max(0)),
-                effective_at: tx.effective_at.into(),
+                effective_at: ApiDateTime::utc(tx.effective_at),
             }
         })
         .collect();
@@ -456,8 +457,8 @@ pub fn base(
             start: sub.start_date,
             end: sub.end_date,
             billing_start: sub.billing_start_date,
-            activated_at: sub.activated_at.map(Into::into),
-            ended_at: sub.terminated_at.map(Into::into),
+            activated_at: sub.activated_at.map(ApiDateTime::utc),
+            ended_at: sub.terminated_at.map(ApiDateTime::utc),
         },
         current_period: CurrentPeriod {
             start: sub.current_period_start,
@@ -480,8 +481,8 @@ pub fn base(
             charge_automatically: sub.charge_automatically,
         },
         custom_properties: sub.custom_properties.clone(),
-        created_at: sub.created_at.into(),
-        updated_at: updated_at.into(),
+        created_at: ApiDateTime::utc(sub.created_at),
+        updated_at: ApiDateTime::utc(updated_at),
     }
 }
 
@@ -885,7 +886,7 @@ pub async fn subscription_trial(
         start_date: trial.from,
         end_date: trial.until,
         billing_start_date: recorded.billing_starts_on(),
-        ended_at: trial.ended_at.map(Into::into),
+        ended_at: trial.ended_at.map(ApiDateTime::utc),
         at_end: Some(trials::at_end_out(state, tenant_id, &end_action).await?),
         missing_payment_method: Some(
             trials::missing_payment_method_out(state, tenant_id, &recorded.without_card()).await?,
@@ -922,7 +923,10 @@ pub async fn redeemed_coupons(
 ) -> Result<Vec<AppliedCoupon>, Problem> {
     use meteroid_domain::offers::GrantStatus;
     let id = details.subscription.id;
-    let today = common_clock::now().date_naive();
+    let today = details
+        .subscription
+        .timezone_history
+        .day_of(common_clock::now());
     let applications = state
         .services()
         .subscriptions_coupon_applications(tenant_id, &[id])
@@ -958,7 +962,7 @@ pub async fn redeemed_coupons(
             },
             offer: None,
             status,
-            redeemed_at: row.created_at.into(),
+            redeemed_at: ApiDateTime::utc(row.created_at),
             id: Some(row.id),
             duration: redeemed_duration(&applied.coupon),
             start_date: Some(row.discounts_from.unwrap_or(row.effective_from)),
@@ -1011,7 +1015,7 @@ pub async fn redeemed_coupons(
                 coupon: refs.coupon(coupon_id),
                 offer: offers.get(&application.offer_id).cloned(),
                 status,
-                redeemed_at: application.applied_at.into(),
+                redeemed_at: ApiDateTime::utc(application.applied_at),
                 id: None,
                 duration: None,
                 start_date: None,

@@ -4,6 +4,7 @@
 //!
 //! Without that directory nothing is compared. `CORPUS_UPDATE=1` rewrites the files. Outside CI a
 //! missing file is written; in CI it fails.
+use common_domain::timezone::Timezone;
 use diesel::sql_types::Text;
 use diesel_models::run::RunQueryDsl;
 use std::path::PathBuf;
@@ -127,7 +128,7 @@ pub async fn render(conn: &mut meteroid_store::store::PgConn, tenant: Uuid) -> S
         }
         out.push('\n');
     }
-    relative_to(&out, common_clock::now().date_naive())
+    relative_to(&out, Timezone::UTC.day_of(common_clock::now()))
 }
 
 /// Writes dates near `today` as `today+N`, without their time of day: a test that cannot set the

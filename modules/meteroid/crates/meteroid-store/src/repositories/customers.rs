@@ -180,6 +180,13 @@ pub trait CustomersInterface {
         tenant_id: TenantId,
     ) -> StoreResult<Customer>;
 
+    /// The customer's billing calendar.
+    async fn customer_timezone_history(
+        &self,
+        tenant_id: TenantId,
+        customer_id: CustomerId,
+    ) -> StoreResult<common_domain::timezone_history::TimezoneHistory>;
+
     async fn find_customer_id_by_alias(
         &self,
         alias: String,
@@ -309,6 +316,15 @@ pub trait CustomersInterface {
         tenant_id: TenantId,
     ) -> StoreResult<Customer>;
 
+    /// The first day a change of the customer's zone to `timezone` can take effect, as a patch
+    /// scheduling it would check.
+    async fn earliest_timezone_change_day(
+        &self,
+        tenant_id: TenantId,
+        customer_id: CustomerId,
+        timezone: common_domain::timezone::Timezone,
+    ) -> StoreResult<chrono::NaiveDate>;
+
     /// Live lifecycle state (snake_case repr) derived from Postgres signals via
     /// the shared `common_domain::lifecycle` rule. Returns `unknown` if the customer
     /// has no signal-bearing rows.
@@ -402,6 +418,17 @@ impl CustomersInterface for Store {
             .await
             .map_err(Into::into)
             .and_then(TryInto::try_into)
+    }
+
+    async fn customer_timezone_history(
+        &self,
+        tenant_id: TenantId,
+        customer_id: CustomerId,
+    ) -> StoreResult<common_domain::timezone_history::TimezoneHistory> {
+        let mut conn = self.get_conn().await?;
+        CustomerRow::timezone_history_of(&mut conn, tenant_id, customer_id)
+            .await
+            .map_err(Into::into)
     }
 
     async fn find_customer_by_alias(
@@ -879,6 +906,7 @@ impl CustomersInterface for Store {
         let customer_id = customer.id;
         let provided_props = customer.custom_properties.clone();
         let new_payment_method = customer.current_payment_method_id.flatten();
+        let timezone_change = customer.scheduled_timezone_change;
         let mut patch_model: CustomerRowPatch = customer.try_into()?;
         patch_model.vat_number_format_valid = is_valid_vat_number_format;
         if let Some(new_vat) = vat_number_touched {
@@ -902,11 +930,21 @@ impl CustomersInterface for Store {
                     else {
                         return Ok(None);
                     };
+                    let held = CustomerRow::find_by_id(conn, &customer_id, &tenant_id)
+                        .await
+                        .map_err(Into::<Report<StoreError>>::into)?;
+                    if let Some(request) = timezone_change {
+                        crate::services::timezone_change::change_timezone_tx(
+                            conn,
+                            &self.hooks.timezone,
+                            &lock,
+                            request,
+                            common_clock::now(),
+                        )
+                        .await?;
+                    }
                     if let Some(currency) = &patch_model.currency {
-                        let held = CustomerRow::find_by_id(conn, &customer_id, &tenant_id)
-                            .await
-                            .map_err(Into::<Report<StoreError>>::into)?
-                            .currency;
+                        let held = held.currency;
                         ensure_currency_changeable(
                             conn,
                             tenant_id,
@@ -1117,6 +1155,35 @@ impl CustomersInterface for Store {
             .and_then(TryInto::try_into)
     }
 
+    async fn earliest_timezone_change_day(
+        &self,
+        tenant_id: TenantId,
+        customer_id: CustomerId,
+        timezone: common_domain::timezone::Timezone,
+    ) -> StoreResult<chrono::NaiveDate> {
+        let mut conn = self.get_conn().await?;
+        let now = common_clock::now();
+        let held = CustomerRow::timezone_history_of(&mut conn, tenant_id, customer_id).await?;
+        let sent = crate::services::timezone_change::SentQuotes::of(
+            &mut conn,
+            tenant_id,
+            customer_id,
+            now,
+        )
+        .await?;
+        let earliest = crate::services::timezone_change::EarliestChange::of(
+            &mut conn,
+            tenant_id,
+            customer_id,
+            &held,
+            &sent,
+            timezone,
+            now,
+        )
+        .await?;
+        Ok(earliest.day())
+    }
+
     async fn derive_customer_lifecycle_state(
         &self,
         customer_id: CustomerId,
@@ -1193,6 +1260,7 @@ impl CustomersInterface for Store {
 
         let (electronic_address_scheme, electronic_address) =
             ElectronicAddress::to_stored(customer.electronic_address.as_ref());
+        let timezone_change = customer.scheduled_timezone_change;
         let update_model = CustomerRowUpdate {
             id: by_id_or_alias.id,
             name: meteroid_domain::customers::resolve_name(
@@ -1260,6 +1328,16 @@ impl CustomersInterface for Store {
                         update_model.currency.as_deref(),
                     )
                     .await?;
+                    if let Some(request) = timezone_change {
+                        crate::services::timezone_change::change_timezone_tx(
+                            conn,
+                            &self.hooks.timezone,
+                            &lock,
+                            request,
+                            common_clock::now(),
+                        )
+                        .await?;
+                    }
                     let previous_props = previous.custom_properties;
                     let updated = update_model
                         .update(conn, tenant_id)
@@ -1674,6 +1752,7 @@ impl Store {
         if let Some((_, refused)) = refused_currency_changes(&mut conn, tenant_id, &batch)
             .await?
             .into_iter()
+            .chain(refused_timezone_changes(&mut conn, tenant_id, &batch).await?)
             .next()
         {
             return Err(refused);
@@ -1697,15 +1776,7 @@ impl Store {
                     .and_then(|id| invoicing_entities.iter().find(|ie| ie.id == *id))
                     .unwrap_or(default_invoicing_entity);
 
-                let vat_number_format_valid = c.is_valid_vat_number_format();
-
-                CustomerNewWrapper {
-                    inner: c,
-                    invoicing_entity_id: invoicing_entity.id,
-                    tenant_id,
-                    vat_number_format_valid,
-                }
-                .try_into()
+                CustomerNewWrapper::of_entity(c, invoicing_entity, tenant_id).try_into()
             })
             .collect::<Vec<Result<CustomerRowNew, Report<StoreError>>>>()
             .into_iter()
@@ -1740,6 +1811,7 @@ impl Store {
             refused_currency_changes(&mut conn, tenant_id, &batch)
                 .await?
                 .into_iter()
+                .chain(refused_timezone_changes(&mut conn, tenant_id, &batch).await?)
                 .collect();
 
         for (idx, c) in batch.into_iter().enumerate() {
@@ -1765,15 +1837,8 @@ impl Store {
                 .and_then(|id| invoicing_entities.iter().find(|ie| ie.id == *id))
                 .unwrap_or(default_invoicing_entity);
 
-            let vat_number_format_valid = c.is_valid_vat_number_format();
-
-            let row: Result<CustomerRowNew, Report<StoreError>> = (CustomerNewWrapper {
-                inner: c,
-                invoicing_entity_id: invoicing_entity.id,
-                tenant_id,
-                vat_number_format_valid,
-            })
-            .try_into();
+            let row: Result<CustomerRowNew, Report<StoreError>> =
+                CustomerNewWrapper::of_entity(c, invoicing_entity, tenant_id).try_into();
 
             match row {
                 Ok(mut row) => {
@@ -1890,6 +1955,45 @@ async fn segment_filter_members(
     Ok(members)
 }
 
+/// The rows of an upsert `batch` (by position) giving an existing customer another timezone: an
+/// upsert never moves a customer's zone, which changes only through a switch (ADR-0029).
+async fn refused_timezone_changes(
+    conn: &mut PgConn,
+    tenant_id: TenantId,
+    batch: &[CustomerNew],
+) -> StoreResult<Vec<(usize, Report<StoreError>)>> {
+    let aliases: Vec<String> = batch
+        .iter()
+        .filter(|c| c.timezone.is_some())
+        .filter_map(|c| c.alias.clone())
+        .collect();
+    if aliases.is_empty() {
+        return Ok(vec![]);
+    }
+    let stored: HashMap<String, common_domain::timezone::Timezone> =
+        CustomerRow::timezones_by_aliases(conn, tenant_id, &aliases)
+            .await?
+            .into_iter()
+            .filter_map(|(alias, timezone)| alias.map(|alias| (alias, timezone)))
+            .collect();
+    Ok(batch
+        .iter()
+        .enumerate()
+        .filter_map(|(idx, row)| {
+            let requested = row.timezone?;
+            let held = *stored.get(row.alias.as_ref()?)?;
+            (requested != held).then(|| {
+                (
+                    idx,
+                    Report::new(StoreError::InvalidArgument(format!(
+                        "The customer's timezone is {held}: change it from the customer's page or the API"
+                    ))),
+                )
+            })
+        })
+        .collect())
+}
+
 /// The rows of an upsert `batch` (by position) replacing the currency of a customer billed in
 /// it (`ensure_currency_changeable`).
 async fn refused_currency_changes(
@@ -1998,15 +2102,8 @@ impl Store {
             .get_invoicing_entity(tenant_id, customer.invoicing_entity_id)
             .await?;
 
-        let vat_number_format_valid = customer.is_valid_vat_number_format();
-
-        let customer: CustomerRowNew = CustomerNewWrapper {
-            inner: customer,
-            invoicing_entity_id: invoicing_entity.id,
-            tenant_id,
-            vat_number_format_valid,
-        }
-        .try_into()?;
+        let customer: CustomerRowNew =
+            CustomerNewWrapper::of_entity(customer, &invoicing_entity, tenant_id).try_into()?;
         Ok(customer)
     }
 

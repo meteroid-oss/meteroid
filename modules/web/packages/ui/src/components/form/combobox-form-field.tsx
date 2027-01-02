@@ -113,6 +113,7 @@ export function ComboboxFormField<
                   role="combobox"
                   aria-expanded={open}
                   aria-required={required}
+                  disabled={field.disabled}
                   className={cn(
                     // Drawn as a text field (see Input).
                     'flex h-8 w-full items-center justify-between whitespace-nowrap rounded-md border border-field-border bg-field px-3 py-1 text-[13px] font-normal text-field-foreground shadow-none transition-[border-color,box-shadow] hover:bg-field placeholder:text-field-placeholder focus:outline-none focus-visible:border-foreground/25 focus-visible:ring-[3px] focus-visible:ring-foreground/8 disabled:cursor-not-allowed disabled:opacity-50 [&>span]:line-clamp-1',
@@ -217,7 +218,11 @@ export function ComboboxFormField<
               </Command>
             </PopoverContent>
           </Popover>
-          {description && <FormDescription>{description}</FormDescription>}
+          {description && (
+            <FormDescription className={genVariants.message({ layout })}>
+              {description}
+            </FormDescription>
+          )}
 
           <FormMessage className={genVariants.message({ layout })} />
         </FormItem>

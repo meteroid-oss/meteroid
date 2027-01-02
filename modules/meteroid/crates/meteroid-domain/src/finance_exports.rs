@@ -8,6 +8,7 @@ use chrono::{NaiveDate, NaiveDateTime};
 use common_domain::ids::{
     BillableMetricId, CustomerId, InvoicingEntityId, PaymentTransactionId, ProductId,
 };
+use common_domain::timezone::Timezone;
 use rust_decimal::Decimal;
 
 use crate::constants::Currencies;
@@ -202,7 +203,7 @@ pub fn credit_note_document(note: &CreditNote) -> DocumentRow {
     DocumentRow {
         document_type: "credit_note",
         number: note.credit_note_number.clone(),
-        issue_date: note.finalized_at.map(|at| at.date()),
+        issue_date: note.issue_date,
         due_date: None,
         customer_id: note.customer_id,
         customer: note.customer_details.clone(),
@@ -348,7 +349,7 @@ pub fn credit_note_lines(note: &CreditNote, labels: &LineLabels) -> Vec<Vec<Stri
         LineDocument {
             document_type: "credit_note",
             number: &note.credit_note_number,
-            issue_date: note.finalized_at.map(|at| at.date()),
+            issue_date: note.issue_date,
             currency: &note.currency,
             entity: note.invoicing_entity_id,
         },
@@ -413,11 +414,9 @@ pub fn aging_bucket(due: NaiveDate, as_of: NaiveDate) -> AgingBucket {
 
 /// The start of the day after `as_of`: the as-of instant (UTC).
 pub fn end_of_day(as_of: NaiveDate) -> NaiveDateTime {
-    as_of
-        .succ_opt()
-        .unwrap_or(as_of)
-        .and_hms_opt(0, 0, 0)
-        .unwrap_or_default()
+    Timezone::UTC
+        .start_of(as_of.succ_opt().unwrap_or(as_of))
+        .naive_utc()
 }
 
 /// What the invoice still owed at the end of `as_of`, if it was open then: finalized by then,
@@ -475,7 +474,7 @@ pub fn aging_rows(invoices: &[AgingInvoice], as_of: NaiveDate) -> Vec<AgingRow> 
         let Some(owed) = open_at(invoice, as_of) else {
             continue;
         };
-        let due = invoice.due_at.date();
+        let due = Timezone::UTC.day_of(invoice.due_at.and_utc());
         let key = (
             invoice.customer_name.to_lowercase(),
             invoice.customer_id,
@@ -600,13 +599,14 @@ mod tests {
     use super::*;
     use chrono::NaiveDate;
     use common_domain::ids::BaseId;
+    use common_domain::timezone::UtcDay;
 
     fn day(y: i32, m: u32, d: u32) -> NaiveDate {
         NaiveDate::from_ymd_opt(y, m, d).unwrap()
     }
 
     fn at(y: i32, m: u32, d: u32, h: u32) -> NaiveDateTime {
-        day(y, m, d).and_hms_opt(h, 0, 0).unwrap()
+        day(y, m, d).utc_and_hms_opt(h, 0, 0).unwrap()
     }
 
     fn customer(name: &str) -> InlineCustomer {

@@ -384,6 +384,7 @@ mod tests {
     use super::*;
     use chrono::{Datelike, Weekday};
     use common_domain::ids::BaseId;
+    use common_domain::timezone::UtcDay;
 
     fn day(y: i32, m: u32, d: u32) -> NaiveDate {
         NaiveDate::from_ymd_opt(y, m, d).unwrap()
@@ -451,7 +452,7 @@ mod tests {
     fn movers_rank_by_change_with_the_heaviest_reason() {
         let a = CustomerId::new();
         let b = CustomerId::new();
-        let at = |d| day(2026, 11, d).and_hms_opt(0, 0, 0).unwrap();
+        let at = |d| day(2026, 11, d).utc_and_hms_opt(0, 0, 0).unwrap();
         let movement = |customer_id, d, reason, plan: &str, amount| HomeMovement {
             customer_id,
             date: day(2026, 11, d),

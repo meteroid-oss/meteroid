@@ -9,6 +9,7 @@ use crate::data::ids::*;
 use crate::harness::{SubscriptionAssertExt, TestEnv, test_env};
 
 use common_domain::ids::{BaseId, CheckoutSessionId, CustomerConnectionId, PaymentTransactionId};
+use common_domain::timezone::UtcDay;
 use diesel_models::customers::CustomerRow;
 use diesel_models::payments::PaymentTransactionRow;
 use meteroid_domain::checkout_sessions::{
@@ -22,7 +23,7 @@ use meteroid_store::services::{HostedPaymentSweepOutcome, HostedReturnOutcome};
 /// A self-serve checkout on a plan with a 14-day free trial: nothing is due today.
 async fn nothing_due_session(env: &TestEnv) -> CheckoutSession {
     let start = NaiveDate::from_ymd_opt(2024, 3, 1).unwrap();
-    env.set_now(start.and_hms_opt(9, 0, 0).unwrap().and_utc());
+    env.set_now(start.utc_and_hms_opt(9, 0, 0).unwrap().and_utc());
     env.store()
         .create_checkout_session(CreateCheckoutSession {
             tenant_id: TENANT_ID,

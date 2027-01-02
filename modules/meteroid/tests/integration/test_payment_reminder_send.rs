@@ -51,20 +51,21 @@ use meteroid_store::services::payment_reminders::sweep::{
 use crate::data::ids::*;
 use crate::harness::reminders::{ENTITY_LOCALE, FinalizedInvoice, audience, steps};
 use crate::harness::{TestEnv, subscription, test_env};
+use common_domain::timezone::{UtcDay, UtcDayOf};
 
 const ACTOR: Actor = Actor::User { id: USER_ID };
 const RECIPIENT: &str = "billing@uber.example";
 
 // ---- clock ---------------------------------------------------------------------------------
 
-/// Monday 2026-06-15; the entity has no timezone, so the send window is 09:00–15:00 UTC.
+/// Monday 2026-06-15; the seeded customers are on UTC, so the send window is 09:00–15:00 UTC.
 fn base() -> NaiveDate {
     NaiveDate::from_ymd_opt(2026, 6, 15).expect("base date")
 }
 
 fn at(day: i64, hour: u32, minute: u32) -> NaiveDateTime {
     (base() + Duration::days(day))
-        .and_hms_opt(hour, minute, 0)
+        .utc_and_hms_opt(hour, minute, 0)
         .expect("time")
 }
 
@@ -1108,10 +1109,10 @@ async fn late_failure_reopen_restarts_and_sends_one_step(#[future] test_env: Tes
     default_with_steps(&env, &[-3, 0, 7]).await;
     env.set_customer_emails(CUST_UBER_ID, &[RECIPIENT], &["en-US"])
         .await;
-    let today = Utc::now().date_naive();
+    let today = Utc::now().utc_day();
     let day = |d: i64, h: u32| {
         (today + Duration::days(d))
-            .and_hms_opt(h, 0, 0)
+            .utc_and_hms_opt(h, 0, 0)
             .expect("time")
     };
     let invoice = env
@@ -1182,10 +1183,10 @@ async fn reopen_of_an_in_flight_ladder_never_resends_a_step(#[future] test_env: 
     default_with_steps(&env, &[-3, 0, 7]).await;
     env.set_customer_emails(CUST_UBER_ID, &[RECIPIENT], &["en-US"])
         .await;
-    let today = Utc::now().date_naive();
+    let today = Utc::now().utc_day();
     let day = |d: i64, h: u32| {
         (today + Duration::days(d))
-            .and_hms_opt(h, 0, 0)
+            .utc_and_hms_opt(h, 0, 0)
             .expect("time")
     };
     let invoice = env
@@ -1276,10 +1277,10 @@ async fn a_dispute_keeps_the_invoice_paid_and_its_reminders_ended(#[future] test
     default_with_steps(&env, &[-3, 0, 7]).await;
     env.set_customer_emails(CUST_UBER_ID, &[RECIPIENT], &["en-US"])
         .await;
-    let today = Utc::now().date_naive();
+    let today = Utc::now().utc_day();
     let day = |d: i64, h: u32| {
         (today + Duration::days(d))
-            .and_hms_opt(h, 0, 0)
+            .utc_and_hms_opt(h, 0, 0)
             .expect("time")
     };
     let invoice = env
@@ -1348,10 +1349,10 @@ async fn operator_stop_survives_a_reopen(#[future] test_env: TestEnv) {
     default_with_steps(&env, &[-3, 0, 7]).await;
     env.set_customer_emails(CUST_UBER_ID, &[RECIPIENT], &["en-US"])
         .await;
-    let today = Utc::now().date_naive();
+    let today = Utc::now().utc_day();
     let day = |d: i64, h: u32| {
         (today + Duration::days(d))
-            .and_hms_opt(h, 0, 0)
+            .utc_and_hms_opt(h, 0, 0)
             .expect("time")
     };
     let invoice = env
@@ -2146,17 +2147,22 @@ async fn candidate_scan_is_bounded_and_keyset_survives_a_backlog(#[future] test_
 
 #[rstest]
 #[tokio::test]
-async fn send_window_fires_at_entity_local_hour_and_dst(#[future] test_env: TestEnv) {
+async fn send_window_fires_at_the_customers_local_hour_and_dst(#[future] test_env: TestEnv) {
     let env = test_env.await;
     default_with_steps(&env, &[0]).await;
-    env.edit_email_settings(INVOICING_ENTITY_ID, |settings| {
-        settings.timezone = Some("Europe/Paris".to_string());
-    })
+    sql(
+        &env,
+        &format!(
+            "UPDATE customer SET timezone = 'Europe/Paris' WHERE id IN ('{}', '{}')",
+            CUST_UBER_ID.as_uuid(),
+            CUST_SPOTIFY_ID.as_uuid()
+        ),
+    )
     .await;
     let d = |m: u32, day: u32, h: u32, min: u32| {
         NaiveDate::from_ymd_opt(2026, m, day)
             .expect("date")
-            .and_hms_opt(h, min, 0)
+            .utc_and_hms_opt(h, min, 0)
             .expect("time")
     };
     let winter = env
@@ -2191,6 +2197,99 @@ async fn send_window_fires_at_entity_local_hour_and_dst(#[future] test_env: Test
         .await
         .expect("state");
     assert_eq!(state.send_window.to_string(), "09:00 Europe/Paris");
+}
+
+/// The send hour is the customer's, whatever the entity's timezone: a Tokyo entity's New York
+/// customer, due Dec 10, hears of it at 09:00 New York on Dec 10 (14:00 UTC), never at 09:00
+/// Tokyo, which is still Dec 9 evening in New York.
+#[rstest]
+#[tokio::test]
+async fn a_reminder_reaches_the_customer_at_its_own_send_hour(#[future] test_env: TestEnv) {
+    let env = test_env.await;
+    default_with_steps(&env, &[0]).await;
+    sql(
+        &env,
+        &format!(
+            "UPDATE invoicing_entity SET timezone = 'Asia/Tokyo' WHERE id = '{}'",
+            INVOICING_ENTITY_ID.as_uuid()
+        ),
+    )
+    .await;
+    sql(
+        &env,
+        &format!(
+            "UPDATE customer SET timezone = 'America/New_York' WHERE id = '{}'",
+            CUST_UBER_ID.as_uuid()
+        ),
+    )
+    .await;
+    env.edit_email_settings(INVOICING_ENTITY_ID, |settings| {
+        settings.reminder_send_hour = 9;
+    })
+    .await;
+    let d = |m: u32, day: u32, h: u32, min: u32| {
+        NaiveDate::from_ymd_opt(2026, m, day)
+            .expect("date")
+            .utc_and_hms_opt(h, min, 0)
+            .expect("time")
+    };
+    let invoice = env
+        .finalized_invoice_with_pdf(
+            FinalizedInvoice::one_off(CUST_UBER_ID).dates(d(12, 10, 0, 0), d(12, 1, 15, 0)),
+        )
+        .await;
+    env.run_sweep(d(12, 5, 15, 0)).await;
+    assert_eq!(
+        row(&env, invoice).await.next_reminder_at,
+        Some(d(12, 10, 14, 0)),
+        "09:00 EST on Dec 10"
+    );
+    assert_eq!(
+        env.run_sweep(d(12, 10, 0, 1)).await.executed,
+        0,
+        "09:00 in Tokyo is Dec 9 in New York"
+    );
+    assert_eq!(env.run_sweep(d(12, 10, 13, 59)).await.executed, 0);
+    assert_eq!(env.run_sweep(d(12, 10, 14, 1)).await.executed, 1);
+}
+
+/// A Honolulu customer's step for Dec 10 at 20:00 goes out at 06:00 UTC on Dec 11, 30 hours
+/// after the due date's UTC midnight: a sweep 19 hours later, still in the enrolment window,
+/// enrols it.
+#[rstest]
+#[tokio::test]
+async fn a_step_far_west_of_utc_is_enrolled_late_in_its_window(#[future] test_env: TestEnv) {
+    let env = test_env.await;
+    default_with_steps(&env, &[0]).await;
+    sql(
+        &env,
+        &format!(
+            "UPDATE customer SET timezone = 'Pacific/Honolulu' WHERE id = '{}'",
+            CUST_UBER_ID.as_uuid()
+        ),
+    )
+    .await;
+    env.edit_email_settings(INVOICING_ENTITY_ID, |settings| {
+        settings.reminder_send_hour = 20;
+    })
+    .await;
+    let d = |m: u32, day: u32, h: u32| {
+        NaiveDate::from_ymd_opt(2026, m, day)
+            .expect("date")
+            .utc_and_hms_opt(h, 0, 0)
+            .expect("time")
+    };
+    let invoice = env
+        .finalized_invoice_with_pdf(
+            FinalizedInvoice::one_off(CUST_UBER_ID).dates(d(12, 10, 0), d(12, 1, 15)),
+        )
+        .await;
+    env.run_sweep(d(12, 12, 1)).await;
+    assert_eq!(
+        row(&env, invoice).await.next_reminder_at,
+        Some(d(12, 11, 6)),
+        "20:00 in Honolulu on Dec 10"
+    );
 }
 
 // ---- worker --------------------------------------------------------------------------------
