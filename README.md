@@ -247,7 +247,7 @@ build Meteroid from source, and join us on [Discord](https://go.meteroid.com/dis
 
 ## License
 
-Copyright 2026 Meteroid
+Copyright 2027 Meteroid
 
 The code of this repository is licensed under the AGPL v3: see [LICENSE](LICENSE).
 Meteroid Enterprise and the default images are licensed under the Meteroid Enterprise License: see [editions/enterprise/LICENSE](editions/enterprise/LICENSE).
